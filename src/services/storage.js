@@ -1,4 +1,5 @@
 const PREFIX = 'at_saves_';
+const SAVE_VERSION = 1;
 
 export const Store = {
   key(username) {
@@ -19,10 +20,11 @@ export const Store = {
 
   _pack(state) {
     return {
+      version: SAVE_VERSION,
       storyId: state.story?.id,
       storyTitle: state.story?.title,
       character: state.character,
-      history: state.history.slice(-50),
+      history: state.history.slice(-80),
       turn: state.turn,
       flags: state.flags,
       npcs: state.npcs,
@@ -34,6 +36,12 @@ export const Store = {
       codex: state.codex,
       level: state.level,
       xp: state.xp,
+      sceneType: state.sceneType || 'exploration',
+      act: state.act || 1,
+      difficulty: state.difficulty || 'Medium',
+      narrativeVerbosity: state.narrativeVerbosity || 'enhanced',
+      tutorialSeen: state.tutorialSeen || false,
+      puzzleNodes: state.puzzleNodes || {},
       savedAt: new Date().toISOString(),
     };
   },
@@ -47,6 +55,8 @@ export const Store = {
         story: v.storyTitle,
         turn: v.turn,
         level: v.level,
+        difficulty: v.difficulty || 'Medium',
+        act: v.act || 1,
         savedAt: v.savedAt,
       }));
   },
@@ -68,23 +78,46 @@ export const Store = {
     this.set(username, data);
   },
 
+  migrate(data) {
+    if (!data || data.version === SAVE_VERSION) return data;
+    // v0 -> v1: add new fields with defaults
+    if (!data.version || data.version < 1) {
+      data.version = 1;
+      data.sceneType = data.sceneType || 'exploration';
+      data.act = data.act || 1;
+      data.difficulty = data.difficulty || 'Medium';
+      data.narrativeVerbosity = data.narrativeVerbosity || 'enhanced';
+      data.tutorialSeen = data.tutorialSeen || false;
+      data.puzzleNodes = data.puzzleNodes || {};
+      if (data.flags === undefined) data.flags = {};
+    }
+    return data;
+  },
+
   restore(data, stories) {
-    const story = stories.find(s => s.id === data.storyId) || stories[0];
+    const migrated = this.migrate(data);
+    const story = stories.find(s => s.id === migrated.storyId) || stories[0];
     return {
       story,
-      character: data.character,
-      history: data.history || [],
-      turn: data.turn || 0,
-      flags: data.flags || {},
-      npcs: data.npcs || {},
-      locations: data.locations || {},
-      currentLocation: data.currentLocation || 'Unknown',
-      inventory: data.inventory || [],
-      equipment: data.equipment || {},
-      quests: data.quests || { active: [], completed: [], failed: [] },
-      codex: data.codex || { npcs: [], locations: [], factions: [], terms: [] },
-      level: data.level || 1,
-      xp: data.xp || 0,
+      character: migrated.character,
+      history: migrated.history || [],
+      turn: migrated.turn || 0,
+      flags: migrated.flags || {},
+      npcs: migrated.npcs || {},
+      locations: migrated.locations || {},
+      currentLocation: migrated.currentLocation || 'Unknown',
+      inventory: migrated.inventory || [],
+      equipment: migrated.equipment || {},
+      quests: migrated.quests || { active: [], completed: [], failed: [] },
+      codex: migrated.codex || { npcs: [], locations: [], factions: [], terms: [] },
+      level: migrated.level || 1,
+      xp: migrated.xp || 0,
+      sceneType: migrated.sceneType || 'exploration',
+      act: migrated.act || 1,
+      difficulty: migrated.difficulty || 'Medium',
+      narrativeVerbosity: migrated.narrativeVerbosity || 'enhanced',
+      tutorialSeen: migrated.tutorialSeen || false,
+      puzzleNodes: migrated.puzzleNodes || {},
     };
   },
 };

@@ -7,6 +7,21 @@ export const STORIES = [
     difficulty: 'Medium',
     genre: 'Dark Fantasy',
     image: null,
+    pinned: {
+      npcs: [
+        { name: 'Lord Varen', role: 'quest giver, head of House Varen', location: 'Thornwall' },
+        { name: 'High Warden Sylas', role: 'commander of the Wardens, monster hunters', location: 'Thornwall' },
+      ],
+      locations: [
+        { name: 'The Sunken Cathedral', act: 2 },
+        { name: 'The Ashen Keep', act: 3 },
+      ],
+      beats: [
+        { description: 'Discover the truth about the royal bloodline', trigger: 'bloodline_revealed', act: 2 },
+        { description: 'Confront the Shadow Court', trigger: 'shadow_court_confronted', act: 2 },
+        { description: 'Final battle at the Ashen Keep', trigger: 'final_battle', act: 3 },
+      ],
+    },
     startPrompt: `You are the Game Master for a dark fantasy text adventure called "The Last Light of Kiara."
 
 The world:
@@ -217,6 +232,28 @@ export const BACKGROUNDS = [
     ],
   },
 ];
+
+function loadCustom(key) {
+  try { return JSON.parse(localStorage.getItem(key)) || []; }
+  catch { return []; }
+}
+
+export function getStories() {
+  return [...STORIES, ...loadCustom('at_custom_stories')];
+}
+export function getRaces() {
+  return [...RACES, ...loadCustom('at_custom_races')];
+}
+export function getClasses() {
+  return [...CLASSES, ...loadCustom('at_custom_classes')];
+}
+export function getBackgrounds() {
+  return [...BACKGROUNDS, ...loadCustom('at_custom_backgrounds')];
+}
+
+export function saveCustomData(type, entries) {
+  localStorage.setItem(`at_custom_${type}`, JSON.stringify(entries));
+}
 
 export const VERBS = [
   'go', 'walk', 'run', 'travel', 'enter', 'leave', 'exit', 'climb', 'swim', 'sneak', 'hide',

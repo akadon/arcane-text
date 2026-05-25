@@ -1,16 +1,55 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useGame } from '../context/GameContext';
 import { VERBS } from '../data/gameData';
 import { Dice } from '../services/ai';
 
-const QUICK_ACTIONS = [
-  { verb: 'attack', icon: '⚔' },
-  { verb: 'talk to', icon: '💬' },
-  { verb: 'search', icon: '🔍' },
-  { verb: 'rest', icon: '💤' },
-  { verb: 'use item', icon: '🎒' },
-];
+function getQuickActions(sceneType) {
+  switch (sceneType) {
+    case 'combat':
+      return [
+        { verb: 'attack', icon: '⚔' },
+        { verb: 'defend', icon: '🛡' },
+        { verb: 'use item', icon: '🎒' },
+        { verb: 'flee', icon: '🏃' },
+        { verb: 'dodge', icon: '💨' },
+      ];
+    case 'dialogue':
+      return [
+        { verb: 'persuade', icon: '🗣' },
+        { verb: 'ask about', icon: '❓' },
+        { verb: 'tell', icon: '💬' },
+        { verb: 'intimidate', icon: '💢' },
+        { verb: 'leave', icon: '🚪' },
+      ];
+    case 'exploration':
+      return [
+        { verb: 'search', icon: '🔍' },
+        { verb: 'go to', icon: '🧭' },
+        { verb: 'examine', icon: '👁' },
+        { verb: 'talk to', icon: '💬' },
+        { verb: 'use item', icon: '🎒' },
+      ];
+    case 'downtime':
+      return [
+        { verb: 'rest', icon: '💤' },
+        { verb: 'craft', icon: '🔨' },
+        { verb: 'meditate', icon: '🧘' },
+        { verb: 'train', icon: '📖' },
+        { verb: 'talk to', icon: '💬' },
+      ];
+    default:
+      return [
+        { verb: 'search', icon: '🔍' },
+        { verb: 'talk to', icon: '💬' },
+        { verb: 'attack', icon: '⚔' },
+        { verb: 'rest', icon: '💤' },
+        { verb: 'use item', icon: '🎒' },
+      ];
+  }
+}
 
 export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
+  const { state, dispatch } = useGame();
   const [input, setInput] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [selIdx, setSelIdx] = useState(-1);
@@ -19,6 +58,8 @@ export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
   const inputRef = useRef(null);
   const historyRef = useRef([]);
   const histIdxRef = useRef(-1);
+
+  const quickActions = getQuickActions(state.sceneType);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -111,10 +152,12 @@ export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
     }
   };
 
+  const sceneLabels = { exploration: 'Exploring', combat: 'Combat', dialogue: 'Dialogue', downtime: 'Resting' };
+
   return (
     <div className="command-area">
       <div className="quick-actions">
-        {QUICK_ACTIONS.map(qa => (
+        {quickActions.map(qa => (
           <button
             key={qa.verb}
             className="quick-action-btn"
@@ -143,6 +186,29 @@ export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
             ↩ Undo
           </button>
         )}
+      </div>
+
+      <div className="command-meta-row">
+        <span className={`scene-badge scene-${state.sceneType}`}>
+          {sceneLabels[state.sceneType] || 'Exploring'}
+        </span>
+        <div className="verbosity-row">
+          {[
+            { key: 'classic', label: '~', title: 'Short responses' },
+            { key: 'enhanced', label: '~~', title: 'Standard responses' },
+            { key: 'literary', label: '~~~', title: 'Rich responses' },
+          ].map(({ key, label, title }) => (
+            <button
+              key={key}
+              className={`verbosity-btn ${state.narrativeVerbosity === key ? 'active' : ''}`}
+              onClick={() => dispatch('SET_NARRATIVE_VERBOSITY', key)}
+              disabled={disabled}
+              title={title}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {showDice && (

@@ -1,5 +1,36 @@
 import { createContext, useContext, useReducer, useCallback } from 'react';
 
+/**
+ * @typedef {Object} GameState
+ * @property {'setup'|'game'} screen
+ * @property {string} username
+ * @property {Object|null} story - { id, title, author, description, startPrompt, difficulty, genre }
+ * @property {Object} character - { name, sex, race, class, background, description, hp, maxHp, stats, status[] }
+ * @property {Array<{type:'narration'|'action'|'system', text:string, turn:number}>} history
+ * @property {number} turn
+ * @property {Object<string,any>} flags
+ * @property {Object<string,Object>} npcs
+ * @property {Object<string,Object>} locations
+ * @property {string} currentLocation
+ * @property {Array<Object>} inventory
+ * @property {Object<string,Object>} equipment
+ * @property {{active:Array, completed:Array, failed:Array}} quests
+ * @property {{npcs:Array, locations:Array, factions:Array, terms:Array}} codex
+ * @property {number} level
+ * @property {number} xp
+ * @property {boolean} loading
+ * @property {'dark'|'light'} theme
+ * @property {'small'|'medium'|'large'} fontSize
+ * @property {string|null} activeModal
+ * @property {string|null} toast
+ * @property {'exploration'|'combat'|'dialogue'|'downtime'} sceneType
+ * @property {number} act
+ * @property {'Easy'|'Medium'|'Hard'} difficulty
+ * @property {'classic'|'enhanced'|'literary'} narrativeVerbosity
+ * @property {boolean} tutorialSeen
+ * @property {Object<string,Object>} puzzleNodes
+ */
+
 const GameContext = createContext(null);
 
 const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
@@ -39,6 +70,12 @@ const initialState = {
   fontSize: localStorage.getItem('at_fontSize') || 'large',
   activeModal: null,
   toast: null,
+  sceneType: 'exploration',
+  act: 1,
+  difficulty: 'Medium',
+  narrativeVerbosity: 'enhanced',
+  tutorialSeen: false,
+  puzzleNodes: {},
 };
 
 function makeId(name) {
@@ -52,7 +89,7 @@ function reducer(state, action) {
       return { ...state, username: action.payload };
 
     case 'START_GAME': {
-      const { story, character, startingItems } = action.payload;
+      const { story, character, startingItems, difficulty } = action.payload;
       const itemsWithIds = (startingItems || []).map(item => ({
         ...item,
         id: makeId(item.name) + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -75,7 +112,38 @@ function reducer(state, action) {
         codex: { npcs: [], locations: [], factions: [], terms: [] },
         level: 1,
         xp: 0,
+        sceneType: 'exploration',
+        act: 1,
+        difficulty: difficulty || 'Medium',
+        puzzleNodes: {},
       };
+    }
+
+    case 'SET_SCENE_TYPE':
+      return { ...state, sceneType: action.payload };
+
+    case 'SET_ACT':
+      return { ...state, act: action.payload };
+
+    case 'SET_DIFFICULTY':
+      return { ...state, difficulty: action.payload };
+
+    case 'SET_NARRATIVE_VERBOSITY':
+      return { ...state, narrativeVerbosity: action.payload };
+
+    case 'SET_TUTORIAL_SEEN':
+      return { ...state, tutorialSeen: true };
+
+    case 'SET_FLAG':
+      return { ...state, flags: { ...state.flags, [action.payload.key]: action.payload.value } };
+
+    case 'ADD_PUZZLE_NODE':
+      return { ...state, puzzleNodes: { ...state.puzzleNodes, [action.payload.id]: action.payload } };
+
+    case 'UPDATE_PUZZLE_NODE': {
+      const p = state.puzzleNodes[action.payload.id];
+      if (!p) return state;
+      return { ...state, puzzleNodes: { ...state.puzzleNodes, [action.payload.id]: { ...p, ...action.payload } } };
     }
 
     case 'ADD_NARRATION': {

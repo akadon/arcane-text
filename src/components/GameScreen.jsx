@@ -3,9 +3,10 @@ import { useGame } from '../context/GameContext';
 import Sidebar from './Sidebar';
 import NarrativeDisplay from './NarrativeDisplay';
 import CommandInput from './CommandInput';
-import { narrate, generateItem, generateCodexEntries, Dice } from '../services/ai';
+import TutorialOverlay from './TutorialOverlay';
+import { narrate, generateItem, generateCodexEntries, Dice, parseStateBlock } from '../services/ai';
 import { Store } from '../services/storage';
-import { STORIES } from '../data/gameData';
+import { getStories } from '../data/gameData';
 
 export default function GameScreen() {
   const { state, dispatch } = useGame();
@@ -21,8 +22,10 @@ export default function GameScreen() {
       dispatch('SET_LOADING', true);
       try {
         const text = await narrate(state, 'look around');
-        dispatch('ADD_NARRATION', { text });
-        parseNarrativeText(text, state);
+        const { prose, updates } = parseStateBlock(text);
+        dispatch('ADD_NARRATION', { text: prose || text });
+        applyStateUpdates(updates, state);
+        parseNarrativeText(prose || text, state);
       } catch (_err) {
         dispatch('ADD_NARRATION', {
           text: `You awaken in a strange place. The air is thick with mystery and the scent of adventure. Before you lies a world waiting to be explored. What do you do?`,
@@ -61,6 +64,60 @@ export default function GameScreen() {
     return () => window.removeEventListener('keydown', handle);
   }, [state.activeModal, dispatch, panelOpen]);
 
+  const applyStateUpdates = useCallback((updates, currentState) => {
+    updates.forEach(u => {
+      switch (u.type) {
+        case 'QUEST_UPDATE':
+          dispatch('ADD_QUEST', { title: u.title, status: u.status, objectives: u.detail ? [{ text: u.detail, done: u.status === 'completed' }] : [] });
+          break;
+        case 'FLAG':
+          dispatch('SET_FLAG', { key: u.key, value: u.value });
+          if (u.key === 'act_transition') dispatch('SET_ACT', parseInt(u.value, 10) || 2);
+          break;
+        case 'SCENE_TYPE':
+          dispatch('SET_SCENE_TYPE', u.value);
+          break;
+        case 'LOCATION':
+          dispatch('SET_LOCATION', u.value);
+          break;
+        case 'NPC':
+          dispatch('ADD_CODEX', { category: 'npcs', entry: { name: u.name, description: u.description } });
+          break;
+        case 'ITEM':
+          generateItem(currentState, u.description).then(item => { if (item) dispatch('ADD_ITEM', item); });
+          break;
+        case 'XP': {
+          const actMult = currentState.act === 3 ? 2 : currentState.act === 2 ? 1.5 : 1;
+          dispatch('ADD_XP', Math.floor(u.amount * actMult));
+          break;
+        }
+        case 'PUZZLE':
+          dispatch('ADD_PUZZLE_NODE', { id: u.value.toLowerCase().replace(/[^a-z0-9]+/g, '_'), description: u.value });
+          break;
+        case 'END_GAME':
+          dispatch('SET_TOAST', 'Your adventure has reached its end. Save to preserve your legend.');
+          setTimeout(() => dispatch('SET_TOAST', null), 5000);
+          break;
+        case 'BEAT':
+          dispatch('SET_FLAG', { key: `beat_${u.value.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, value: true });
+          break;
+        default:
+          break;
+      }
+    });
+  }, [dispatch]);
+
+  const detectSceneType = useCallback((text, cmd) => {
+    const combatWords = ['attack', 'strike', 'fight', 'slash', 'stab', 'shoot', 'combat', 'battle', 'weapon', 'sword', 'bow', 'spell', 'fireball', 'bolt'];
+    const dialogueWords = ['talk', 'speak', 'ask', 'tell', 'say', 'reply', 'respond', 'convince', 'persuade', 'discuss'];
+    const downtimeWords = ['rest', 'sleep', 'camp', 'meditate', 'craft', 'repair', 'heal', 'recover', 'wait'];
+    const combined = (cmd + ' ' + text).toLowerCase();
+    if (combatWords.some(w => combined.includes(w))) return 'combat';
+    if (dialogueWords.some(w => combined.includes(w))) return 'dialogue';
+    if (downtimeWords.some(w => combined.includes(w))) return 'downtime';
+    return 'exploration';
+  }, []);
+
   const parseNarrativeText = useCallback((text, currentState) => {
     const itemMatch = text.match(/\[ITEM\]\s*(.+)/i);
     if (itemMatch) {
@@ -95,14 +152,24 @@ export default function GameScreen() {
     dispatch('SET_LOADING', true);
     try {
       const text = await narrate(state, cmd);
-      dispatch('ADD_NARRATION', { text });
-      parseNarrativeText(text, state);
+      const { prose, updates } = parseStateBlock(text);
+      dispatch('ADD_NARRATION', { text: prose || text });
+      applyStateUpdates(updates, state);
+
+      // Heuristic scene detection if AI didn't set it
+      const sceneSet = updates.find(u => u.type === 'SCENE_TYPE');
+      if (!sceneSet) {
+        const detected = detectSceneType(prose || text, cmd);
+        dispatch('SET_SCENE_TYPE', detected);
+      }
+
+      parseNarrativeText(prose || text, state);
     } catch (err) {
       dispatch('ADD_SYSTEM', { text: `Error: ${err.message}` });
     } finally {
       dispatch('SET_LOADING', false);
     }
-  }, [state, dispatch, parseNarrativeText]);
+  }, [state, dispatch, parseNarrativeText, applyStateUpdates, detectSceneType]);
 
   const handleUndo = useCallback(() => {
     const h = state.history;
@@ -130,7 +197,7 @@ export default function GameScreen() {
   const handleLoad = (slot) => {
     const data = Store.load(state.username, slot);
     if (data) {
-      const restored = Store.restore(data, STORIES);
+      const restored = Store.restore(data, getStories());
       dispatch('RESTORE_STATE', restored);
       dispatch('SET_MODAL', null);
       dispatch('SET_TOAST', 'Loaded!');
@@ -218,6 +285,10 @@ export default function GameScreen() {
       {state.activeModal === 'journal' && (
         <JournalModal onClose={() => dispatch('SET_MODAL', null)} />
       )}
+      {!state.tutorialSeen && (
+        <TutorialOverlay onClose={() => dispatch('SET_TUTORIAL_SEEN')} />
+      )}
+
       {state.toast && <div className="toast">{state.toast}</div>}
     </>
   );
