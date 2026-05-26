@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { useGame } from '../context/GameContext';
+import { getCraftableRecipes } from '../services/systems';
 
 const SLOTS = ['mainhand', 'offhand', 'head', 'chest', 'ring'];
 
 export default function Inventory() {
   const { state, dispatch } = useGame();
   const [filter, setFilter] = useState('All');
-  const [compareItem, setCompareItem] = useState(null);
+  const [showCrafting, setShowCrafting] = useState(false);
 
   const tabs = ['All', 'Weapon', 'Armor', 'Consumable', 'Quest'];
   const inventory = state.inventory || [];
+  const materials = state.craftingMaterials || [];
+  const resources = state.resources || {};
 
   const filtered = filter === 'All'
     ? inventory
@@ -37,8 +40,55 @@ export default function Inventory() {
     }
   };
 
+  const craftableRecipes = getCraftableRecipes(materials);
+
   return (
     <div className="inventory-panel">
+      {/* Resources bar */}
+      <div className="inv-resources">
+        <div className="inv-res-item" title="Rations"><span>🍖</span><span>{resources.rations || 0}</span></div>
+        <div className="inv-res-item" title="Torches"><span>🔥</span><span>{resources.torches || 0}</span></div>
+        <div className="inv-res-item" title="Ammo"><span>🏹</span><span>{resources.ammo || 0}</span></div>
+        <div className="inv-res-item" title="Gold"><span>💰</span><span>{resources.gold || 0}</span></div>
+        <div className="inv-res-item" title="Components"><span>🧪</span><span>{resources.components || 0}</span></div>
+      </div>
+
+      {/* Crafting materials */}
+      {materials.length > 0 && (
+        <div className="inv-materials">
+          <button
+            className="inv-craft-toggle"
+            onClick={() => setShowCrafting(!showCrafting)}
+          >
+            {showCrafting ? 'Hide' : 'Show'} Crafting ({materials.length} mats, {craftableRecipes.length} recipes)
+          </button>
+          {showCrafting && (
+            <div className="crafting-section">
+              <div className="craft-mats">
+                <span className="craft-label">Materials:</span>
+                {materials.map((m, i) => (
+                  <span key={i} className="craft-mat-chip">{m.name}</span>
+                ))}
+              </div>
+              {craftableRecipes.length > 0 && (
+                <div className="craft-recipes">
+                  <span className="craft-label">Craftable:</span>
+                  {craftableRecipes.map((r, i) => (
+                    <div key={i} className="craft-recipe-item">
+                      <span className="craft-recipe-name">{r.name}</span>
+                      <span className="craft-recipe-mats">Needs: {r.requires.join(', ')}</span>
+                      <span className="craft-recipe-result">
+                        → {r.produces.name} {r.produces.stats?.damage ? `⚔${r.produces.stats.damage}` : ''}{r.produces.stats?.armor ? `🛡${r.produces.stats.armor}` : ''}{r.produces.stats?.healing ? `❤${r.produces.stats.healing}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="inv-tabs">
         {tabs.map(t => (
           <button
@@ -61,8 +111,6 @@ export default function Inventory() {
             <div
               key={item.id}
               className={`inv-item ${equipped ? 'equipped' : ''}`}
-              onMouseEnter={() => setCompareItem(item)}
-              onMouseLeave={() => setCompareItem(null)}
             >
               <div className="inv-item-header">
                 <span className="inv-item-name">{item.name}</span>
@@ -90,18 +138,6 @@ export default function Inventory() {
           );
         })}
       </div>
-
-      {compareItem && (
-        <div className="compare-tooltip">
-          <strong>{compareItem.name}</strong>
-          <p>{compareItem.description}</p>
-          {compareItem.slot && getEquippedForSlot(compareItem.slot) && (
-            <div className="compare-vs">
-              <span>vs equipped: {getEquippedForSlot(compareItem.slot).name}</span>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -1,0 +1,126 @@
+import { useState, useCallback } from 'react';
+import { useGame } from '../context/GameContext';
+import { Oracle } from '../services/ai';
+
+const LIKELIHOODS = [
+  { id: 'certain', label: 'Certain', desc: 'Nearly guaranteed' },
+  { id: 'very likely', label: 'Very Likely', desc: 'Strong odds' },
+  { id: 'likely', label: 'Likely', desc: 'Better than even' },
+  { id: 'even', label: 'Even', desc: 'Fifty-fifty' },
+  { id: 'unlikely', label: 'Unlikely', desc: 'Against the odds' },
+  { id: 'very unlikely', label: 'Very Unlikely', desc: 'Long shot' },
+  { id: 'impossible', label: 'Impossible', desc: 'Nearly hopeless' },
+];
+
+export default function OraclePanel({ onClose }) {
+  const { state, dispatch } = useGame();
+  const [question, setQuestion] = useState('');
+  const [likelihood, setLikelihood] = useState('even');
+  const [result, setResult] = useState(null);
+
+  const askOracle = useCallback(() => {
+    if (!question.trim()) return;
+    const res = Oracle.ask(likelihood);
+    setResult({ ...res, question: question.trim() });
+    dispatch('ADD_ORACLE_ENTRY', {
+      question: question.trim(),
+      answer: res.answer,
+      roll: res.roll,
+      twist: res.twist,
+    });
+  }, [question, likelihood, dispatch]);
+
+  const formatAnswer = (answer, twist) => {
+    const map = {
+      yes_and: 'Yes, and...',
+      yes: 'Yes.',
+      yes_but: 'Yes, but...',
+      no_but: 'No, but...',
+      no_and: 'No, and...',
+    };
+    let text = map[answer] || 'Uncertain...';
+    if (twist) text += ' [Twist!]';
+    return text;
+  };
+
+  const history = state.oracleHistory || [];
+
+  return (
+    <>
+      <div className="drawer-backdrop" onClick={onClose} />
+      <div className="oracle-panel">
+        <div className="oracle-header">
+          <span className="oracle-title">Oracle</span>
+          <button className="oracle-close" onClick={onClose}>&times;</button>
+        </div>
+        <div className="oracle-body">
+          <p className="oracle-intro">
+            Ask a yes/no question of fate. The oracle answers with degrees of certainty.
+          </p>
+
+          <div className="oracle-input-group">
+            <label className="setup-label">Your Question</label>
+            <input
+              className="setup-input"
+              type="text"
+              value={question}
+              onChange={e => setQuestion(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && askOracle()}
+              placeholder="Is the door trapped?"
+              autoFocus
+            />
+          </div>
+
+          <div className="oracle-likelihood">
+            <span className="setup-label">Likelihood</span>
+            <div className="likelihood-grid">
+              {LIKELIHOODS.map(l => (
+                <button
+                  key={l.id}
+                  className={`likelihood-btn ${likelihood === l.id ? 'active' : ''}`}
+                  onClick={() => setLikelihood(l.id)}
+                  title={l.desc}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button className="btn-primary oracle-ask-btn" onClick={askOracle} disabled={!question.trim()}>
+            Ask the Oracle
+          </button>
+
+          {result && (
+            <div className="oracle-result">
+              <div className="oracle-result-q">"{result.question}"</div>
+              <div className={`oracle-result-a ${result.answer}`}>
+                {formatAnswer(result.answer, result.twist)}
+              </div>
+              <div className="oracle-result-roll">
+                d20: {result.naturalRoll} + {result.roll - result.naturalRoll} = {result.roll}
+              </div>
+            </div>
+          )}
+
+          {history.length > 0 && (
+            <>
+              <div className="oracle-divider" />
+              <div className="oracle-history">
+                <span className="setup-label">Recent Questions</span>
+                {history.slice(-5).reverse().map((h, i) => (
+                  <div key={i} className="oracle-history-item">
+                    <span className="oracle-hist-q">"{h.question}"</span>
+                    <span className={`oracle-hist-a ${h.answer}`}>
+                      {formatAnswer(h.answer, h.twist)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

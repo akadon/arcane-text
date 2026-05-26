@@ -8,19 +8,24 @@ const STEPS = [
     icon: '📖',
   },
   {
-    title: 'Commands',
-    text: 'Type anything: "search the room", "attack the goblin with my sword", "talk to the innkeeper about the old war". The AI interprets your intent and responds with rich narrative.',
+    title: 'Commands & Slash Palette',
+    text: 'Type anything: "search the room", "attack the goblin", "persuade the guard". Type / for the command palette. Use "frame [description]" to set the scene, "oracle [question]" to ask fate, "hint" when stuck.',
     icon: '⌨',
   },
   {
     title: 'Dice & Combat',
-    text: 'Click 🎲 Roll to cast any die. The result prefixes your next command. Combat uses d20 rolls against your stats. Quick action buttons adapt to your current scene.',
+    text: 'Combat uses d20 rolls against your stats. Fumbles on natural 1s, critical effects on 20s. DCs and modifiers are shown so you understand the mechanics. Death saves trigger when you reach 0 HP.',
     icon: '🎲',
   },
   {
     title: 'Panels & Shortcuts',
-    text: 'I = Inventory, C = Character sheet, Q = Quest log, L = Codex/lore, M = World map, J = Journal history, P = Toggle right panel, Esc = Close modals, Ctrl+Z = Undo.',
+    text: 'C = Character, I = Inventory, Q = Quests, L = Codex, M = Map, J = Journal, Ctrl+S = Save, Ctrl+Z = Undo, Ctrl+H = Hints, Ctrl+O = Oracle, Ctrl+A = Achievements. Click the status bar for character sheet.',
     icon: '📋',
+  },
+  {
+    title: 'Resources & Survival',
+    text: 'Manage rations, torches, ammo, and gold. Rest in safe places to recover. Craft items from monster parts and materials. Weather affects visibility and combat. Conditions like poisoned or frightened change what you can do.',
+    icon: '🎒',
   },
   {
     title: 'Privacy',
@@ -49,6 +54,7 @@ export default function TutorialOverlay({ onClose }) {
               key={i}
               className={`tutorial-dot ${i === idx ? 'active' : ''} ${i < idx ? 'done' : ''}`}
               onClick={() => setIdx(i)}
+              aria-label={`Tutorial step ${i + 1}`}
             />
           ))}
         </div>

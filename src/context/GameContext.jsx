@@ -1,21 +1,23 @@
 import { createContext, useContext, useReducer, useCallback } from 'react';
+import { initialState, reducer } from './reducer';
 
 /**
  * @typedef {Object} GameState
  * @property {'setup'|'game'} screen
  * @property {string} username
- * @property {Object|null} story - { id, title, author, description, startPrompt, difficulty, genre }
- * @property {Object} character - { name, sex, race, class, background, description, hp, maxHp, stats, status[] }
- * @property {Array<{type:'narration'|'action'|'system', text:string, turn:number}>} history
+ * @property {Object|null} story
+ * @property {Object} character
+ * @property {Array<{type:string, text:string, turn:number}>} history
  * @property {number} turn
  * @property {Object<string,any>} flags
- * @property {Object<string,Object>} npcs
- * @property {Object<string,Object>} locations
  * @property {string} currentLocation
  * @property {Array<Object>} inventory
  * @property {Object<string,Object>} equipment
  * @property {{active:Array, completed:Array, failed:Array}} quests
- * @property {{npcs:Array, locations:Array, factions:Array, terms:Array}} codex
+ * @property {Array<Object>} codex.npcs
+ * @property {Array<Object>} codex.locations
+ * @property {Array<Object>} codex.factions
+ * @property {Array<Object>} codex.terms
  * @property {number} level
  * @property {number} xp
  * @property {boolean} loading
@@ -29,326 +31,59 @@ import { createContext, useContext, useReducer, useCallback } from 'react';
  * @property {'classic'|'enhanced'|'literary'} narrativeVerbosity
  * @property {boolean} tutorialSeen
  * @property {Object<string,Object>} puzzleNodes
+ * @property {Array<{name:string, bond:number, relationship:number, description:string}>} companions
+ * @property {Object<string,number>} reputation
+ * @property {'morning'|'afternoon'|'evening'|'night'} timeOfDay
+ * @property {number} day
+ * @property {string} weather
+ * @property {Array<{name:string, description:string}>} craftingMaterials
+ * @property {'none'|'rain'|'campfire'|'dungeon'|'forest'|'tavern'} ambientSound
+ * @property {{rations:number, torches:number, ammo:number, gold:number, components:number}} resources
+ * @property {Array<{name:string, source:string, duration:number}>} conditions
+ * @property {{successes:number, failures:number, stable:boolean}} deathSaves
+ * @property {Array<{id:string, name:string, type:string, progress:number, max:number}>} progressTracks
+ * @property {Array<{id:string, name:string, description:string, unlockedAt:number}>} achievements
+ * @property {Array<{question:string, answer:string, roll:number, twist:boolean}>} oracleHistory
+ * @property {Array<Object>} undoStack
+ * @property {Array<{name:string, standing:number, description:string}>} factions
+ * @property {{day:number, month:number, year:number, holiday:string|null}} calendar
+ * @property {Object<string,{conversationHistory:Array,lastMet:number,relationship:number,knowledgeAbout:Array}>} npcMemory
+ * @property {{level1:{max:number,used:number},level2:{max:number,used:number},level3:{max:number,used:number},level4:{max:number,used:number},level5:{max:number,used:number},level6:{max:number,used:number},level7:{max:number,used:number},level8:{max:number,used:number},level9:{max:number,used:number}}} spellSlots
+ * @property {Array<{name:string,level:number,school:string,prepared:boolean}>} knownSpells
+ * @property {{action:string,trigger:string,expiresTurn:number}|null} readyAction
+ * @property {Array<{activity:string,progress:number,target:number,description:string}>} downtimeActivities
+ * @property {Object<string,{morale:number,disposition:string,conditions:Array}>} moraleState
+ * @property {Array<{id:string,theme:string,text:string,discovered:boolean,pieces:number,found:number}>} loreFragments
+ * @property {Array<{id:string,name:string,type:string,dc:number,detected:boolean,disarmed:boolean,clues:Array}>} activeTraps
+ * @property {Object<string,any>} legacyWorld
+ * @property {{tension:number,milestones:Array,antagonistName:string,antagonistLevel:number,actClimax:boolean}} campaignArc
+ * @property {Array<{turn:number,choice:string,consequence:string,resolved:boolean}>} playerChoices
+ * @property {Object<string,{rule:string,establishedTurn:number}>} establishedRules
+ * @property {Object<string,{tone:string,vocabulary:string,mannerisms:string,topics:Array}>} npcVoices
+ * @property {{opponent:string,stakes:string,progress:number,target:number,phase:string}|null} socialCombat
+ * @property {Array<{description:string,prompt:string}>} sceneIllustrations
+ * @property {Array<{id:string,title:string,description:string,status:'active'|'completed'|'failed'|'sidetracked',createdAt:number,resolvedAt:number|null,resolution:string}>} playerGoals
+ * @property {number} proficiencyBonus
+ * @property {Array<string>} skillProficiencies
+ * @property {Array<string>} saveProficiencies
+ * @property {Array<string>} skillExpertise
+ * @property {Array<string>} featList
+ * @property {Object<string,number>} classes
+ * @property {number} hitDiceCurrent
+ * @property {number} hitDiceMax
+ * @property {number} exhaustion
+ * @property {Array<string>} damageResistances
+ * @property {Array<string>} damageVulnerabilities
+ * @property {Array<string>} damageImmunities
+ * @property {Array<string>} languages
+ * @property {{darkvision:number,special:string|null}} senses
+ * @property {number} armorClass
+ * @property {string} armorType
+ * @property {boolean} shield
+ * @property {string|null} concentrating
  */
 
 const GameContext = createContext(null);
-
-const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
-
-const initialCharacter = {
-  name: '',
-  sex: '',
-  race: 'Human',
-  class: '',
-  background: '',
-  description: '',
-  hp: 100,
-  maxHp: 100,
-  stats: { ...baseStats },
-  status: [],
-};
-
-const initialState = {
-  screen: 'setup',
-  username: localStorage.getItem('at_username') || '',
-  story: null,
-  character: { ...initialCharacter },
-  history: [],
-  turn: 0,
-  flags: {},
-  npcs: {},
-  locations: {},
-  currentLocation: 'Unknown',
-  inventory: [],
-  equipment: {},
-  quests: { active: [], completed: [], failed: [] },
-  codex: { npcs: [], locations: [], factions: [], terms: [] },
-  level: 1,
-  xp: 0,
-  loading: false,
-  theme: localStorage.getItem('at_theme') || 'dark',
-  fontSize: localStorage.getItem('at_fontSize') || 'large',
-  activeModal: null,
-  toast: null,
-  sceneType: 'exploration',
-  act: 1,
-  difficulty: 'Medium',
-  narrativeVerbosity: 'enhanced',
-  tutorialSeen: false,
-  puzzleNodes: {},
-};
-
-function makeId(name) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-}
-
-function reducer(state, action) {
-  switch (action.type) {
-    case 'SET_USERNAME':
-      localStorage.setItem('at_username', action.payload);
-      return { ...state, username: action.payload };
-
-    case 'START_GAME': {
-      const { story, character, startingItems, difficulty } = action.payload;
-      const itemsWithIds = (startingItems || []).map(item => ({
-        ...item,
-        id: makeId(item.name) + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        equipped: false,
-      }));
-      return {
-        ...state,
-        screen: 'game',
-        story,
-        character,
-        history: [],
-        turn: 0,
-        flags: {},
-        npcs: {},
-        locations: {},
-        currentLocation: 'Unknown',
-        inventory: itemsWithIds,
-        equipment: {},
-        quests: { active: [], completed: [], failed: [] },
-        codex: { npcs: [], locations: [], factions: [], terms: [] },
-        level: 1,
-        xp: 0,
-        sceneType: 'exploration',
-        act: 1,
-        difficulty: difficulty || 'Medium',
-        puzzleNodes: {},
-      };
-    }
-
-    case 'SET_SCENE_TYPE':
-      return { ...state, sceneType: action.payload };
-
-    case 'SET_ACT':
-      return { ...state, act: action.payload };
-
-    case 'SET_DIFFICULTY':
-      return { ...state, difficulty: action.payload };
-
-    case 'SET_NARRATIVE_VERBOSITY':
-      return { ...state, narrativeVerbosity: action.payload };
-
-    case 'SET_TUTORIAL_SEEN':
-      return { ...state, tutorialSeen: true };
-
-    case 'SET_FLAG':
-      return { ...state, flags: { ...state.flags, [action.payload.key]: action.payload.value } };
-
-    case 'ADD_PUZZLE_NODE':
-      return { ...state, puzzleNodes: { ...state.puzzleNodes, [action.payload.id]: action.payload } };
-
-    case 'UPDATE_PUZZLE_NODE': {
-      const p = state.puzzleNodes[action.payload.id];
-      if (!p) return state;
-      return { ...state, puzzleNodes: { ...state.puzzleNodes, [action.payload.id]: { ...p, ...action.payload } } };
-    }
-
-    case 'ADD_NARRATION': {
-      const h = state.history;
-      const last = h[h.length - 1];
-      if (last && last.type === 'narration' && last.text === action.payload.text) {
-        return state;
-      }
-      return {
-        ...state,
-        history: [...h, { type: 'narration', text: action.payload.text, turn: state.turn }],
-      };
-    }
-
-    case 'ADD_ACTION':
-      return {
-        ...state,
-        history: [...state.history, { type: 'action', text: action.payload.text, turn: state.turn }],
-      };
-
-    case 'ADD_SYSTEM':
-      return {
-        ...state,
-        history: [...state.history, { type: 'system', text: action.payload.text, turn: state.turn }],
-      };
-
-    case 'UPDATE_CHARACTER':
-      return {
-        ...state,
-        character: { ...state.character, ...action.payload },
-      };
-
-    case 'UPDATE_STAT': {
-      const { stat, delta } = action.payload;
-      const current = state.character.stats?.[stat] ?? 10;
-      return {
-        ...state,
-        character: {
-          ...state.character,
-          stats: { ...state.character.stats, [stat]: Math.max(1, current + delta) },
-        },
-      };
-    }
-
-    case 'SET_LOCATION':
-      return { ...state, currentLocation: action.payload };
-
-    case 'ADD_ITEM': {
-      const item = action.payload;
-      if (state.inventory.find(i => i.id === item.id)) return state;
-      return { ...state, inventory: [...state.inventory, item] };
-    }
-
-    case 'REMOVE_ITEM':
-      return {
-        ...state,
-        inventory: state.inventory.filter(i => i.id !== action.payload),
-        equipment: Object.fromEntries(
-          Object.entries(state.equipment).filter(([, v]) => v !== action.payload)
-        ),
-      };
-
-    case 'EQUIP_ITEM': {
-      const { slot, itemId } = action.payload;
-      const item = state.inventory.find(i => i.id === itemId);
-      if (!item) return state;
-      const oldEquipped = state.equipment[slot];
-      const newInv = state.inventory.filter(i => i.id !== itemId);
-      if (oldEquipped) newInv.push(oldEquipped);
-      return {
-        ...state,
-        inventory: newInv,
-        equipment: { ...state.equipment, [slot]: item },
-      };
-    }
-
-    case 'UNEQUIP_ITEM': {
-      const slot = action.payload;
-      const item = state.equipment[slot];
-      if (!item) return state;
-      const newEquip = { ...state.equipment };
-      delete newEquip[slot];
-      return {
-        ...state,
-        inventory: [...state.inventory, item],
-        equipment: newEquip,
-      };
-    }
-
-    case 'ADD_QUEST': {
-      const quest = action.payload;
-      const existing = [...state.quests.active, ...state.quests.completed, ...state.quests.failed]
-        .find(q => q.title === quest.title);
-      if (existing) {
-        if (quest.status === 'completed' && state.quests.active.find(q => q.title === quest.title)) {
-          const importance = existing.importance || quest.importance;
-          return {
-            ...state,
-            quests: {
-              ...state.quests,
-              active: state.quests.active.filter(q => q.title !== quest.title),
-              completed: [...state.quests.completed, { ...existing, ...quest, importance }],
-            },
-          };
-        }
-        if (quest.status === 'failed' && state.quests.active.find(q => q.title === quest.title)) {
-          return {
-            ...state,
-            quests: {
-              ...state.quests,
-              active: state.quests.active.filter(q => q.title !== quest.title),
-              failed: [...state.quests.failed, { ...existing, ...quest }],
-            },
-          };
-        }
-        return {
-          ...state,
-          quests: {
-            ...state.quests,
-            active: state.quests.active.map(q =>
-              q.title === quest.title ? { ...q, ...quest } : q
-            ),
-          },
-        };
-      }
-      if (quest.status === 'completed') {
-        return { ...state, quests: { ...state.quests, completed: [...state.quests.completed, quest] } };
-      }
-      if (quest.status === 'failed') {
-        return { ...state, quests: { ...state.quests, failed: [...state.quests.failed, quest] } };
-      }
-      return { ...state, quests: { ...state.quests, active: [...state.quests.active, quest] } };
-    }
-
-    case 'ADD_CODEX': {
-      const { category, entry } = action.payload;
-      const list = state.codex[category] || [];
-      if (list.find(e => e.name === entry.name)) {
-        return {
-          ...state,
-          codex: {
-            ...state.codex,
-            [category]: list.map(e => e.name === entry.name ? { ...e, ...entry } : e),
-          },
-        };
-      }
-      return {
-        ...state,
-        codex: { ...state.codex, [category]: [...list, entry] },
-      };
-    }
-
-    case 'ADD_XP': {
-      const amount = action.payload;
-      let xp = state.xp + amount;
-      let level = state.level;
-      let bonusHp = 0;
-
-      while (xp >= level * 100) {
-        xp -= level * 100;
-        level++;
-        bonusHp += 10;
-      }
-
-      if (level > state.level) {
-        return {
-          ...state,
-          xp,
-          level,
-          character: {
-            ...state.character,
-            maxHp: state.character.maxHp + bonusHp,
-            hp: state.character.hp + bonusHp,
-          },
-        };
-      }
-      return { ...state, xp };
-    }
-
-    case 'SET_LOADING':
-      return { ...state, loading: action.payload };
-
-    case 'RESTORE_STATE':
-      return { ...state, ...action.payload, screen: 'game', loading: false };
-
-    case 'SET_THEME': {
-      localStorage.setItem('at_theme', action.payload);
-      return { ...state, theme: action.payload };
-    }
-
-    case 'SET_FONT_SIZE': {
-      localStorage.setItem('at_fontSize', action.payload);
-      return { ...state, fontSize: action.payload };
-    }
-
-    case 'SET_MODAL':
-      return { ...state, activeModal: action.payload };
-
-    case 'SET_TOAST':
-      return { ...state, toast: action.payload };
-
-    default:
-      return state;
-  }
-}
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState);

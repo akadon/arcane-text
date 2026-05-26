@@ -5,6 +5,7 @@ export default function QuestLog() {
   const { state } = useGame();
   const [tab, setTab] = useState('Active');
   const quests = state.quests || { active: [], completed: [], failed: [] };
+  const progressTracks = state.progressTracks || [];
 
   const list = tab === 'Active' ? quests.active
     : tab === 'Completed' ? quests.completed
@@ -12,6 +13,28 @@ export default function QuestLog() {
 
   return (
     <div className="quest-panel">
+      {/* Progress Tracks (#16) */}
+      {progressTracks.length > 0 && (
+        <div className="progress-tracks-section">
+          <span className="quest-section-label">Progress</span>
+          {progressTracks.map(track => (
+            <div key={track.id} className="progress-track-item">
+              <div className="progress-track-header">
+                <span className="progress-track-name">{track.name}</span>
+                <span className="progress-track-type">{track.type}</span>
+              </div>
+              <div className="progress-track-bar-bg">
+                <div
+                  className="progress-track-bar-fill"
+                  style={{ width: `${Math.min(100, (track.progress / track.max) * 100)}%` }}
+                />
+              </div>
+              <span className="progress-track-text">{track.progress}/{track.max}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="quest-tabs">
         {['Active', 'Completed', 'Failed'].map(t => (
           <button

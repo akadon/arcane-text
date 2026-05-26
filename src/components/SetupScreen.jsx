@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import ScenarioEditor from './ScenarioEditor';
 import { useGame } from '../context/GameContext';
+import { Store } from '../services/storage';
 import { getStories, getRaces, getClasses, getBackgrounds, saveCustomData, SEXES, STORIES, RACES, CLASSES, BACKGROUNDS } from '../data/gameData';
 
 function StoryCard({ story, selected, onSelect }) {
@@ -9,7 +10,7 @@ function StoryCard({ story, selected, onSelect }) {
       className={`story-card ${selected ? 'selected' : ''}`}
       onClick={() => onSelect(story)}
     >
-      <h3>{story.title}</h3>
+      <h3>{selected ? '✦ ' : ''}{story.title}</h3>
       <span className="story-meta">{story.genre} &middot; {story.difficulty}</span>
       <p>{story.description}</p>
     </button>
@@ -24,18 +25,6 @@ const STEPS = [
   { id: 'identity', label: 'Identity' },
   { id: 'story', label: 'Story' },
 ];
-
-function rollStat() {
-  const dice = Array.from({ length: 4 }, () => Math.floor(Math.random() * 6) + 1);
-  dice.sort((a, b) => b - a);
-  return dice.slice(0, 3).reduce((s, v) => s + v, 0);
-}
-
-function rollAllStats() {
-  return Array.from({ length: 6 }, () => rollStat()).sort((a, b) => b - a);
-}
-
-const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
 export default function SetupScreen() {
   const { state, dispatch } = useGame();
@@ -54,9 +43,12 @@ export default function SetupScreen() {
   const [difficulty, setDifficulty] = useState('Medium');
   const [existingSaves, setExistingSaves] = useState([]);
   const [showEditor, setShowEditor] = useState(false);
-  const [rolledStats, setRolledStats] = useState(() => rollAllStats());
-  const [assignments, setAssignments] = useState({});
-  const [statMethod, setStatMethod] = useState('rolled');
+  const [customTale, setCustomTale] = useState('');
+  const [baseAlloc, setBaseAlloc] = useState({ str: 6, dex: 6, con: 6, int: 7, wis: 7, cha: 8 });
+  const POINT_POOL = 40;
+  const STAT_MIN = 5;
+  const STAT_MAX = 18;
+  const statNames = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
   // Merge base + custom data
   const stories = useMemo(() => getStories(), []);
@@ -77,24 +69,6 @@ export default function SetupScreen() {
     }
   }, [playerName, state.username]);
 
-  useEffect(() => {
-    // Auto-assign stats when rolled values or class change
-    const vals = statMethod === 'standard' ? [...STANDARD_ARRAY] : [...rolledStats];
-    const order = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
-    const primary = Object.entries(cls.stats).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-    const newAssign = {};
-    let idx = 0;
-    // Assign highest to primary class stats
-    for (const [statName] of primary) {
-      if (idx < vals.length) newAssign[statName] = vals[idx++];
-    }
-    // Assign remaining to other stats
-    for (const s of order) {
-      if (!(s in newAssign) && idx < vals.length) newAssign[s] = vals[idx++];
-    }
-    setAssignments(newAssign);
-  }, [rolledStats, statMethod, cls.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const isPresetRace = !customRace.trim();
   const effectiveRace = customRace.trim() || race;
 
@@ -105,15 +79,90 @@ export default function SetupScreen() {
   }, [race, isPresetRace]);
 
   const computedStats = useMemo(() => {
-    const base = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
     const result = {};
-    for (const k of Object.keys(base)) {
-      result[k] = (assignments[k] || 10) + (racialStats[k] || 0) + (cls.stats[k] || 0) + (background.stats[k] || 0);
+    for (const k of statNames) {
+      result[k] = (baseAlloc[k] || STAT_MIN) + (racialStats[k] || 0) + (cls.stats[k] || 0) + (background.stats[k] || 0);
     }
     return result;
-  }, [assignments, racialStats, cls, background]);
+  }, [baseAlloc, racialStats, cls, background]);
 
   const hpBonus = (isPresetRace && race === 'Dwarf') ? 15 : 0;
+
+  const autoTale = useMemo(() => {
+    const name = charName.trim() || playerName.trim() || '...';
+    const pronoun = sex === 'male' ? 'man' : sex === 'female' ? 'woman' : 'wanderer';
+    const labels = { str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' };
+    const raceName = effectiveRace.toLowerCase();
+    const className = cls.name.toLowerCase();
+    const bgName = background.name.toLowerCase();
+
+    // Stat analysis
+    const classStats = Object.entries(cls.stats).filter(([, v]) => v > 0).map(([k]) => k);
+    const sorted = statNames.map(k => ({ stat: k, base: baseAlloc[k] || STAT_MIN, final: computedStats[k] })).sort((a, b) => b.base - a.base);
+    const highest = sorted[0];
+    const lowest = sorted[sorted.length - 1];
+    const dumpedClass = classStats.find(k => (baseAlloc[k] || STAT_MIN) <= 6);
+    const strongNonClass = sorted.find(s => !classStats.includes(s.stat) && s.base >= 14);
+    const maxed = sorted.filter(s => s.final >= 18);
+    const weak = sorted.filter(s => s.base <= 5);
+
+    // Background flavor
+    const bgFlavors = {
+      noble: 'The weight of an old name and older expectations still rests on your shoulders. The family crest opens doors — and draws daggers.',
+      outlander: 'The wilds taught you more than any master ever could: the tracks of beasts, the taste of stormwater, the silence before a predator strikes.',
+      scholar: 'Years among dusty tomes taught you that the most dangerous things in the world are not swords, but secrets. You carry a half-finished theory that could change everything.',
+      urchin: 'The streets taught you what no academy could: shadows are shelter, whispers are weapons, and trust is the most expensive currency.',
+      soldier: 'You left pieces of yourself on a dozen battlefields. The war is over now, but your hands still remember the weight of a blade and the cost of following orders.',
+      acolyte: 'The temple raised you in the old faith. You have seen what the divine can heal — and what it can destroy.',
+      merchant: 'Trade routes taught you a hundred tongues and one truth: everything has a price. You know how to read a contract, a face, and a room about to turn hostile.',
+      mysterious: `The past is a locked door. You carry a strange amulet and a torn letter in an unknown hand. The answers are out there — perhaps in ${selectedStory.id === 'kiara' ? 'Thornwall, where the old names are still whispered' : 'the world that awaits'}.`,
+    };
+    const bgFlavor = bgFlavors[background.id] || '';
+
+    // Build tale
+    let tale = `You are ${name}, a ${pronoun} of ${raceName} blood. `;
+
+    // Natural gifts & flaws
+    if (maxed.length >= 2) {
+      tale += `Gifted beyond measure in ${labels[maxed[0].stat]} and ${labels[maxed[1].stat]}, you seemed destined for greatness. `;
+    } else if (maxed.length === 1) {
+      tale += `Your ${labels[maxed[0].stat]} was the talk of your village — a prodigy's gift that set you apart from the day you could walk. `;
+    } else if (highest.base >= 15) {
+      tale += `From an early age your ${labels[highest.stat]} set you apart from your peers. `;
+    } else if (highest.base >= 13) {
+      tale += `Capable and steady, you showed early promise in ${labels[highest.stat]}. `;
+    }
+
+    if (weak.length >= 2) {
+      tale += `But your ${labels[weak[0].stat]} and ${labels[weak[1].stat]} were always your undoing — gaps no amount of effort could close. `;
+    } else if (weak.length === 1 && weak[0].base <= 5) {
+      tale += `Yet your ${labels[weak[0].stat]} lagged far behind, a flaw you learned to hide but never to fix. `;
+    }
+
+    // Class struggle
+    if (dumpedClass && strongNonClass && strongNonClass.stat !== dumpedClass) {
+      tale += `Drawn to the ${className}'s calling, you threw yourself into its teachings — but the path demanded ${labels[dumpedClass]}, the one virtue you could never summon. Your natural ${labels[strongNonClass.stat]} carried you far, but not far enough. The order turned you away, or you turned from it; either way, the door closed. `;
+    } else if (dumpedClass) {
+      tale += `The ${className}'s path called to you, but the demands of ${labels[dumpedClass]} proved too great. You struggled where others flowed, and eventually the calling became a wound. `;
+    } else if (classStats.length >= 2 && sorted.filter(s => classStats.includes(s.stat) && s.base >= 14).length === classStats.length) {
+      tale += `The ${className}'s life was not a choice so much as an inevitability — your gifts aligned too perfectly with its demands to consider any other road. `;
+    }
+
+    // Background turn
+    if (dumpedClass || (weak.length > 0 && background.id !== 'mysterious')) {
+      tale += `So you turned instead to the life of a ${bgName}. `;
+    } else {
+      tale += `Shaped by your years as a ${bgName}, `;
+    }
+
+    tale += bgFlavor + ' ';
+
+    // Closing
+    const world = selectedStory.id === 'kiara' ? 'the fallen kingdom of Tenma' : 'a world of untold adventure';
+    tale += `Now, in ${world}, your next chapter begins.`;
+
+    return tale;
+  }, [charName, playerName, sex, effectiveRace, cls.name, cls.stats, background.id, background.name, selectedStory.id, baseAlloc, computedStats, STAT_MIN]);
 
   const handleLogin = () => {
     if (!playerName.trim()) return;
@@ -123,10 +172,8 @@ export default function SetupScreen() {
   const handleContinue = (data) => {
     if (!data) return;
     dispatch('SET_USERNAME', playerName.trim());
-    const restored = {
-      ...data,
-      story: stories.find(s => s.id === data.storyId) || stories[0],
-    };
+    const restored = Store.restore(data, getStories());
+    restored.gameStarted = true;
     dispatch('RESTORE_STATE', restored);
   };
 
@@ -148,7 +195,7 @@ export default function SetupScreen() {
     }
 
     const sexLabel = SEXES.find(s => s.id === sex)?.label || sex;
-    const desc = `A ${sexLabel.toLowerCase()} ${raceName.toLowerCase()} ${cls.name.toLowerCase()}, ${background.name.toLowerCase()}, beginning their journey.`;
+    const desc = customTale.trim() || autoTale;
 
     const startingItems = [...cls.items, ...background.items];
 
@@ -171,45 +218,43 @@ export default function SetupScreen() {
     });
   };
 
-  const doRoll = () => {
-    setRolledStats(rollAllStats());
-    setStatMethod('rolled');
+  const pointsSpent = useMemo(() => {
+    let sum = 0;
+    for (const k of statNames) sum += baseAlloc[k] || STAT_MIN;
+    return sum;
+  }, [baseAlloc]);
+
+  const pointsRemaining = POINT_POOL - pointsSpent;
+
+  const adjustStat = (stat, delta) => {
+    const cur = baseAlloc[stat];
+    const next = cur + delta;
+    if (next < STAT_MIN || next > STAT_MAX) return;
+    if (delta > 0 && pointsRemaining < delta) return;
+    setBaseAlloc(prev => ({ ...prev, [stat]: next }));
   };
 
-  const useStandard = () => {
-    setStatMethod('standard');
+  const statModifier = (val) => {
+    const mod = Math.floor((val - 10) / 2);
+    return mod >= 0 ? `+${mod}` : `${mod}`;
   };
 
-  const assignStat = (statName, value) => {
-    // Swap: the stat that currently has this value gets the old value
-    const newAssign = { ...assignments };
-    const oldVal = assignments[statName];
-    const swappedStat = Object.entries(assignments).find(([, v]) => v === value);
-    if (swappedStat) {
-      newAssign[swappedStat[0]] = oldVal;
+  const recommendStats = () => {
+    const primary = Object.entries(cls.stats).filter(([, v]) => v > 0).map(([k]) => k);
+    const alloc = { str: 5, dex: 5, con: 5, int: 5, wis: 5, cha: 5 };
+    if (primary.length === 1) {
+      alloc[primary[0]] = 15;
+    } else if (primary.length === 2) {
+      alloc[primary[0]] = 10;
+      alloc[primary[1]] = 10;
+    } else if (primary.length >= 3) {
+      const sorted = [...primary].sort((a, b) => (cls.stats[b] || 0) - (cls.stats[a] || 0));
+      alloc[sorted[0]] = 9;
+      alloc[sorted[1]] = 8;
+      alloc[sorted[2]] = 8;
     }
-    newAssign[statName] = value;
-    setAssignments(newAssign);
+    setBaseAlloc(alloc);
   };
-
-  const rerollOne = (statName) => {
-    const newVal = rollStat();
-    const newAssign = { ...assignments, [statName]: newVal };
-    setAssignments(newAssign);
-    // Also update rolledStats to include the new value
-    const oldVal = assignments[statName];
-    setRolledStats(prev => {
-      const idx = prev.indexOf(oldVal);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = newVal;
-        return copy;
-      }
-      return prev;
-    });
-  };
-
-  const statNames = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
   // ========================
   // LOGIN SCREEN
@@ -272,13 +317,8 @@ export default function SetupScreen() {
             Create New Adventure
           </button>
 
-          <div className="privacy-badge">
-            <span className="privacy-icon">🔒</span>
-            Your adventure lives entirely in your browser. No accounts. No tracking. Just story.
-          </div>
-
           <button className="btn-ghost editor-link" onClick={() => setShowEditor(true)}>
-            ⚙ Customize content (races, classes, backgrounds, stories)
+            ⚙ Customize content
           </button>
 
           {showEditor && <ScenarioEditor onClose={() => setShowEditor(false)} />}
@@ -405,60 +445,60 @@ export default function SetupScreen() {
       case 'stats':
         return (
           <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Roll Your Stats</h2>
+            <h2 className="wizard-step-title">Assign Ability Scores</h2>
             <p className="wizard-step-desc">
-              Assign ability scores. Bonuses from race, class, and background are already applied.
+              Distribute <strong>{POINT_POOL}</strong> points across your six abilities. Bonuses from race, class, and background are added on top.
             </p>
 
-            <div className="stat-method-row">
-              <button
-                className={`btn-ghost ${statMethod === 'rolled' ? 'active' : ''}`}
-                onClick={doRoll}
-              >
-                🎲 Roll 4d6 Drop Lowest
-              </button>
-              <button
-                className={`btn-ghost ${statMethod === 'standard' ? 'active' : ''}`}
-                onClick={useStandard}
-              >
-                📋 Standard Array
-              </button>
+            <div className="point-pool">
+              <span className="point-pool-label">Points Remaining</span>
+              <div className="point-pool-right">
+                <button className="btn-tiny" onClick={recommendStats} title={`Auto-allocate for ${cls.name}`}>Recommend</button>
+                <span className={`point-pool-value ${pointsRemaining < 0 ? 'over' : pointsRemaining > 0 ? 'has-points' : ''}`}>
+                  {pointsRemaining}
+                </span>
+              </div>
             </div>
 
-            <div className="stat-assign-grid">
+            <div className="stat-grid">
               {statNames.map(s => {
-                const available = statMethod === 'standard' ? STANDARD_ARRAY : rolledStats;
-                const currentVal = assignments[s];
-                const bonusFromRace = racialStats[s] || 0;
-                const bonusFromClass = cls.stats[s] || 0;
-                const bonusFromBg = background.stats[s] || 0;
-                const totalBonus = bonusFromRace + bonusFromClass + bonusFromBg;
-                const finalVal = (currentVal || 0) + totalBonus;
+                const base = baseAlloc[s] || STAT_MIN;
+                const bonusRace = racialStats[s] || 0;
+                const bonusClass = cls.stats[s] || 0;
+                const bonusBg = background.stats[s] || 0;
+                const totalBonus = bonusRace + bonusClass + bonusBg;
+                const finalVal = base + totalBonus;
+
+                const canDec = base > STAT_MIN;
+                const canInc = base < STAT_MAX && pointsRemaining > 0;
 
                 return (
-                  <div key={s} className="stat-assign-row">
-                    <div className="stat-assign-header">
-                      <span className="stat-assign-name">{s.toUpperCase()}</span>
-                      {totalBonus !== 0 && (
-                        <span className="stat-assign-bonus">{totalBonus > 0 ? '+' : ''}{totalBonus}</span>
-                      )}
+                  <div key={s} className="stat-row">
+                    <div className="stat-row-left">
+                      <span className="stat-row-name">{s.toUpperCase()}</span>
+                      <span className="stat-row-label">
+                        {s === 'str' ? 'Strength' : s === 'dex' ? 'Dexterity' : s === 'con' ? 'Constitution' : s === 'int' ? 'Intelligence' : s === 'wis' ? 'Wisdom' : 'Charisma'}
+                      </span>
                     </div>
-                    <div className="stat-assign-controls">
-                      <select
-                        className="stat-assign-select"
-                        value={currentVal || ''}
-                        onChange={e => assignStat(s, parseInt(e.target.value, 10))}
-                      >
-                        {available.map(v => (
-                          <option key={v} value={v}>{v}</option>
-                        ))}
-                      </select>
-                      <span className="stat-assign-arrow">→</span>
-                      <span className="stat-assign-final">{finalVal}</span>
-                      {statMethod === 'rolled' && (
-                        <button className="stat-reroll-btn" onClick={() => rerollOne(s)} title="Re-roll this stat">🎲</button>
-                      )}
+
+                    <div className="stat-row-center">
+                      <div className="stat-base-group">
+                        <button className="stat-btn stat-dec" onClick={() => adjustStat(s, -1)} disabled={!canDec}>−</button>
+                        <span className="stat-base-val">{base}</span>
+                        <button className="stat-btn stat-inc" onClick={() => adjustStat(s, 1)} disabled={!canInc}>+</button>
+                      </div>
                     </div>
+
+                    <div className="stat-row-bonuses">
+                      {bonusRace !== 0 && <span className="stat-chip chip-race" title="Race bonus">Race {bonusRace > 0 ? '+' : ''}{bonusRace}</span>}
+                      {bonusClass !== 0 && <span className="stat-chip chip-class" title="Class bonus">{cls.name.slice(0, 4)} {bonusClass > 0 ? '+' : ''}{bonusClass}</span>}
+                      {bonusBg !== 0 && <span className="stat-chip chip-bg" title="Background bonus">BG {bonusBg > 0 ? '+' : ''}{bonusBg}</span>}
+                    </div>
+
+                    <span className="stat-row-arrow">=</span>
+
+                    <span className={`stat-row-total ${finalVal >= 16 ? 'high' : finalVal >= 12 ? 'good' : finalVal <= 8 ? 'low' : ''}`}>{finalVal}</span>
+                    <span className="stat-row-mod">({statModifier(finalVal)})</span>
                   </div>
                 );
               })}
@@ -501,19 +541,18 @@ export default function SetupScreen() {
 
             <div className="prestory-box">
               <div className="prestory-title">Your Tale So Far</div>
-              <p className="prestory-text">
-                You are <strong>{charName.trim() || '...'}</strong>, a {sex === 'male' ? 'man' : sex === 'female' ? 'woman' : 'wanderer'} of {effectiveRace.toLowerCase()} blood.
-                As a <strong>{cls.name.toLowerCase()}</strong> with a background as a <strong>{background.name.toLowerCase()}</strong>,
-                {background.id === 'noble' && ' you carry the weight of an old name and older expectations. The family crest still opens doors — and draws daggers.'}
-                {background.id === 'outlander' && ' the wilds raised you better than any city ever could. You know the tracks of beasts, the taste of stormwater, and the silence before a predator strikes.'}
-                {background.id === 'scholar' && ' years among dusty tomes taught you that the most dangerous things in the world are not swords, but secrets. You carry a half-finished theory that could change everything.'}
-                {background.id === 'urchin' && ' the streets taught you what no academy could: shadows are shelter, whispers are weapons, and trust is the most expensive currency of all.'}
-                {background.id === 'soldier' && ' you left pieces of yourself on a dozen battlefields. The war is over now, but your hands still remember the weight of a blade and the cost of following orders.'}
-                {background.id === 'acolyte' && ' the temple raised you in the old faith. You have seen what the divine can heal — and what it can destroy. Your prayers still carry the tremor of that second sight.'}
-                {background.id === 'merchant' && ' trade routes taught you a hundred tongues and one truth: everything has a price. You know how to read a contract, a face, and a room about to turn hostile.'}
-                {background.id === 'mysterious' && ' the past is a locked door. You carry a strange amulet and a torn letter in an unknown hand. The answers are out there — perhaps in {selectedStory.id === \'kiara\' ? \'Thornwall, where the Light of Auren once burned bright\' : \'the world that awaits\'}.'}
-                {' '}Now, in {selectedStory.id === 'kiara' ? 'the fallen kingdom of Kiara' : 'a world of untold adventure'}, your next chapter begins.
-              </p>
+              <textarea
+                className="setup-input tale-textarea"
+                rows="6"
+                value={customTale || autoTale}
+                onChange={e => setCustomTale(e.target.value)}
+                placeholder={autoTale}
+              />
+              {customTale && (
+                <button className="btn-tiny tale-reset" onClick={() => setCustomTale('')}>
+                  Reset to default
+                </button>
+              )}
             </div>
           </div>
         );

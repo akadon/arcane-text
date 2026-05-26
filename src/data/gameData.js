@@ -1,9 +1,9 @@
 export const STORIES = [
   {
     id: 'kiara',
-    title: 'The Last Light of Kiara',
+    title: "A Witch's Curse",
     author: 'Arcane Text',
-    description: 'A fallen kingdom. A fading light. You awaken in the cursed land of Kiara with no memory of how you arrived. The shadows whisper of an ancient evil stirring beneath the ruined citadel.',
+    description: 'A mysterious stall appears in the market square. The old woman behind the counter smiles — she has been waiting for you. The kingdom of Tenma is dying, and the curse begins with a single choice.',
     difficulty: 'Medium',
     genre: 'Dark Fantasy',
     image: null,
@@ -22,16 +22,16 @@ export const STORIES = [
         { description: 'Final battle at the Ashen Keep', trigger: 'final_battle', act: 3 },
       ],
     },
-    startPrompt: `You are the Game Master for a dark fantasy text adventure called "The Last Light of Kiara."
+    startPrompt: `You are the Game Master for a dark fantasy text adventure called "A Witch's Curse."
 
 The world:
-Kiara was once a prosperous kingdom blessed by the Light of Auren, a divine flame that protected the land. Fifty years ago, the flame went dark. The royal bloodline vanished. Now the kingdom is fractured into warring houses, plagued by shadowspawn that emerge at night, and slowly dying.
+Tenma was once a prosperous kingdom blessed by the Light of Auren, a divine flame that protected the land. Fifty years ago, a witch's curse snuffed out the flame. The royal bloodline withered. Now the kingdom is fractured into warring houses, plagued by shadowspawn that emerge at night, and slowly dying.
 
 Key locations: Thornwall (last safe city), The Sunken Cathedral, Blackwood Forest, The Ashen Keep (former royal seat), Dreadmarsh, The Gilded Port (pirate haven).
 
-NPCs and factions: House Varen (noble survivors), The Wardens (monster hunters), The Shadow Court (cultists who worship the dark), The Free Blades (mercenary guild).
+NPCs and factions: House Varen (noble survivors), The Wardens (monster hunters), The Shadow Court (cultists who worship the dark), The Free Blades (mercenary guild), The Crone of Thornwall Market (mysterious stallkeeper).
 
-The player starts in Thornwall with no memory of their past. Let them explore, make choices, and discover their connection to the lost royal bloodline.
+The player starts in Thornwall's bustling market square, standing before a peculiar stall draped in faded velvet and hung with strange talismans. An old woman with knowing eyes beckons them closer — she has something to offer, and a warning to give. Let them explore, make choices, and discover their connection to the witch's ancient curse.
 
 Rules:
 - You are the narrator. Describe what the player sees, hears, smells, and feels in rich sensory detail.

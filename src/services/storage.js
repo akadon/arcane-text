@@ -1,5 +1,5 @@
 const PREFIX = 'at_saves_';
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 5;
 
 export const Store = {
   key(username) {
@@ -24,11 +24,9 @@ export const Store = {
       storyId: state.story?.id,
       storyTitle: state.story?.title,
       character: state.character,
-      history: state.history.slice(-80),
+      history: state.history.slice(-300),
       turn: state.turn,
       flags: state.flags,
-      npcs: state.npcs,
-      locations: state.locations,
       currentLocation: state.currentLocation,
       inventory: state.inventory,
       equipment: state.equipment,
@@ -42,6 +40,59 @@ export const Store = {
       narrativeVerbosity: state.narrativeVerbosity || 'enhanced',
       tutorialSeen: state.tutorialSeen || false,
       puzzleNodes: state.puzzleNodes || {},
+      companions: state.companions || [],
+      reputation: state.reputation || {},
+      timeOfDay: state.timeOfDay || 'morning',
+      day: state.day || 1,
+      weather: state.weather || 'clear',
+      craftingMaterials: state.craftingMaterials || [],
+      ambientSound: state.ambientSound || 'none',
+      // v3 new fields
+      resources: state.resources || { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 },
+      conditions: state.conditions || [],
+      deathSaves: state.deathSaves || { successes: 0, failures: 0, stable: false },
+      progressTracks: state.progressTracks || [],
+      achievements: state.achievements || [],
+      oracleHistory: state.oracleHistory || [],
+      undoStack: state.undoStack || [],
+      factions: state.factions || [],
+      calendar: state.calendar || { day: 1, month: 1, year: 1, holiday: null },
+      // v4 new fields
+      npcMemory: state.npcMemory || {},
+      spellSlots: state.spellSlots || {},
+      knownSpells: state.knownSpells || [],
+      readyAction: state.readyAction || null,
+      downtimeActivities: state.downtimeActivities || [],
+      moraleState: state.moraleState || {},
+      loreFragments: state.loreFragments || [],
+      activeTraps: state.activeTraps || [],
+      legacyWorld: state.legacyWorld || {},
+      campaignArc: state.campaignArc || { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false },
+      playerChoices: state.playerChoices || [],
+      establishedRules: state.establishedRules || {},
+      npcVoices: state.npcVoices || {},
+      socialCombat: state.socialCombat || null,
+      sceneIllustrations: state.sceneIllustrations || [],
+      playerGoals: state.playerGoals || [],
+      // v4 continued — D&D character sheet fields
+      proficiencyBonus: state.proficiencyBonus ?? 2,
+      skillProficiencies: state.skillProficiencies || [],
+      saveProficiencies: state.saveProficiencies || [],
+      skillExpertise: state.skillExpertise || [],
+      featList: state.featList || [],
+      classes: state.classes || {},
+      hitDiceCurrent: state.hitDiceCurrent ?? 1,
+      hitDiceMax: state.hitDiceMax ?? 1,
+      exhaustion: state.exhaustion ?? 0,
+      damageResistances: state.damageResistances || [],
+      damageVulnerabilities: state.damageVulnerabilities || [],
+      damageImmunities: state.damageImmunities || [],
+      languages: state.languages || ['Common'],
+      senses: state.senses || { darkvision: 0, special: null },
+      armorClass: state.armorClass ?? 10,
+      armorType: state.armorType || 'none',
+      shield: state.shield ?? false,
+      concentrating: state.concentrating ?? null,
       savedAt: new Date().toISOString(),
     };
   },
@@ -79,9 +130,9 @@ export const Store = {
   },
 
   migrate(data) {
-    if (!data || data.version === SAVE_VERSION) return data;
-    // v0 -> v1: add new fields with defaults
-    if (!data.version || data.version < 1) {
+    if (!data) return this.defaults();
+    if (!data.version) data = { ...data, version: 0 };
+    if (data.version < 1) {
       data.version = 1;
       data.sceneType = data.sceneType || 'exploration';
       data.act = data.act || 1;
@@ -91,7 +142,120 @@ export const Store = {
       data.puzzleNodes = data.puzzleNodes || {};
       if (data.flags === undefined) data.flags = {};
     }
+    if (data.version < 2) {
+      data.version = 2;
+      data.companions = data.companions || [];
+      data.reputation = data.reputation || {};
+      data.timeOfDay = data.timeOfDay || 'morning';
+      data.day = data.day || 1;
+      data.weather = data.weather || 'clear';
+      data.craftingMaterials = data.craftingMaterials || [];
+      data.ambientSound = data.ambientSound || 'none';
+    }
+    if (data.version < 3) {
+      data.version = 3;
+      data.resources = data.resources || { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 };
+      data.conditions = data.conditions || [];
+      data.deathSaves = data.deathSaves || { successes: 0, failures: 0, stable: false };
+      data.progressTracks = data.progressTracks || [];
+      data.achievements = data.achievements || [];
+      data.oracleHistory = data.oracleHistory || [];
+      data.undoStack = data.undoStack || [];
+      data.factions = data.factions || [];
+      data.calendar = data.calendar || { day: 1, month: 1, year: 1, holiday: null };
+    }
+    if (data.version < 4) {
+      data.version = 4;
+      data.npcMemory = data.npcMemory || {};
+      data.spellSlots = data.spellSlots || { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } };
+      data.knownSpells = data.knownSpells || [];
+      data.readyAction = data.readyAction || null;
+      data.downtimeActivities = data.downtimeActivities || [];
+      data.moraleState = data.moraleState || {};
+      data.loreFragments = data.loreFragments || [];
+      data.activeTraps = data.activeTraps || [];
+      data.legacyWorld = data.legacyWorld || {};
+      data.campaignArc = data.campaignArc || { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false };
+      data.playerChoices = data.playerChoices || [];
+      data.establishedRules = data.establishedRules || {};
+      data.npcVoices = data.npcVoices || {};
+      data.socialCombat = data.socialCombat || null;
+      data.sceneIllustrations = data.sceneIllustrations || [];
+    }
+    if (data.version < 5) {
+      data.version = 5;
+      data.playerGoals = data.playerGoals || [];
+      data.proficiencyBonus = data.proficiencyBonus ?? 2;
+      data.skillProficiencies = data.skillProficiencies || [];
+      data.saveProficiencies = data.saveProficiencies || [];
+      data.skillExpertise = data.skillExpertise || [];
+      data.featList = data.featList || [];
+      data.classes = data.classes || {};
+      data.hitDiceCurrent = data.hitDiceCurrent ?? 1;
+      data.hitDiceMax = data.hitDiceMax ?? 1;
+      data.exhaustion = data.exhaustion ?? 0;
+      data.damageResistances = data.damageResistances || [];
+      data.damageVulnerabilities = data.damageVulnerabilities || [];
+      data.damageImmunities = data.damageImmunities || [];
+      data.languages = data.languages || ['Common'];
+      data.senses = data.senses || { darkvision: 0, special: null };
+      data.armorClass = data.armorClass ?? 10;
+      data.armorType = data.armorType || 'none';
+      data.shield = data.shield ?? false;
+      data.concentrating = data.concentrating ?? null;
+    }
     return data;
+  },
+
+  defaults() {
+    return {
+      version: SAVE_VERSION,
+      history: [],
+      character: null,
+      resources: { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 },
+      conditions: [],
+      deathSaves: { successes: 0, failures: 0, stable: false },
+      progressTracks: [],
+      achievements: [],
+      oracleHistory: [],
+      undoStack: [],
+      factions: [],
+      calendar: { day: 1, month: 1, year: 1, holiday: null },
+      npcMemory: {},
+      spellSlots: { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } },
+      knownSpells: [],
+      readyAction: null,
+      downtimeActivities: [],
+      moraleState: {},
+      loreFragments: [],
+      activeTraps: [],
+      legacyWorld: {},
+      campaignArc: { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false },
+      playerChoices: [],
+      establishedRules: {},
+      npcVoices: {},
+      socialCombat: null,
+      sceneIllustrations: [],
+      playerGoals: [],
+      proficiencyBonus: 2,
+      skillProficiencies: [],
+      saveProficiencies: [],
+      skillExpertise: [],
+      featList: [],
+      classes: {},
+      hitDiceCurrent: 1,
+      hitDiceMax: 1,
+      exhaustion: 0,
+      damageResistances: [],
+      damageVulnerabilities: [],
+      damageImmunities: [],
+      languages: ['Common'],
+      senses: { darkvision: 0, special: null },
+      armorClass: 10,
+      armorType: 'none',
+      shield: false,
+      concentrating: null,
+    };
   },
 
   restore(data, stories) {
@@ -103,8 +267,6 @@ export const Store = {
       history: migrated.history || [],
       turn: migrated.turn || 0,
       flags: migrated.flags || {},
-      npcs: migrated.npcs || {},
-      locations: migrated.locations || {},
       currentLocation: migrated.currentLocation || 'Unknown',
       inventory: migrated.inventory || [],
       equipment: migrated.equipment || {},
@@ -118,6 +280,56 @@ export const Store = {
       narrativeVerbosity: migrated.narrativeVerbosity || 'enhanced',
       tutorialSeen: migrated.tutorialSeen || false,
       puzzleNodes: migrated.puzzleNodes || {},
+      companions: migrated.companions || [],
+      reputation: migrated.reputation || {},
+      timeOfDay: migrated.timeOfDay || 'morning',
+      day: migrated.day || 1,
+      weather: migrated.weather || 'clear',
+      craftingMaterials: migrated.craftingMaterials || [],
+      ambientSound: migrated.ambientSound || 'none',
+      resources: migrated.resources || { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 },
+      conditions: migrated.conditions || [],
+      deathSaves: migrated.deathSaves || { successes: 0, failures: 0, stable: false },
+      progressTracks: migrated.progressTracks || [],
+      achievements: migrated.achievements || [],
+      oracleHistory: migrated.oracleHistory || [],
+      undoStack: migrated.undoStack || [],
+      factions: migrated.factions || [],
+      calendar: migrated.calendar || { day: 1, month: 1, year: 1, holiday: null },
+      npcMemory: migrated.npcMemory || {},
+      spellSlots: migrated.spellSlots || { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } },
+      knownSpells: migrated.knownSpells || [],
+      readyAction: migrated.readyAction || null,
+      downtimeActivities: migrated.downtimeActivities || [],
+      moraleState: migrated.moraleState || {},
+      loreFragments: migrated.loreFragments || [],
+      activeTraps: migrated.activeTraps || [],
+      legacyWorld: migrated.legacyWorld || {},
+      campaignArc: migrated.campaignArc || { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false },
+      playerChoices: migrated.playerChoices || [],
+      establishedRules: migrated.establishedRules || {},
+      npcVoices: migrated.npcVoices || {},
+      socialCombat: migrated.socialCombat || null,
+      sceneIllustrations: migrated.sceneIllustrations || [],
+      playerGoals: migrated.playerGoals || [],
+      proficiencyBonus: migrated.proficiencyBonus ?? 2,
+      skillProficiencies: migrated.skillProficiencies || [],
+      saveProficiencies: migrated.saveProficiencies || [],
+      skillExpertise: migrated.skillExpertise || [],
+      featList: migrated.featList || [],
+      classes: migrated.classes || {},
+      hitDiceCurrent: migrated.hitDiceCurrent ?? 1,
+      hitDiceMax: migrated.hitDiceMax ?? 1,
+      exhaustion: migrated.exhaustion ?? 0,
+      damageResistances: migrated.damageResistances || [],
+      damageVulnerabilities: migrated.damageVulnerabilities || [],
+      damageImmunities: migrated.damageImmunities || [],
+      languages: migrated.languages || ['Common'],
+      senses: migrated.senses || { darkvision: 0, special: null },
+      armorClass: migrated.armorClass ?? 10,
+      armorType: migrated.armorType || 'none',
+      shield: migrated.shield ?? false,
+      concentrating: migrated.concentrating ?? null,
     };
   },
 };

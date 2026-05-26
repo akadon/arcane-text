@@ -1,80 +1,27 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
-import { VERBS } from '../data/gameData';
-import { Dice } from '../services/ai';
+import { rollDiceAnimated, rollMultipleAnimated, isVoiceInputSupported, createSpeechRecognizer } from '../services/media';
+import SlashCommandPalette from './SlashCommandPalette';
 
-function getQuickActions(sceneType) {
-  switch (sceneType) {
-    case 'combat':
-      return [
-        { verb: 'attack', icon: '⚔' },
-        { verb: 'defend', icon: '🛡' },
-        { verb: 'use item', icon: '🎒' },
-        { verb: 'flee', icon: '🏃' },
-        { verb: 'dodge', icon: '💨' },
-      ];
-    case 'dialogue':
-      return [
-        { verb: 'persuade', icon: '🗣' },
-        { verb: 'ask about', icon: '❓' },
-        { verb: 'tell', icon: '💬' },
-        { verb: 'intimidate', icon: '💢' },
-        { verb: 'leave', icon: '🚪' },
-      ];
-    case 'exploration':
-      return [
-        { verb: 'search', icon: '🔍' },
-        { verb: 'go to', icon: '🧭' },
-        { verb: 'examine', icon: '👁' },
-        { verb: 'talk to', icon: '💬' },
-        { verb: 'use item', icon: '🎒' },
-      ];
-    case 'downtime':
-      return [
-        { verb: 'rest', icon: '💤' },
-        { verb: 'craft', icon: '🔨' },
-        { verb: 'meditate', icon: '🧘' },
-        { verb: 'train', icon: '📖' },
-        { verb: 'talk to', icon: '💬' },
-      ];
-    default:
-      return [
-        { verb: 'search', icon: '🔍' },
-        { verb: 'talk to', icon: '💬' },
-        { verb: 'attack', icon: '⚔' },
-        { verb: 'rest', icon: '💤' },
-        { verb: 'use item', icon: '🎒' },
-      ];
-  }
-}
-
-export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
-  const { state, dispatch } = useGame();
+export default function CommandInput({ onCommand, onUndo, canUndo, onRegenerate, onEditRegenerate, hasLastAction, lastActionText, disabled, onStop, isLoading }) {
+  const { state } = useGame();
   const [input, setInput] = useState('');
-  const [suggestions, setSuggestions] = useState([]);
-  const [selIdx, setSelIdx] = useState(-1);
-  const [showDice, setShowDice] = useState(false);
-  const [lastRoll, setLastRoll] = useState(null);
+  const [slashMode, setSlashMode] = useState(false);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [editingAction, setEditingAction] = useState(false);
+  const [diceRolling, setDiceRolling] = useState(false);
   const inputRef = useRef(null);
   const historyRef = useRef([]);
   const histIdxRef = useRef(-1);
+  const recognitionRef = useRef(null);
 
-  const quickActions = getQuickActions(state.sceneType);
+  const [voiceSupported] = useState(() => isVoiceInputSupported());
+  const [isListening, setIsListening] = useState(false);
+  const [voiceText, setVoiceText] = useState('');
 
   useEffect(() => {
     inputRef.current?.focus();
   }, [disabled]);
-
-  const updateSuggestions = (val) => {
-    if (val.length >= 2) {
-      const s = VERBS.filter(v => v.startsWith(val.toLowerCase())).slice(0, 8);
-      setSuggestions(s);
-      setSelIdx(-1);
-    } else {
-      setSuggestions([]);
-      setSelIdx(-1);
-    }
-  };
 
   const submit = useCallback((cmd) => {
     const trimmed = cmd?.trim();
@@ -83,42 +30,298 @@ export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
     if (historyRef.current.length > 100) historyRef.current.shift();
     histIdxRef.current = historyRef.current.length;
     setInput('');
-    setSuggestions([]);
-    onCommand(trimmed);
-  }, [onCommand]);
+    setSlashMode(false);
+    setSlashIdx(0);
+    setEditingAction(false);
+
+    if (editingAction && onEditRegenerate) {
+      onEditRegenerate(trimmed);
+    } else {
+      onCommand(trimmed);
+    }
+  }, [onCommand, onEditRegenerate, editingAction]);
+
+  const startEditAction = useCallback(() => {
+    if (lastActionText) {
+      setInput(lastActionText);
+      setEditingAction(true);
+      setSlashMode(false);
+      inputRef.current?.focus();
+    }
+  }, [lastActionText]);
+
+  const startListening = useCallback(() => {
+    const recognition = createSpeechRecognizer();
+    if (!recognition) return;
+    recognitionRef.current = recognition;
+
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results)
+        .map(r => r[0].transcript)
+        .join('');
+      setVoiceText(transcript);
+      if (event.results[0].isFinal) {
+        setInput(prev => prev + transcript);
+        setVoiceText('');
+        setIsListening(false);
+        inputRef.current?.focus();
+      }
+    };
+
+    recognition.onerror = () => {
+      setIsListening(false);
+      setVoiceText('');
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    setIsListening(true);
+    recognition.start();
+  }, []);
+
+  const stopListening = useCallback(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      recognitionRef.current = null;
+    }
+    setIsListening(false);
+    setVoiceText('');
+  }, []);
+
+  const handleSlashSelect = useCallback((cmd) => {
+    if (cmd.startsWith('/dice')) {
+      const parts = cmd.split(' ');
+      if (parts.length >= 2) {
+        const diceSpec = parts[1];
+        const match = diceSpec.match(/^(\d*)d(\d+)$/i);
+        if (match) {
+          const count = parseInt(match[1], 10) || 1;
+          const sides = parseInt(match[2], 10);
+          setDiceRolling(true);
+          const rollPromise = count > 1
+            ? rollMultipleAnimated(count, sides)
+            : rollDiceAnimated(sides).then(r => [r]);
+          rollPromise.then(rolls => {
+            const total = rolls.reduce((sum, r) => sum + r.result, 0);
+            const rollStr = count > 1
+              ? `${total} [${rolls.map(r => `d${r.sides}:${r.result}`).join(', ')}]`
+              : `d${sides}: ${rolls[0].result}`;
+            sessionStorage.setItem('at_pending_roll', JSON.stringify(rolls[0]));
+            setInput('');
+            setSlashMode(false);
+            setDiceRolling(false);
+            submit(`${diceSpec} ${rollStr}`);
+          }).catch(() => {
+            setDiceRolling(false);
+          });
+          return;
+        }
+      }
+    }
+
+    if (cmd === '/use item' || cmd === '/talk to' || cmd === '/ask about' || cmd === '/go to') {
+      setInput(cmd.replace('/', '') + ' ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (cmd === '/oracle') {
+      setInput('oracle ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (cmd === '/frame') {
+      setInput('frame ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (cmd === '/craft') {
+      setInput('craft ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (cmd === '/hint') {
+      setInput('hint');
+      setSlashMode(false);
+      submit('hint');
+      return;
+    }
+
+    if (cmd === '/achievements') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+      setInput('');
+      setSlashMode(false);
+      return;
+    }
+
+    if (cmd === '/map') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
+      setInput('');
+      setSlashMode(false);
+      return;
+    }
+    if (cmd === '/journal') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      setInput('');
+      setSlashMode(false);
+      return;
+    }
+    if (cmd === '/save') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      setInput('');
+      setSlashMode(false);
+      return;
+    }
+    if (cmd === '/help') {
+      setInput('');
+      setSlashMode(false);
+      return;
+    }
+    if (cmd === '/goal') {
+      setInput('goal ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/goals') {
+      submit('goals');
+      return;
+    }
+    if (cmd === '/inspect') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+      setInput('');
+      setSlashMode(false);
+      return;
+    }
+
+    // New slash commands
+    if (cmd === '/downtime') {
+      setInput('downtime ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/search for traps') {
+      submit('search for traps');
+      return;
+    }
+    if (cmd === '/disarm') {
+      setInput('disarm ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/ready') {
+      setInput('ready ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/cast') {
+      setInput('cast ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/persuade') {
+      setInput('persuade ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/bargain') {
+      setInput('bargain ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/prepare') {
+      setInput('prepare ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+    if (cmd === '/spells') {
+      submit('spells');
+      return;
+    }
+    if (cmd === '/lore') {
+      submit('lore');
+      return;
+    }
+    if (cmd === '/illustrate') {
+      submit('illustrate');
+      return;
+    }
+
+    submit(cmd.replace('/', ''));
+  }, [submit]);
 
   const handleKey = (e) => {
+    if (slashMode) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIdx(i => i + 1);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIdx(i => Math.max(0, i - 1));
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashMode(false);
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const palette = document.querySelector('.slash-palette');
+        if (palette) {
+          const items = palette.querySelectorAll('.slash-item');
+          const idx = Math.max(0, Math.min(slashIdx, items.length - 1));
+          const selected = items[idx];
+          if (selected) {
+            const cmd = selected.querySelector('.slash-cmd')?.textContent;
+            if (cmd) handleSlashSelect(cmd);
+          }
+        }
+        return;
+      }
+    }
+
     if (e.key === 'Enter') {
-      const cmd = selIdx >= 0 ? suggestions[selIdx] : input;
-      return submit(cmd);
+      return submit(input);
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (suggestions.length > 0 && selIdx > 0) {
-        setSelIdx(selIdx - 1);
-      } else if (histIdxRef.current > 0) {
+      if (histIdxRef.current > 0) {
         histIdxRef.current--;
         setInput(historyRef.current[histIdxRef.current]);
-        setSuggestions([]);
       }
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (suggestions.length > 0 && selIdx < suggestions.length - 1) {
-        setSelIdx(selIdx + 1);
-      } else if (histIdxRef.current < historyRef.current.length - 1) {
+      if (histIdxRef.current < historyRef.current.length - 1) {
         histIdxRef.current++;
         setInput(historyRef.current[histIdxRef.current]);
       } else {
         histIdxRef.current = historyRef.current.length;
         setInput('');
       }
-    }
-    if (e.key === 'Tab' && suggestions.length > 0) {
-      e.preventDefault();
-      const idx = selIdx >= 0 ? selIdx : 0;
-      setInput(suggestions[idx]);
-      setSuggestions([]);
     }
     if (e.ctrlKey && e.key === 'z') {
       e.preventDefault();
@@ -129,116 +332,47 @@ export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
   const handleChange = (e) => {
     const val = e.target.value;
     setInput(val);
-    updateSuggestions(val);
-  };
 
-  const rollDice = (sides) => {
-    const roll = Dice.roll(sides);
-    setLastRoll(roll);
-    sessionStorage.setItem('at_pending_roll', JSON.stringify(roll));
-  };
-
-  const handleQuickAction = (verb) => {
-    if (verb === 'attack') {
-      const roll = Dice.d20();
-      setLastRoll(roll);
-      sessionStorage.setItem('at_pending_roll', JSON.stringify(roll));
-      submit(`${verb} with my weapon [d${roll.sides}: ${roll.result}]`);
-    } else if (verb === 'use item') {
-      inputRef.current?.focus();
-      setInput('use ');
-    } else {
-      submit(verb);
+    if (val.startsWith('/') && !val.includes(' ')) {
+      setSlashMode(true);
+      setSlashIdx(0);
+    } else if (slashMode && !val.startsWith('/')) {
+      setSlashMode(false);
     }
   };
 
-  const sceneLabels = { exploration: 'Exploring', combat: 'Combat', dialogue: 'Dialogue', downtime: 'Resting' };
-
   return (
     <div className="command-area">
-      <div className="quick-actions">
-        {quickActions.map(qa => (
-          <button
-            key={qa.verb}
-            className="quick-action-btn"
-            onClick={() => handleQuickAction(qa.verb)}
-            disabled={disabled}
-            title={qa.verb}
-          >
-            {qa.icon} {qa.verb}
-          </button>
-        ))}
-        <button
-          className="quick-action-btn dice-btn"
-          onClick={() => setShowDice(!showDice)}
-          disabled={disabled}
-          title="Roll dice"
-        >
-          🎲 Roll
-        </button>
-        {onUndo && (
-          <button
-            className="quick-action-btn undo-btn"
-            onClick={onUndo}
-            disabled={disabled || !canUndo}
-            title="Undo last turn (Ctrl+Z)"
-          >
-            ↩ Undo
-          </button>
-        )}
-      </div>
-
-      <div className="command-meta-row">
-        <span className={`scene-badge scene-${state.sceneType}`}>
-          {sceneLabels[state.sceneType] || 'Exploring'}
-        </span>
-        <div className="verbosity-row">
-          {[
-            { key: 'classic', label: '~', title: 'Short responses' },
-            { key: 'enhanced', label: '~~', title: 'Standard responses' },
-            { key: 'literary', label: '~~~', title: 'Rich responses' },
-          ].map(({ key, label, title }) => (
-            <button
-              key={key}
-              className={`verbosity-btn ${state.narrativeVerbosity === key ? 'active' : ''}`}
-              onClick={() => dispatch('SET_NARRATIVE_VERBOSITY', key)}
-              disabled={disabled}
-              title={title}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {showDice && (
-        <div className="dice-panel">
-          {[4, 6, 8, 10, 12, 20, 100].map(s => (
-            <button key={s} className="dice-die" onClick={() => rollDice(s)}>
-              d{s}
-            </button>
-          ))}
-          {lastRoll && (
-            <span className="dice-result">
-              d{lastRoll.sides} → <strong>{lastRoll.result}</strong>
-            </span>
-          )}
-        </div>
+      {slashMode && (
+        <SlashCommandPalette
+          filter={input}
+          onSelect={handleSlashSelect}
+          selectedIdx={slashIdx}
+        />
       )}
 
-      <div className="suggestions-row">
-        {suggestions.map((s, i) => (
-          <button
-            key={s}
-            className={`suggestion ${i === selIdx ? 'sel' : ''}`}
-            onClick={() => submit(s)}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-
       <div className="input-row">
+        {canUndo && (
+          <button
+            className="undo-mini-btn"
+            onClick={onUndo}
+            disabled={disabled}
+            title="Undo last turn (Ctrl+Z)"
+          >
+            ↩
+          </button>
+        )}
+        {voiceSupported && (
+          <button
+            className={`voice-input-btn ${isListening ? 'listening' : ''}`}
+            onClick={isListening ? stopListening : startListening}
+            disabled={disabled || diceRolling}
+            title={isListening ? 'Stop listening' : 'Speak your command'}
+            aria-label={isListening ? 'Stop listening' : 'Speak your command'}
+          >
+            {isListening ? '⏹' : '🎤'}
+          </button>
+        )}
         <input
           ref={inputRef}
           className="command-input"
@@ -246,18 +380,35 @@ export default function CommandInput({ onCommand, onUndo, canUndo, disabled }) {
           value={input}
           onChange={handleChange}
           onKeyDown={handleKey}
-          disabled={disabled}
-          placeholder={disabled ? '...' : 'What do you do?'}
+          disabled={disabled || diceRolling}
+          placeholder={disabled ? '...' : diceRolling ? 'Rolling...' : isListening ? 'Listening...' : editingAction ? 'Edit your action...' : slashMode ? 'Search commands...' : 'What do you do?'}
           autoFocus
+          aria-label="Command input"
         />
-        <button
-          className="btn-submit"
-          onClick={() => submit(input)}
-          disabled={disabled || !input.trim()}
-        >
-          ↵
-        </button>
+        {diceRolling && <span className="dice-rolling-indicator">Rolling...</span>}
+        {isLoading ? (
+          <button
+            className="btn-stop"
+            onClick={onStop}
+            title="Stop generating"
+            aria-label="Stop generating"
+          >
+            ■
+          </button>
+        ) : (
+          <button
+            className="btn-submit"
+            onClick={() => slashMode ? null : submit(input)}
+            disabled={disabled || (!input.trim() && !slashMode)}
+            aria-label="Submit command"
+          >
+            ↵
+          </button>
+        )}
       </div>
+      {isListening && voiceText && (
+        <div className="voice-interim">{voiceText}</div>
+      )}
     </div>
   );
 }
