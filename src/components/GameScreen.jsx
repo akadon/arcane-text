@@ -5,6 +5,9 @@ import CommandInput from './CommandInput';
 import StatusFooter from './StatusFooter';
 import PanelDrawer from './PanelDrawer';
 import ShopPanel from './ShopPanel';
+import HudCorner from './HudCorner';
+import ContextViewer from './ContextViewer';
+import PlayerJournal from './PlayerJournal';
 import TutorialOverlay from './TutorialOverlay';
 import HintPanel from './HintPanel';
 import OraclePanel from './OraclePanel';
@@ -14,6 +17,12 @@ import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, getHitDie, RACE_SENSES, RACE_
 import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, playerHelp, attemptFlee, executeMonsterTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, getCombatSummary, isPlayerTurn } from '../services/combat';
 import { generateShop, getBuyPrice, getSellPrice, hagglePrice, canAfford, formatShopList } from '../services/economy';
 import { compressStateForContext } from '../services/ai-prompt';
+import { detectAcquiredItems, detectUsedItems, detectNpcMentions, detectLocationChange } from '../services/narrative-parser';
+import { detectFavorChange, checkRelationshipReactions, getRelationshipSummary } from '../services/relationships';
+import { buildEncounter, getEnvironmentalClue, getEnvironmentalHazard, harvestMonster } from '../services/encounters';
+import { generateHexMap, exploreHex, getPois } from '../services/hexcrawl';
+import { advanceAllFactions, generateFaction, getFactionNews } from '../services/factions';
+import { getUniqueNpcName, getRandomCulture } from '../services/names';
 import { Store } from '../services/storage';
 import { getStories } from '../data/gameData';
 
@@ -41,6 +50,10 @@ export default function GameScreen() {
   const encounterNpcRef = useRef(new Set());
   const [combatState, setCombatState] = useState(null);
   const [shopPanel, setShopPanel] = useState(null);
+  const [showContext, setShowContext] = useState(false);
+  const [showJournal, setShowJournal] = useState(false);
+  const [hexMap, setHexMap] = useState(null);
+  const [factionList, setFactionList] = useState([]);
   const combatRef = useRef(null);
   combatRef.current = combatState;
 
@@ -149,6 +162,40 @@ export default function GameScreen() {
     }
   }, [state.currentLocation]);
 
+  // Session recap on load
+  useEffect(() => {
+    if (!state.gameStarted || state.turn > 0 || state.sessionRecap) return;
+    const generateRecap = async () => {
+      try {
+        const recap = await generateSessionSummary(state);
+        if (recap) {
+          dispatch('SET_SESSION_RECAP', recap);
+          dispatch('ADD_SYSTEM', { text: `Previously: ${recap}` });
+        }
+      } catch { /* ignore */ }
+    };
+    generateRecap();
+  }, [state.gameStarted]);
+
+  // Initialize factions on game start
+  useEffect(() => {
+    if (!state.gameStarted || factionList.length > 0) return;
+    const archetypes = ['kingdom', 'cult', 'thieves_guild', 'academic_order', 'druidic_circle', 'noble_house'];
+    const factions = archetypes.map(a => generateFaction(a));
+    setFactionList(factions);
+  }, [state.gameStarted]);
+
+  // Advance factions on day change
+  useEffect(() => {
+    if (state.day <= 1 || factionList.length === 0) return;
+    const advanced = advanceAllFactions(factionList);
+    setFactionList(advanced);
+    const news = getFactionNews(advanced);
+    for (const n of news.slice(0, 2)) {
+      dispatch('ADD_SYSTEM', { text: `World news: ${n}` });
+    }
+  }, [state.day]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Check holiday on day change
   useEffect(() => {
     const holiday = checkHoliday(state.calendar?.month, state.calendar?.day);
@@ -194,6 +241,12 @@ export default function GameScreen() {
         } else {
           openPanel(tabMap[key]);
         }
+        e.preventDefault();
+      } else if (key === 'w') {
+        setShowContext(w => !w);
+        e.preventDefault();
+      } else if (key === 'n') {
+        setShowJournal(j => !j);
         e.preventDefault();
       } else if (key === 'm') {
         dispatch('SET_MODAL', state.activeModal === 'map' ? null : 'map');
@@ -538,12 +591,50 @@ export default function GameScreen() {
   }, []);
 
   const parseNarrativeText = useCallback((text, currentState) => {
+    // Auto-sync inventory: detect items acquired through natural language
+    const acquired = detectAcquiredItems(text, currentState.inventory);
+    for (const found of acquired) {
+      dispatch('ADD_ITEM', found.item);
+      dispatch('ADD_SYSTEM', { text: `Acquired: ${found.item.name}` });
+    }
+
+    // Detect used/consumed items
+    const used = detectUsedItems(text, currentState.inventory);
+    for (const itemName of used) {
+      const idx = currentState.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase());
+      if (idx >= 0) {
+        dispatch('REMOVE_ITEM', currentState.inventory[idx].id || idx);
+      }
+    }
+
+    // Explicit [ITEM] tag support (existing)
     const itemMatch = text.match(/\[ITEM\]\s*(.+)/i);
     if (itemMatch) {
       generateItem(currentState, itemMatch[1]).then(item => {
         if (item) dispatch('ADD_ITEM', item);
       });
     }
+
+    // Auto-detect NPC mentions
+    const npcMentions = detectNpcMentions(text, currentState.codex?.npcs || []);
+    for (const mention of npcMentions) {
+      const existing = (currentState.codex?.npcs || []).find(n => n.name.toLowerCase() === mention.name.toLowerCase());
+      if (!existing) {
+        dispatch('ADD_CODEX', { category: 'npcs', entry: { name: mention.name, description: mention.context || `Met near ${currentState.currentLocation}` } });
+      }
+    }
+
+    // Location detection
+    const newLocation = detectLocationChange(text);
+    if (newLocation && newLocation !== currentState.currentLocation && newLocation !== 'Unknown') {
+      dispatch('SET_LOCATION', newLocation);
+      const exists = (currentState.codex?.locations || []).find(l => l.name.toLowerCase() === newLocation.toLowerCase());
+      if (!exists) {
+        dispatch('ADD_CODEX', { category: 'locations', entry: { name: newLocation, description: `Discovered during your travels.` } });
+      }
+    }
+
+    // Explicit tags
     const npcMatch = text.match(/\[NPC\]\s*(.+?):\s*(.+)/i);
     if (npcMatch) {
       dispatch('ADD_CODEX', { category: 'npcs', entry: { name: npcMatch[1].trim(), description: npcMatch[2].trim() } });
@@ -634,7 +725,19 @@ export default function GameScreen() {
               }
             }
             dispatch('NPC_MEMORY', { name: npc.name, text: (prose || fullText).slice(0, 200), knowledge: '' });
+
+            // Favorability tracking: detect if player action is friendly/hostile toward this NPC
+            const favorDelta = detectFavorChange(cmd, npc.name);
+            if (favorDelta !== 0) {
+              dispatch('UPDATE_NPC_RELATIONSHIP', { name: npc.name, delta: favorDelta });
+            }
           }
+        }
+
+        // Proactive NPC reactions based on relationship scores
+        const reactions = checkRelationshipReactions(baseState.npcMemory, baseState.currentLocation, baseState.turn);
+        for (const reaction of reactions) {
+          dispatch('ADD_SYSTEM', { text: reaction });
         }
 
         // Morale check in combat (#10)
@@ -753,6 +856,19 @@ export default function GameScreen() {
   const handleCommand = useCallback(async (cmd) => {
     lastActionRef.current = cmd;
     const cmdLower = cmd.toLowerCase();
+
+    // === INVENTORY GATING: Check if player has referenced items ===
+    const useItemMatch = cmdLower.match(/^(?:use|drink|consume|apply|read|equip|wield|don|wear|throw|light|ignite)\s+(.+?)(?:\s+(?:on|at|to|from|in)\s+.+)?$/i);
+    if (useItemMatch) {
+      const itemName = useItemMatch[1].trim();
+      const hasItem = state.inventory.some(i => i.name.toLowerCase() === itemName.toLowerCase()
+        || i.name.toLowerCase().includes(itemName.toLowerCase())
+        || itemName.toLowerCase().includes(i.name.toLowerCase().slice(0, 10)));
+      if (!hasItem && state.inventory.length > 0 && itemName.length > 2) {
+        dispatch('ADD_SYSTEM', { text: `You don't have "${itemName}". Check your inventory with /inspect or press I.` });
+        return;
+      }
+    }
 
     // Spell casting (#6)
     const castMatch = cmdLower.match(/^cast\s+(.+?)(?:\s+at\s+level\s+(\d))?$/i);
@@ -913,6 +1029,131 @@ export default function GameScreen() {
         dispatch('ADD_SYSTEM', { text: 'No lore fragments discovered yet. Explore, research, and talk to NPCs to uncover the world\'s secrets.' });
       } else {
         dispatch('ADD_SYSTEM', { text: `Lore fragments: ${activeLore.map(l => `${l.theme} (${l.found}/${l.pieces})`).join(', ')}` });
+      }
+      return;
+    }
+
+    // NPC relationships summary
+    if (cmdLower === 'relations' || cmdLower === 'relationships' || cmdLower === 'who knows me') {
+      const summary = getRelationshipSummary(state.npcMemory);
+      if (summary.length === 0) {
+        dispatch('ADD_SYSTEM', { text: 'You haven\'t built any notable relationships yet. Talk to NPCs to form bonds — or rivalries.' });
+      } else {
+        const lines = summary.map(s => `${s.label.label}: ${s.name} (score: ${s.relationship})`);
+        dispatch('ADD_SYSTEM', { text: `Relationships:\n${lines.join('\n')}` });
+      }
+      return;
+    }
+
+    // Mood/tone selection
+    if (cmdLower.startsWith('mood ') || cmdLower.startsWith('tone ')) {
+      const mood = cmdLower.replace(/^(mood|tone)\s+/, '').trim();
+      const validMoods = ['epic', 'grim', 'lighthearted', 'tense', 'mysterious', 'heroic'];
+      if (validMoods.includes(mood)) {
+        dispatch('SET_MOOD', mood);
+        dispatch('ADD_SYSTEM', { text: `Narrative mood set to: ${mood}` });
+      } else {
+        dispatch('ADD_SYSTEM', { text: `Available moods: ${validMoods.join(', ')}. Usage: mood [mood]` });
+      }
+      return;
+    }
+
+    // Currency name
+    if (cmdLower.startsWith('currency ')) {
+      const name = cmdLower.replace('currency ', '').trim();
+      if (name.length > 0 && name.length < 20) {
+        dispatch('SET_CURRENCY_NAME', name);
+        dispatch('ADD_SYSTEM', { text: `Currency renamed to: ${name}` });
+      } else {
+        dispatch('ADD_SYSTEM', { text: 'Usage: currency [name]. Example: currency credits' });
+      }
+      return;
+    }
+
+    // Hexcrawl map exploration
+    if (cmdLower === 'explore' || cmdLower === 'hex map' || cmdLower === 'world map') {
+      if (!hexMap) {
+        const map = generateHexMap(10, 8);
+        setHexMap(map);
+        dispatch('ADD_SYSTEM', { text: 'World map generated. Use "explore [direction]" to travel (north, south, east, west).' });
+      } else {
+        const pois = getPois(hexMap);
+        const atHex = hexMap.hexes.find(h => h.poi?.name === 'Starting Camp' || h.explored);
+        dispatch('ADD_SYSTEM', { text: `Hex map: ${hexMap.hexes.filter(h => h.explored).length} hexes explored. POIs: ${pois.map(p => `${p.icon} ${p.name}`).join(', ') || 'none'}. Current terrain: ${atHex?.terrain || 'unknown'}.` });
+      }
+      return;
+    }
+
+    if (cmdLower.startsWith('explore ') || cmdLower.startsWith('travel ') || cmdLower.startsWith('go ')) {
+      if (!hexMap) {
+        const map = generateHexMap(10, 8);
+        setHexMap(map);
+      }
+      const dir = cmdLower.replace(/^(explore|travel|go)\s+/, '').trim();
+      const dirMap = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0], northeast: [1, -1], northwest: [-1, -1], southeast: [1, 1], southwest: [-1, 1] };
+      const delta = dirMap[dir] || dirMap.north;
+      const current = hexMap?.hexes.find(h => h.poi?.name === 'Starting Camp') || hexMap?.hexes[hexMap.hexes.length / 2 | 0];
+      if (!hexMap || !current) {
+        dispatch('ADD_SYSTEM', { text: 'Type "explore" first to generate a world map.' });
+        return;
+      }
+      const newQ = (current.q + delta[0] + hexMap.width) % hexMap.width;
+      const newR = (current.r + delta[1] + hexMap.height) % hexMap.height;
+      const updated = exploreHex(hexMap, newQ, newR, 2);
+      setHexMap(updated);
+      const newHex = updated.hexes.find(h => h.q === newQ && h.r === newR);
+      const terrain = newHex?.terrain || 'plains';
+      const clue = getEnvironmentalClue(terrain);
+      const hazard = getEnvironmentalHazard(terrain);
+      dispatch('ADD_SYSTEM', { text: `You travel ${dir} into ${terrain} terrain. ${clue}.${hazard ? ` Watch out: ${hazard}.` : ''}` });
+      dispatch('SET_LOCATION', `${terrain.charAt(0).toUpperCase() + terrain.slice(1)} (${newQ},${newR})`);
+      // Random encounter chance
+      if (Math.random() < 0.3) {
+        const encounter = buildEncounter(state.level, terrain, 1);
+        const combat = initCombat(
+          [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, conditions: state.conditions || [] }],
+          encounter.enemies,
+          { location: `${terrain} hex (${newQ},${newR})`, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' }
+        );
+        setCombatState(combat);
+        dispatch('ADD_SYSTEM', { text: `Encounter! ${encounter.enemies.map(e => e.name).join(', ')} appear from the ${terrain}!` });
+      }
+      return;
+    }
+
+    // Encounter builder
+    if (cmdLower.startsWith('encounter ') || cmdLower.startsWith('build encounter ')) {
+      const env = cmdLower.replace(/^(encounter|build encounter)\s+/, '').trim();
+      const validEnvs = ['forest', 'dungeon', 'cave', 'mountain', 'swamp', 'desert', 'urban', 'coastal', 'ruins'];
+      const biome = validEnvs.includes(env) ? env : 'forest';
+      const encounter = buildEncounter(state.level, biome);
+      const enemies = [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, conditions: state.conditions || [] }];
+      const combat = initCombat(enemies, encounter.enemies, { location: biome, weather: state.weather, lighting: 'bright' });
+      setCombatState(combat);
+      dispatch('ADD_SYSTEM', { text: `Encounter in ${biome}: ${encounter.enemies.map(e => `${e.name} (CR${e.cr})`).join(', ')}. Total CR: ${encounter.totalCr}. Clues: ${encounter.clues[0]}.${encounter.hazard ? ` Hazard: ${encounter.hazard}.` : ''}` });
+      return;
+    }
+
+    // Harvest monster parts
+    if (cmdLower.startsWith('harvest ') || cmdLower.startsWith('butcher ')) {
+      const monsterName = cmdLower.replace(/^(harvest|butcher)\s+/, '').trim();
+      const parts = harvestMonster(monsterName);
+      if (parts.length === 0) {
+        dispatch('ADD_SYSTEM', { text: `No usable parts found on the ${monsterName}.` });
+      } else {
+        parts.forEach(p => dispatch('ADD_CRAFTING_MATERIAL', { name: p.name, description: `${p.type} from ${monsterName} — usable for: ${p.uses.join(', ')}` }));
+        dispatch('ADD_SYSTEM', { text: `Harvested from ${monsterName}: ${parts.map(p => p.name).join(', ')}` });
+      }
+      return;
+    }
+
+    // Faction status
+    if (cmdLower === 'factions' || cmdLower === 'politics') {
+      if (factionList.length === 0) {
+        dispatch('ADD_SYSTEM', { text: 'No active factions in this region.' });
+      } else {
+        const lines = factionList.map(f => `${f.name} [${f.archetype.replace(/_/g, ' ')}] — Goal: ${f.currentGoal?.replace(/_/g, ' ')}, Standing: ${f.standing > 0 ? '+' : ''}${f.standing}`);
+        dispatch('ADD_SYSTEM', { text: `Factions:\n${lines.join('\n')}` });
       }
       return;
     }
@@ -1276,6 +1517,7 @@ export default function GameScreen() {
   return (
     <>
       <div className="game-screen">
+        <HudCorner />
         <NarrativeDisplay
           onRegenerateAction={handleNarrativeRegen}
           onEditAction={handleNarrativeEdit}
@@ -1304,6 +1546,16 @@ export default function GameScreen() {
           onTabChange={setDrawerTab}
           onClose={closeDrawer}
         />
+      )}
+
+      {/* Context Viewer (AI Workspace) */}
+      {showContext && (
+        <ContextViewer onClose={() => setShowContext(false)} />
+      )}
+
+      {/* Player Journal */}
+      {showJournal && (
+        <PlayerJournal onClose={() => setShowJournal(false)} />
       )}
 
       {/* Shop Panel */}

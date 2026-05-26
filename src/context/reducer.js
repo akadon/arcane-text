@@ -74,6 +74,10 @@ export const initialState = {
   socialCombat: null,
   sceneIllustrations: [],
   playerGoals: [],
+  // Tone/currency/session
+  narrativeMood: 'epic',
+  currencyName: 'gold',
+  sessionRecap: null,
   // D&D 5e core character fields
   proficiencyBonus: 2,
   skillProficiencies: [],
@@ -1010,6 +1014,15 @@ export function reducer(state, action) {
 
     case 'REMOVE_GOAL':
       return { ...state, playerGoals: state.playerGoals.filter(g => g.id !== action.payload) };
+
+    case 'SET_MOOD':
+      return { ...state, narrativeMood: action.payload };
+
+    case 'SET_CURRENCY_NAME':
+      return { ...state, currencyName: action.payload };
+
+    case 'SET_SESSION_RECAP':
+      return { ...state, sessionRecap: action.payload };
 
     default:
       return state;

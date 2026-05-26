@@ -279,7 +279,8 @@ export function buildSystemPrompt(story, character, state) {
     loreFragments = [], activeTraps = [],
     campaignArc = {}, playerChoices = [],
     establishedRules = {}, npcVoices = {},
-    socialCombat = null, proficiencyBonus = 2,
+    socialCombat = null, narrativeMood = 'epic', currencyName = 'gold',
+    proficiencyBonus = 2,
     skillProficiencies = [], saveProficiencies = [],
     skillExpertise = [], featList = [],
     classes = {}, hitDiceCurrent = 1, hitDiceMax = 1,
@@ -307,6 +308,18 @@ export function buildSystemPrompt(story, character, state) {
     enhanced: 'Write 2-3 sentences. Light detail where it matters. Do not describe weather, crowds, or ambient noise — those are in the HUD.',
     literary: 'Write 3-5 sentences with vivid prose. Paint the scene but stay focused on the action.',
   };
+
+  function getMoodRules(mood) {
+    const rules = {
+      epic: 'Heroic, sweeping. High stakes, grand destinies. NPCs speak in memorable lines. Victories are glorious, defeats are tragic. Describe epic moments with appropriate gravity.',
+      grim: 'Dark, unforgiving. The world is hostile and resources are scarce. NPCs are suspicious, selfish, or desperate. Victories are Pyrrhic, defeats are brutal. Describe the weight of survival.',
+      lighthearted: 'Whimsical, humorous. NPCs are quirky and endearing. Even danger has a comic edge. Describe amusing details and playful twists.',
+      tense: 'Suspenseful, nerve-wracking. Every shadow hides a threat. Time pressure is palpable. NPCs are nervous or evasive. Describe creeping dread and narrow escapes.',
+      mysterious: 'Enigmatic, dreamlike. Reality is uncertain. NPCs speak in riddles and half-truths. Nothing is quite what it seems. Describe surreal details and unsettling coincidences.',
+      heroic: 'Noble, inspiring. The player is a beacon of hope. NPCs look to them for leadership. Sacrifice is meaningful. Describe acts of courage and moments of moral clarity.',
+    };
+    return rules[mood] || rules.epic;
+  }
 
   const sceneRules = {
     exploration: 'Focus on sensory description, environmental clues, hidden paths, and atmosphere. Describe what can be seen, heard, smelled, and felt. Use passive perception to determine what the player notices automatically.',
@@ -390,6 +403,7 @@ ${story.startPrompt}
 - Let player choices have real, lasting consequences. Failure should be interesting — it opens new paths rather than dead ends.
 - Combat uses dice rolls (d20) and character stats. Every combat action has a roll.
 - Difficulty: ${difficulty}. ${diffRules[difficulty] || diffRules.Medium}
+- Narrative mood: ${narrativeMood}. ${getMoodRules(narrativeMood)}
 - Time passes in the world: ${timeOfDay}. Gates close at dusk, certain creatures emerge at night, shops have hours.
 - Weather: ${weather || 'clear'}. Weather affects visibility, movement, and combat.
 - Calendar: ${calSummary}.
@@ -412,7 +426,7 @@ ${story.startPrompt}
 - Tick conditions each turn: [CONDITION_TICK]
 
 [RESOURCE MANAGEMENT]
-- Track: rations (1 consumed per day), torches (burn out after ~1 hour in darkness), ammo (consumed on ranged attacks), gold (earned and spent).
+- Track: rations (1 consumed per day), torches (burn out after ~1 hour in darkness), ammo (consumed on ranged attacks), ${currencyName} (earned and spent).
 - When resources run out, there are consequences: exhaustion from hunger, darkness penalties without light, unable to make ranged attacks without ammo.
 - Output resource changes: [RESOURCE] name:rations delta:-1
 

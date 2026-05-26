@@ -2,6 +2,55 @@ import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { speakNarration, stopSpeaking, isTtsSupported, generateImage, generateSceneImagePrompt } from '../services/media';
 
+// Inline clickable reference parser
+function parseTextForReferences(text, inventory, codexNpcs, codexLocations) {
+  if (!text || text.length < 3) return [{ type: 'text', text }];
+  const segments = [];
+  let remaining = text;
+
+  // Build searchable references
+  const refs = [];
+  for (const item of (inventory || [])) {
+    if (item.name && item.name.length > 3) refs.push({ text: item.name, type: 'item', data: item });
+  }
+  for (const npc of (codexNpcs || [])) {
+    if (npc.name && npc.name.length > 2) refs.push({ text: npc.name, type: 'npc', data: npc });
+  }
+  for (const loc of (codexLocations || [])) {
+    if (loc.name && loc.name.length > 3) refs.push({ text: loc.name, type: 'location', data: loc });
+  }
+
+  // Sort by length descending to match longest first
+  refs.sort((a, b) => b.text.length - a.text.length);
+
+  while (remaining.length > 0) {
+    let earliestMatch = null;
+    let earliestIdx = Infinity;
+
+    for (const ref of refs) {
+      const idx = remaining.toLowerCase().indexOf(ref.text.toLowerCase());
+      if (idx >= 0 && idx < earliestIdx) {
+        earliestIdx = idx;
+        earliestMatch = ref;
+      }
+    }
+
+    if (earliestMatch) {
+      if (earliestIdx > 0) {
+        segments.push({ type: 'text', text: remaining.slice(0, earliestIdx) });
+      }
+      const refText = remaining.slice(earliestIdx, earliestIdx + earliestMatch.text.length);
+      segments.push({ type: earliestMatch.type, text: refText, data: earliestMatch.data });
+      remaining = remaining.slice(earliestIdx + earliestMatch.text.length);
+    } else {
+      segments.push({ type: 'text', text: remaining });
+      break;
+    }
+  }
+
+  return segments;
+}
+
 const LOADING_MESSAGES = {
   exploration: ['The mists of fate swirl...', 'The world takes shape...', 'Shadows reveal their secrets...'],
   combat: ['Blades are drawn...', 'The clash of steel echoes...', 'Fate hangs in the balance...'],
@@ -181,11 +230,30 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
             i === activeDay.entries.length - 1 &&
             activeDayIdx === lastDay;
 
+          const segments = entry.type === 'narration'
+            ? parseTextForReferences(entry.text, state.inventory || [], state.codex?.npcs || [], state.codex?.locations || [])
+            : null;
+
           return (
             <div key={`${activeDayIdx}-${i}`} className={`narrative-entry ${entry.type}`}>
               {entry.type === 'action' && <span className="entry-prefix">&gt; </span>}
               {entry.type === 'system' && <span className="entry-prefix">⚙ </span>}
-              <div className="entry-text">{entry.text}</div>
+              <div className="entry-text">
+                {segments ? segments.map((seg, si) => {
+                  if (seg.type === 'text') return <span key={si}>{seg.text}</span>;
+                  return (
+                    <span
+                      key={si}
+                      className={`inline-ref inline-${seg.type}`}
+                      title={seg.data?.description || seg.data?.name || seg.text}
+                      data-ref-type={seg.type}
+                      data-ref-name={seg.text}
+                    >
+                      {seg.text}
+                    </span>
+                  );
+                }) : entry.text}
+              </div>
               {entry.type === 'narration' && isTtsSupported() && (
                 <button
                   className="narrative-tts-btn"
@@ -245,7 +313,21 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
       {streamingText && (
         <div className="narrative-entry narration streaming">
           <div className="entry-text">
-            {streamingText}
+            {(() => {
+              const segs = parseTextForReferences(streamingText, state.inventory || [], state.codex?.npcs || [], state.codex?.locations || []);
+              return segs.map((seg, si) => {
+                if (seg.type === 'text') return <span key={si}>{seg.text}</span>;
+                return (
+                  <span
+                    key={si}
+                    className={`inline-ref inline-${seg.type}`}
+                    title={seg.data?.description || seg.data?.name || seg.text}
+                  >
+                    {seg.text}
+                  </span>
+                );
+              });
+            })()}
             <span className="stream-cursor">|</span>
           </div>
         </div>
