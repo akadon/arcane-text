@@ -427,10 +427,19 @@ export const SPELL_LISTS = {
     level2: ['Branding Smite', 'Magic Weapon', 'Warding Bond'],
     level3: ['Crusader\'s Mantle', 'Elemental Weapon', 'Revivify'],
   },
+  warlock: {
+    cantrips: ['Eldritch Blast', 'Minor Illusion', 'Prestidigitation', 'Mage Hand'],
+    level1: ['Hex', 'Armor of Agathys', 'Witch Bolt', 'Hellish Rebuke', 'Charm Person'],
+    level2: ['Misty Step', 'Darkness', 'Hold Person', 'Invisibility'],
+    level3: ['Hunger of Hadar', 'Fly', 'Counterspell'],
+  },
 };
 
 export function getSpellsForClass(className, casterLevel = 3) {
-  const cls = SPELL_LISTS[className?.toLowerCase()] || SPELL_LISTS.wizard;
+  const key = className?.toLowerCase();
+  const aliases = { mage: 'wizard', warrior: 'fighter' };
+  const cls = SPELL_LISTS[aliases[key] || key];
+  if (!cls) return [];
   const spells = [...(cls.cantrips || [])];
   for (let i = 1; i <= Math.min(casterLevel, 9); i++) {
     const lvl = cls[`level${i}`];
@@ -440,7 +449,7 @@ export function getSpellsForClass(className, casterLevel = 3) {
 }
 
 export function getSpellSlotsForLevel(className, characterLevel) {
-  const fullCasters = ['wizard', 'sorcerer', 'cleric', 'druid', 'bard'];
+  const fullCasters = ['wizard', 'mage', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock'];
   const halfCasters = ['paladin', 'ranger', 'artificer'];
   const thirdCasters = ['rogue', 'fighter'];
   const cls = className?.toLowerCase();

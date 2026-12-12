@@ -11,16 +11,19 @@ export default function Inventory() {
   const inventory = state.inventory || [];
   const materials = state.craftingMaterials || [];
   const resources = state.resources || {};
+  const equipment = state.equipment || {};
+  const equippedItems = Object.entries(equipment).map(([slot, item]) => ({ ...item, slot, equipped: true }));
+  const allItems = [...inventory, ...equippedItems];
 
   const filtered = filter === 'All'
-    ? inventory
-    : inventory.filter(i => i.type?.toLowerCase() === filter.toLowerCase());
+    ? allItems
+    : allItems.filter(i => i.type?.toLowerCase() === filter.toLowerCase());
 
-  const getEquippedForSlot = (slot) => state.equipment?.[slot];
+  const getEquippedForSlot = (slot) => equipment[slot];
 
   const handleEquip = (item) => {
     if (!item.slot || item.slot === 'none') return;
-    if (getEquippedForSlot(item.slot)?.id === item.id) {
+    if (item.equipped || getEquippedForSlot(item.slot)?.id === item.id) {
       dispatch('UNEQUIP_ITEM', item.slot);
     } else {
       dispatch('EQUIP_ITEM', { slot: item.slot, itemId: item.id });
@@ -104,7 +107,7 @@ export default function Inventory() {
           <div className="inv-empty">No items in this category.</div>
         )}
         {filtered.map(item => {
-          const equipped = item.slot && getEquippedForSlot(item.slot)?.id === item.id;
+          const equipped = item.equipped || (item.slot && getEquippedForSlot(item.slot)?.id === item.id);
           return (
             <div
               key={item.id}

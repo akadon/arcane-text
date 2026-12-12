@@ -1,23 +1,47 @@
 import { Dice } from './ai-dice';
 
-// --- parseStateBlock ---
-export function parseStateBlock(text) {
-  // Try JSON block first
-  const jsonMatch = text.match(/```json\s*([\s\S]*?)```/i);
-  if (jsonMatch) {
-    try {
-      const json = JSON.parse(jsonMatch[1]);
-      const prose = text.replace(/```json[\s\S]*?```/i, '').trim();
-      return { prose, updates: jsonToUpdates(json) };
-    } catch { /* fall through to legacy */ }
+const TAG_NAMES = [
+  'NPC', 'VNPC', 'VENDOR', 'LOCATION', 'ITEM', 'QUEST', 'QUEST_UPDATE', 'BEAT', 'REPUTATION',
+  'CONDITION', 'RESOURCE', 'LOOT', 'ROLL', 'TWIST', 'REST', 'PROGRESS', 'ACHIEVEMENT', 'FACTION',
+  'NPC_MEMORY', 'NPC_VOICE', 'SPELL_SLOT', 'SPELL_PREPARE', 'DEATH_SAVES_START',
+  'DEATH_SAVES_RESULT', 'DEATH_SAVES', 'PERCEPTION', 'TIME', 'WEATHER', 'SCENE_TYPE', 'FLAG',
+  'CRAFT', 'DAY_BREAK', 'WILD_MAGIC', 'FUMBLE', 'NEAR_DEATH', 'STABLE', 'ARC_TENSION',
+  'ARC_MILESTONE', 'SOCIAL_COMBAT_START', 'SOCIAL_COMBAT_END', 'SOCIAL_COMBAT', 'LORE_FRAGMENT',
+  'LORE_PIECE', 'LORE_COMPLETE', 'TRAP_DETECT', 'TRAP_DISARM', 'TRAP', 'DOWNTIME_COMPLETE',
+  'DOWNTIME', 'MORALE', 'COMPANION_REACT', 'COMPANION', 'LEGACY', 'PLAYER_CHOICE',
+  'CHOICE_CONSEQUENCE', 'RULE', 'READY_ACTION', 'XP', 'PUZZLE', 'END_GAME',
+];
+const TAG_RE = new RegExp(`[ \\t]*\\[(?:${TAG_NAMES.join('|')})\\][^\\n]*`, 'gi');
+
+// Everything that is machine state, not story prose. Used both before parsing a
+// finished reply and while streaming one, so the player never sees a raw tag or
+// a half-written JSON block.
+export function stripNarrativeArtifacts(text) {
+  let out = String(text || '');
+  out = out.replace(/```json[\s\S]*?```/gi, '');
+  const openFence = out.search(/```json/i);
+  if (openFence >= 0) out = out.slice(0, openFence);
+  out = out.replace(/<state>[\s\S]*?<\/state>/gi, '');
+  const openState = out.search(/<state>/i);
+  if (openState >= 0) out = out.slice(0, openState);
+  out = out.replace(TAG_RE, '');
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function parseLooseJson(raw) {
+  const start = raw.indexOf('{');
+  if (start < 0) return null;
+  const end = raw.lastIndexOf('}');
+  if (end <= start) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
   }
+}
 
-  // Legacy <state> tag fallback
-  const match = text.match(/<state>([\s\S]*?)<\/state>/i);
-  if (!match) return { prose: text, updates: [] };
-
-  const prose = text.replace(/<state>[\s\S]*?<\/state>/i, '').trim();
-  const block = match[1];
+// --- legacy [TAG] line parser ---
+function parseLegacyBlock(block) {
   const updates = [];
   const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
 
@@ -262,7 +286,84 @@ export function parseStateBlock(text) {
     }
   }
 
-  return { prose, updates };
+  return updates;
+}
+
+function dedupeUpdates(updates) {
+  const seen = new Set();
+  return updates.filter(u => {
+    const key = JSON.stringify(u);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// --- parseStateBlock ---
+export function parseStateBlock(text) {
+  const source = String(text || '');
+  let prose = source;
+  let updates = [];
+  let truncated = false;
+
+  // 1. A complete fenced JSON state block.
+  const fenced = source.match(/```json\s*([\s\S]*?)```/i);
+  if (fenced) {
+    try {
+      updates.push(...jsonToUpdates(JSON.parse(fenced[1])));
+    } catch {
+      truncated = true;
+    }
+    prose = prose.replace(/```json[\s\S]*?```/i, '');
+  } else {
+    // 1b. A fence that never closed: the reply hit the token cap. Salvage the
+    // JSON object if its final brace made it, and never show the raw block.
+    const openFence = source.search(/```json/i);
+    if (openFence >= 0) {
+      truncated = true;
+      const raw = source.slice(openFence).replace(/^```json\s*/i, '');
+      const loose = parseLooseJson(raw);
+      if (loose) updates.push(...jsonToUpdates(loose));
+      prose = prose.slice(0, openFence);
+    }
+  }
+
+  // 2. Legacy <state> block (also used on its own by the tag parser).
+  const closedState = prose.match(/<state>([\s\S]*?)<\/state>/i);
+  if (closedState) {
+    updates.push(...parseLegacyBlock(closedState[1]));
+    prose = prose.replace(/<state>[\s\S]*?<\/state>/gi, '');
+  } else {
+    const openState = prose.search(/<state>/i);
+    if (openState >= 0) {
+      truncated = true;
+      updates.push(...parseLegacyBlock(prose.slice(openState + 7)));
+      prose = prose.slice(0, openState);
+    }
+  }
+
+  // 3. Bare [TAG] lines the model still emits from older story prompts.
+  const tagSegments = prose.match(TAG_RE) || [];
+  if (tagSegments.length > 0) {
+    updates.push(...parseLegacyBlock(tagSegments.join('\n')));
+  }
+
+  // 4. A trailing, unfenced JSON object that looks like state.
+  if (updates.length === 0) {
+    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|quests|npcs|items|xp|beat|flags|condition|resource)"[\s\S]*\})\s*$/i);
+    if (tail) {
+      try {
+        updates.push(...jsonToUpdates(JSON.parse(tail[1])));
+        prose = prose.slice(0, tail.index);
+      } catch { /* not JSON after all */ }
+    }
+  }
+
+  return {
+    prose: stripNarrativeArtifacts(prose),
+    updates: dedupeUpdates(updates),
+    truncated,
+  };
 }
 
 export function jsonToUpdates(json) {

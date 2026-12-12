@@ -50,6 +50,7 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
   let currentController = null;
   let aborted = false;
   let completed = false;
+  let lastFullText = '';
 
   const doAttempt = (attempt) => {
     if (aborted || completed) return;
@@ -57,21 +58,30 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
     const stream = narrateStream(state, action, {
       onChunk: (chunk, fullText) => {
         if (aborted || completed) return;
+        lastFullText = fullText;
         onChunk?.(chunk, fullText);
       },
       onDone: (fullText) => {
-        if (aborted || completed) return;
+        if (completed) return;
         completed = true;
         onDone?.(fullText);
       },
       onError: async (err) => {
-        if (aborted || completed) return;
+        if (completed) return;
+        // A user abort must still reach the caller so the loading state is
+        // cleared; it just must never be retried.
+        if (aborted) {
+          completed = true;
+          onError?.(err);
+          return;
+        }
         const decision = isRetryableError(err, attempt, maxRetries);
         if (attempt < maxRetries && decision && decision.retry) {
           console.warn(`[ai-narrate] Stream retry ${attempt + 1}/${maxRetries} (${decision.reason}) after ${decision.delay}ms`);
           await sleep(decision.delay);
           doAttempt(attempt + 1);
         } else {
+          completed = true;
           onError?.(err);
         }
       },
@@ -83,8 +93,19 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
 
   return {
     abort: () => {
+      if (completed) return;
       aborted = true;
       if (currentController) currentController();
+      // Finalize here as well: an abort can land while a failed attempt is
+      // sleeping before its retry, when no stream callback is left to fire.
+      if (!completed) {
+        completed = true;
+        if (lastFullText) {
+          onDone?.(lastFullText);
+        } else {
+          onError?.(new Error('Generation was stopped before any response arrived.'));
+        }
+      }
     },
     promise: Promise.resolve(''),
   };

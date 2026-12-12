@@ -11,7 +11,7 @@ import PlayerJournal from './PlayerJournal';
 import TutorialOverlay from './TutorialOverlay';
 import HintPanel from './HintPanel';
 import OraclePanel from './OraclePanel';
-import { narrate, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
+import { narrateWithRetry, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, stripNarrativeArtifacts, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
 import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
 import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus } from '../services/character-systems';
 import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
@@ -35,6 +35,7 @@ export default function GameScreen() {
   const lastActionRef = useRef('');
   const regeneratingRef = useRef(false);
   const [streamingText, setStreamingText] = useState('');
+  const [editAction, setEditAction] = useState(null);
   const streamRef = useRef(null);
   const [showHints, setShowHints] = useState(false);
   const [showOracle, setShowOracle] = useState(false);
@@ -51,20 +52,34 @@ export default function GameScreen() {
   const [factionList, setFactionList] = useState([]);
   const combatRef = useRef(null);
   combatRef.current = combatState;
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__arcaneCombat = combatState;
+    window.__arcaneState = state;
+  }, [combatState, state]);
 
   // Initialize spell slots on game start
   useEffect(() => {
-    if (state.gameStarted && state.character.class && state.knownSpells.length === 0) {
-      const slots = getSpellSlotsForLevel(state.character.class, state.level);
-      dispatch('SET_SPELL_SLOTS', slots);
-      const spells = getSpellsForClass(state.character.class, Math.min(3, state.level));
-      const startingSpells = spells.slice(0, Math.min(6, spells.length)).map((name, i) => {
-        const level = i < 2 ? 0 : i < 5 ? 1 : 2;
-        return { name, level, school: 'evocation', prepared: i < 4 };
-      });
-      startingSpells.forEach(s => dispatch('ADD_KNOWN_SPELL', s));
+    if (!state.gameStarted || !state.character.class) return;
+    const slots = getSpellSlotsForLevel(state.character.class, state.level);
+    const hasSlots = Object.values(slots).some(s => s.max > 0);
+    if (!hasSlots) {
+      // A non-caster (Warrior at level 1, for example) must not inherit the
+      // wizard list or carry spells from an older, buggier save.
+      if (state.knownSpells.length > 0) dispatch('CLEAR_KNOWN_SPELLS');
+      if ((state.spellSlots?.level1?.max || 0) > 0) dispatch('SET_SPELL_SLOTS', slots);
+      return;
     }
-  }, [state.gameStarted, state.character.class]);
+    const slotsChanged = Object.keys(slots).some(k => (state.spellSlots?.[k]?.max || 0) !== slots[k].max);
+    if (slotsChanged) dispatch('SET_SPELL_SLOTS', slots);
+    if (state.knownSpells.length > 0) return;
+    const spells = getSpellsForClass(state.character.class, Math.min(3, state.level));
+    const startingSpells = spells.slice(0, Math.min(6, spells.length)).map((name, i) => {
+      const level = i < 2 ? 0 : i < 5 ? 1 : 2;
+      return { name, level, school: 'evocation', prepared: i < 4 };
+    });
+    startingSpells.forEach(s => dispatch('ADD_KNOWN_SPELL', s));
+  }, [state.gameStarted, state.character.class, state.level]);
 
   // Initialize D&D 5e core character fields on game start
   useEffect(() => {
@@ -108,15 +123,20 @@ export default function GameScreen() {
     dispatch('MULTICLASS', { className: charClass, level: state.level });
   }, [state.gameStarted]);
 
-  // Initial narration
+  // Initial narration — only for a brand-new game. A resumed save already has
+  // its opening in history; replaying it would duplicate the scene and spend a
+  // full prompt every reload.
   useEffect(() => {
-    if (initialNarrationDone.current || !state.gameStarted) return;
+    if (initialNarrationDone.current || !state.gameStarted || state.history.length > 0) return;
     initialNarrationDone.current = true;
     const startNarration = async () => {
       dispatch('SET_LOADING', true);
       try {
-        const text = await narrate(state, 'look around');
-        const { prose, updates } = parseStateBlock(text);
+        const text = await narrateWithRetry(state, 'look around');
+        const { prose, updates, truncated } = parseStateBlock(text);
+        if (truncated) {
+          dispatch('ADD_SYSTEM', { text: 'The opening scene was cut off before its state block finished. The story will continue, but a few details may be missing.' });
+        }
         if (updates.some(u => u.type === 'DAY_BREAK')) {
           dispatch('ADD_DAY_BREAK_MARKER');
         }
@@ -192,7 +212,7 @@ export default function GameScreen() {
   // Check holiday on day change
   useEffect(() => {
     const holiday = checkHoliday(state.calendar?.month, state.calendar?.day);
-    if (holiday) {
+    if (holiday && state.calendar?.holiday !== holiday) {
       dispatch('SET_CALENDAR_HOLIDAY', holiday);
       dispatch('ADD_SYSTEM', { text: `Today is a holiday: ${holiday}` });
     }
@@ -220,6 +240,8 @@ export default function GameScreen() {
       if (key === 'escape') {
         if (showHints) { setShowHints(false); return; }
         if (showOracle) { setShowOracle(false); return; }
+        if (showContext) { setShowContext(false); return; }
+        if (showJournal) { setShowJournal(false); return; }
         if (drawerOpen) { closeDrawer(); }
         else { dispatch('SET_MODAL', null); }
       } else if (key === 'h' && e.ctrlKey) {
@@ -257,7 +279,7 @@ export default function GameScreen() {
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [state.activeModal, dispatch, drawerOpen, drawerTab, closeDrawer, openPanel, showHints, showOracle]);
+  }, [state.activeModal, dispatch, drawerOpen, drawerTab, closeDrawer, openPanel, showHints, showOracle, showContext, showJournal]);
 
   const applyStateUpdates = useCallback((updates, currentState) => {
     for (const u of updates) {
@@ -665,14 +687,14 @@ export default function GameScreen() {
     setStreamingText('');
 
     // Push undo state before executing
-    dispatch('PUSH_UNDO_STATE');
+    dispatch('PUSH_UNDO_STATE', { state: baseState });
 
     let resolveDone;
     const donePromise = new Promise(resolve => { resolveDone = resolve; });
 
     const stream = narrateStreamWithRetry(baseState, cmd, {
       onChunk(_chunk, fullText) {
-        setStreamingText(fullText);
+        setStreamingText(stripNarrativeArtifacts(fullText));
       },
       onDone(fullText) {
         setStreamingText('');
@@ -684,7 +706,11 @@ export default function GameScreen() {
           return;
         }
 
-        const { prose, updates } = parseStateBlock(fullText);
+        const { prose, updates, truncated } = parseStateBlock(fullText);
+
+        if (truncated) {
+          dispatch('ADD_SYSTEM', { text: 'The Game Master\'s reply was cut off before its state block finished. Some changes may be missing — try again if the story feels inconsistent.' });
+        }
 
         if (updates.some(u => u.type === 'DAY_BREAK')) {
           dispatch('ADD_DAY_BREAK_MARKER');
@@ -826,10 +852,13 @@ export default function GameScreen() {
       onError(err) {
         setStreamingText('');
         dispatch('SET_LOADING', false);
-        if (err.message === 'Request timed out') {
-          dispatch('ADD_SYSTEM', { text: 'The mists grow still... (request timed out)' });
+        const msg = err.message || 'unknown error';
+        if (msg.includes('stopped before any response')) {
+          dispatch('ADD_SYSTEM', { text: 'Generation stopped.' });
+        } else if (msg.includes('timed out') || msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+          dispatch('ADD_SYSTEM', { text: 'The Game Master cannot be reached. Check that the local model is running (G:\\start-model.bat), then try again.' });
         } else {
-          dispatch('ADD_SYSTEM', { text: `Error: ${err.message}` });
+          dispatch('ADD_SYSTEM', { text: `Error: ${msg}` });
         }
         resolveDone();
       },
@@ -847,6 +876,8 @@ export default function GameScreen() {
   }, []);
 
   const handleCommand = useCallback(async (cmd) => {
+    cmd = cmd.replace(/^\//, '').trim();
+    if (!cmd) return;
     lastActionRef.current = cmd;
     const cmdLower = cmd.toLowerCase();
 
@@ -1104,7 +1135,7 @@ export default function GameScreen() {
       if (Math.random() < 0.3) {
         const encounter = buildEncounter(state.level, terrain, 1);
         const combat = initCombat(
-          [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, conditions: state.conditions || [] }],
+          [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: state.character.stats || {}, level: state.level, conditions: state.conditions || [] }],
           encounter.enemies,
           { location: `${terrain} hex (${newQ},${newR})`, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' }
         );
@@ -1120,7 +1151,7 @@ export default function GameScreen() {
       const validEnvs = ['forest', 'dungeon', 'cave', 'mountain', 'swamp', 'desert', 'urban', 'coastal', 'ruins'];
       const biome = validEnvs.includes(env) ? env : 'forest';
       const encounter = buildEncounter(state.level, biome);
-      const enemies = [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, conditions: state.conditions || [] }];
+      const enemies = [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: state.character.stats || {}, level: state.level, conditions: state.conditions || [] }];
       const combat = initCombat(enemies, encounter.enemies, { location: biome, weather: state.weather, lighting: 'bright' });
       setCombatState(combat);
       dispatch('ADD_SYSTEM', { text: `Encounter in ${biome}: ${encounter.enemies.map(e => `${e.name} (CR${e.cr})`).join(', ')}. Total CR: ${encounter.totalCr}. Clues: ${encounter.clues[0]}.${encounter.hazard ? ` Hazard: ${encounter.hazard}.` : ''}` });
@@ -1145,7 +1176,7 @@ export default function GameScreen() {
       if (factionList.length === 0) {
         dispatch('ADD_SYSTEM', { text: 'No active factions in this region.' });
       } else {
-        const lines = factionList.map(f => `${f.name} [${f.archetype.replace(/_/g, ' ')}] — Goal: ${f.currentGoal?.replace(/_/g, ' ')}, Standing: ${f.standing > 0 ? '+' : ''}${f.standing}`);
+        const lines = factionList.map(f => `${f.name} [${f.archetype.replace(/_/g, ' ')}] — Goal: ${f.currentGoal ? f.currentGoal.replace(/_/g, ' ') : 'no goal yet'}, Standing: ${f.standing > 0 ? '+' : ''}${f.standing}`);
         dispatch('ADD_SYSTEM', { text: `Factions:\n${lines.join('\n')}` });
       }
       return;
@@ -1195,14 +1226,11 @@ export default function GameScreen() {
     }
 
     // === COMBAT SYSTEM ===
-    // Start combat
-    if (cmdLower === 'attack' || cmdLower === 'fight' || cmdLower === 'initiate combat') {
-      if (combatRef.current?.active) {
-        dispatch('ADD_SYSTEM', { text: 'You are already in combat!' });
-        return;
-      }
+    // Start combat only when no combat is active; otherwise `attack` falls
+    // through to the player's combat action below.
+    if (!combatRef.current?.active && (cmdLower === 'attack' || cmdLower === 'fight' || cmdLower === 'initiate combat')) {
       const enemies = [{ name: 'Hostile Creature', cr: Math.min(state.level, 15), hp: 20 + state.level * 5, maxHp: 20 + state.level * 5, ac: 12 + Math.floor(state.level / 3), attackBonus: 3 + Math.floor(state.level / 3), damage: `1d6+${Math.floor(state.level / 2)}`, damageType: 'slashing', abilities: [], lootTier: getLootRarityForDifficulty(state.difficulty), biome: 'any', defeated: false }];
-      const combat = initCombat([{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, conditions: state.conditions || [] }], enemies, { location: state.currentLocation, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' });
+      const combat = initCombat([{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: state.character.stats || {}, level: state.level, conditions: state.conditions || [] }], enemies, { location: state.currentLocation, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' });
       setCombatState(combat);
       dispatch('ADD_SYSTEM', { text: formatCombatStatus(combat) });
       return;
@@ -1212,23 +1240,27 @@ export default function GameScreen() {
     if (combatRef.current?.active && isPlayerTurn(combatRef.current)) {
       const cbt = combatRef.current;
       if (cmdLower === 'defend') {
-        setCombatState(playerDefend(cbt));
-        dispatch('ADD_SYSTEM', { text: 'You take a defensive stance (+2 AC until your next turn).' });
+        const res = playerDefend(cbt);
+        if (res.state) setCombatState(res.state);
+        dispatch('ADD_SYSTEM', { text: res.narrative || 'You take a defensive stance (+2 AC until your next turn).' });
         return;
       }
       if (cmdLower === 'dodge') {
-        setCombatState(playerDodge(cbt));
-        dispatch('ADD_SYSTEM', { text: 'You focus on evasion (disadvantage on attacks against you).' });
+        const res = playerDodge(cbt);
+        if (res.state) setCombatState(res.state);
+        dispatch('ADD_SYSTEM', { text: res.narrative || 'You focus on evasion (disadvantage on attacks against you).' });
         return;
       }
       if (cmdLower === 'disengage') {
-        setCombatState(playerDisengage(cbt));
-        dispatch('ADD_SYSTEM', { text: 'You carefully disengage (no opportunity attacks).' });
+        const res = playerDisengage(cbt);
+        if (res.state) setCombatState(res.state);
+        dispatch('ADD_SYSTEM', { text: res.narrative || 'You carefully disengage (no opportunity attacks).' });
         return;
       }
       if (cmdLower === 'dash') {
-        setCombatState(playerDash(cbt));
-        dispatch('ADD_SYSTEM', { text: 'You dash across the battlefield.' });
+        const res = playerDash(cbt);
+        if (res.state) setCombatState(res.state);
+        dispatch('ADD_SYSTEM', { text: res.narrative || 'You dash across the battlefield.' });
         return;
       }
       if (cmdLower === 'flee' || cmdLower === 'run away') {
@@ -1237,18 +1269,28 @@ export default function GameScreen() {
           setCombatState(null);
           dispatch('ADD_SYSTEM', { text: 'You flee from combat!' });
         } else {
-          setCombatState(result.state);
+          if (result.state) setCombatState(result.state);
           dispatch('ADD_SYSTEM', { text: `Failed to flee! ${result.narrative || 'The enemy pursues!'}` });
         }
         return;
       }
       // Player attacks - default combat action
-      const wpn = state.equipment?.mainhand?.name || state.equipment?.right_hand?.name || 'fist';
-      const result = playerAttack(cbt, wpn, null, {});
-      dispatch('ADD_ACTION', { text: `Attack with ${wpn} ${Dice.format(Dice.d20())}` });
+      const weapon = state.equipment?.mainhand || { name: 'fist', damageDie: '1d4', damageType: 'bludgeoning' };
+      const target = cbt.enemies.find(e => !e.defeated && e.hp > 0);
+      const result = playerAttack(cbt, weapon, target?.id, {});
+      dispatch('ADD_ACTION', { text: `Attack with ${weapon.name} ${Dice.format(Dice.d20())}` });
+      if (!result.state) {
+        dispatch('ADD_SYSTEM', { text: result.narrative || 'The attack could not be resolved.' });
+        return;
+      }
       // After player attack, execute monster turn
       let updated = result.state;
       const monsterResult = executeMonsterTurn(updated);
+      if (!monsterResult?.state) {
+        setCombatState(updated);
+        dispatch('ADD_SYSTEM', { text: result.narrative || '' });
+        return;
+      }
       updated = monsterResult.state;
       dispatch('ADD_SYSTEM', { text: `${result.narrative || ''}\n${monsterResult.narrative || ''}` });
       // Check combat end
@@ -1274,6 +1316,12 @@ export default function GameScreen() {
         }
         setCombatState(updated);
       }
+      return;
+    }
+
+    // Any other command during combat waits for the player's turn.
+    if (combatRef.current?.active) {
+      dispatch('ADD_SYSTEM', { text: 'It is not your turn. Click Continue (Enemy Turn) first.' });
       return;
     }
 
@@ -1433,7 +1481,7 @@ export default function GameScreen() {
 
     regeneratingRef.current = true;
     const truncatedHistory = h.slice(0, lastActionIdx);
-    const cleanState = { ...state, history: truncatedHistory, gameStarted: true };
+    const cleanState = { ...state, history: truncatedHistory, turn: Math.max(0, state.turn - 1), gameStarted: true };
 
     dispatch('RESTORE_STATE', cleanState);
     dispatch('ADD_ACTION', { text: actionText });
@@ -1459,7 +1507,7 @@ export default function GameScreen() {
 
     regeneratingRef.current = true;
     const truncatedHistory = h.slice(0, lastActionIdx);
-    const cleanState = { ...state, history: truncatedHistory, gameStarted: true };
+    const cleanState = { ...state, history: truncatedHistory, turn: Math.max(0, state.turn - 1), gameStarted: true };
 
     dispatch('RESTORE_STATE', cleanState);
     dispatch('ADD_ACTION', { text: newCmd.trim() });
@@ -1485,8 +1533,9 @@ export default function GameScreen() {
   }, [handleRegenerate]);
 
   const handleNarrativeEdit = useCallback((actionText) => {
-    handleEditRegenerate(actionText);
-  }, [handleEditRegenerate]);
+    const clean = actionText.replace(/\s*\[d20:\s*\d+\]\s*$/i, '').trim();
+    setEditAction({ text: clean, nonce: Date.now() });
+  }, []);
 
   const handleSave = (slot) => {
     Store.save(state.username, slot, state);
@@ -1522,6 +1571,7 @@ export default function GameScreen() {
           onUndo={handleUndo}
           canUndo={canUndo}
           onEditRegenerate={handleEditRegenerate}
+          editAction={editAction}
           lastActionText={lastActionRef.current}
           disabled={state.loading}
           onStop={handleStop}
@@ -1551,19 +1601,7 @@ export default function GameScreen() {
       {/* Shop Panel */}
       {shopPanel && (
         <ShopPanel
-          shop={shopPanel.shop}
-          gold={state.resources?.gold || 0}
-          inventory={state.inventory || []}
-          chaMod={shopPanel.chaMod}
-          onBuy={(item, price) => {
-            dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -Math.ceil(price) });
-            dispatch('ADD_ITEM', { ...item, id: item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_' + Date.now().toString(36) });
-          }}
-          onSell={(item, price) => {
-            dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: Math.floor(price) });
-            const idx = state.inventory.findIndex(i => i.id === item.id || i.name === item.name);
-            if (idx >= 0) dispatch('REMOVE_ITEM', item.id || idx);
-          }}
+          initialShop={shopPanel.shop}
           onClose={() => setShopPanel(null)}
         />
       )}
@@ -1596,6 +1634,8 @@ export default function GameScreen() {
             {!isPlayerTurn(combatState) && (
               <button className="btn-primary combat-next-btn" onClick={() => {
                 const result = executeMonsterTurn(combatRef.current);
+                if (import.meta.env.DEV) window.__lastMonsterResult = result;
+                if (!result?.state) return;
                 const updated = result.state;
                 dispatch('ADD_SYSTEM', { text: result.narrative || 'The enemy acts.' });
                 const endResult = checkCombatEnd(updated);
@@ -1669,6 +1709,7 @@ export default function GameScreen() {
 // --- SaveLoadModal ---
 function SaveLoadModal({ onSave, onLoad, onClose }) {
   const { state } = useGame();
+  const [, setRevision] = useState(0);
   const saves = Object.entries(Store.get(state.username)).filter(([k]) => k.startsWith('slot_'));
 
   return (
@@ -1699,7 +1740,7 @@ function SaveLoadModal({ onSave, onLoad, onClose }) {
                   <div className="save-slot-empty">Empty</div>
                 )}
                 <div className="save-slot-actions">
-                  <button className="btn-tiny" onClick={() => onSave(slot)}>Save</button>
+                  <button className="btn-tiny" onClick={() => { onSave(slot); setRevision(r => r + 1); }}>Save</button>
                   {data && <button className="btn-tiny" onClick={() => { if (window.confirm('Load this save? Current progress will be lost.')) onLoad(slot); }}>Load</button>}
                   {data && <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); onClose(); }}>Del</button>}
                 </div>

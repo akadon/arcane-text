@@ -660,7 +660,7 @@ ${Object.keys(classes).length > 1 ? `- Multiclass levels: ${Object.entries(class
 - Do NOT write atmospheric filler about weather or crowds — those are in the HUD.
 
 [OUTPUT FORMAT]
-Respond with prose narrative first, then append a JSON state block for any changes:
+Respond with prose narrative first, then append a JSON state block for any changes. Do NOT put [NPC], [ITEM], [LOCATION], or other square-bracket tags in the prose — every state change belongs in the JSON block:
 
 \`\`\`json
 {

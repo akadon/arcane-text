@@ -1,5 +1,13 @@
 const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 
+// Unarmored 10 + DEX, plus the armor value of everything equipped. The simple
+// item model has one armor number per piece, so no category caps are applied.
+function armorClassWithEquipment(state, equipment) {
+  const dexMod = Math.floor(((state.character?.stats?.dex || 10) - 10) / 2);
+  const armorBonus = Object.values(equipment || {}).reduce((sum, item) => sum + (item?.stats?.armor || 0), 0);
+  return 10 + dexMod + armorBonus;
+}
+
 const initialCharacter = {
   name: '',
   sex: '',
@@ -116,19 +124,33 @@ export function reducer(state, action) {
         id: makeId(item.name) + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
         equipped: false,
       }));
+      const startLocation = story?.startLocation || 'Unknown';
       return {
         ...initialState,
         screen: 'game',
+        // initialState was captured when the module loaded, which can predate
+        // the login. Keep the live user/theme so saves land in this player's
+        // bucket instead of "default".
+        username: state.username || initialState.username,
+        theme: state.theme,
+        fontSize: state.fontSize,
         story,
         character,
         history: [],
         turn: 0,
         flags: {},
-        currentLocation: 'Unknown',
+        currentLocation: startLocation,
         inventory: itemsWithIds,
         equipment: {},
         quests: { active: [], completed: [], failed: [] },
-        codex: { npcs: [], locations: [], factions: [], terms: [] },
+        codex: {
+          npcs: [],
+          locations: startLocation !== 'Unknown'
+            ? [{ name: startLocation, description: 'Where your story begins.' }]
+            : [],
+          factions: [],
+          terms: [],
+        },
         level: 1,
         xp: 0,
         sceneType: 'exploration',
@@ -227,17 +249,23 @@ export function reducer(state, action) {
       };
     }
 
-    case 'ADD_ACTION':
+    case 'ADD_ACTION': {
+      const turn = state.turn + 1;
       return {
         ...state,
-        history: [...state.history, { type: 'action', text: action.payload.text, turn: state.turn }],
+        turn,
+        history: [...state.history, { type: 'action', text: action.payload.text, turn }],
       };
+    }
 
-    case 'ADD_SYSTEM':
+    case 'ADD_SYSTEM': {
+      const last = state.history[state.history.length - 1];
+      if (last && last.type === 'system' && last.text === action.payload.text) return state;
       return {
         ...state,
         history: [...state.history, { type: 'system', text: action.payload.text, turn: state.turn }],
       };
+    }
 
     case 'ADD_DAY_BREAK_MARKER':
       return {
@@ -262,6 +290,9 @@ export function reducer(state, action) {
         },
       };
     }
+
+    case 'CLEAR_KNOWN_SPELLS':
+      return { ...state, knownSpells: [] };
 
     case 'SET_LOCATION':
       return { ...state, currentLocation: action.payload };
@@ -288,10 +319,12 @@ export function reducer(state, action) {
       const oldEquipped = state.equipment[slot];
       const newInv = state.inventory.filter(i => i.id !== itemId);
       if (oldEquipped) newInv.push(oldEquipped);
+      const equipment = { ...state.equipment, [slot]: item };
       return {
         ...state,
         inventory: newInv,
-        equipment: { ...state.equipment, [slot]: item },
+        equipment,
+        armorClass: armorClassWithEquipment(state, equipment),
       };
     }
 
@@ -305,6 +338,7 @@ export function reducer(state, action) {
         ...state,
         inventory: [...state.inventory, item],
         equipment: newEquip,
+        armorClass: armorClassWithEquipment(state, newEquip),
       };
     }
 
@@ -609,55 +643,69 @@ export function reducer(state, action) {
     // --- Multi-turn Undo (#11) ---
 
     case 'PUSH_UNDO_STATE': {
+      const src = action.payload?.state || state;
       const snapshot = {
-        history: [...state.history],
-        turn: state.turn,
-        character: { ...state.character, stats: { ...state.character.stats } },
-        currentLocation: state.currentLocation,
-        inventory: [...state.inventory],
-        equipment: { ...state.equipment },
-        quests: { active: [...state.quests.active], completed: [...state.quests.completed], failed: [...state.quests.failed] },
-        flags: { ...state.flags },
-        reputation: { ...state.reputation },
-        companions: [...state.companions],
-        resources: { ...state.resources },
-        conditions: [...state.conditions],
-        deathSaves: { ...state.deathSaves },
-        timeOfDay: state.timeOfDay,
-        day: state.day,
-        weather: state.weather,
-        spellSlots: { ...state.spellSlots },
-        knownSpells: [...state.knownSpells],
-        readyAction: state.readyAction,
-        moraleState: { ...state.moraleState },
-        activeTraps: [...state.activeTraps],
-        socialCombat: state.socialCombat,
-        campaignArc: { ...state.campaignArc },
-        npcMemory: { ...state.npcMemory },
-        playerChoices: [...state.playerChoices],
-        establishedRules: { ...state.establishedRules },
-        downtimeActivities: [...state.downtimeActivities],
-        loreFragments: [...state.loreFragments],
-        legacyWorld: { ...state.legacyWorld },
-        playerGoals: [...state.playerGoals],
-        proficiencyBonus: state.proficiencyBonus,
-        skillProficiencies: [...state.skillProficiencies],
-        saveProficiencies: [...state.saveProficiencies],
-        skillExpertise: [...state.skillExpertise],
-        featList: [...state.featList],
-        classes: { ...state.classes },
-        hitDiceCurrent: state.hitDiceCurrent,
-        hitDiceMax: state.hitDiceMax,
-        exhaustion: state.exhaustion,
-        damageResistances: [...state.damageResistances],
-        damageVulnerabilities: [...state.damageVulnerabilities],
-        damageImmunities: [...state.damageImmunities],
-        languages: [...state.languages],
-        senses: { ...state.senses },
-        armorClass: state.armorClass,
-        armorType: state.armorType,
-        shield: state.shield,
-        concentrating: state.concentrating,
+        history: [...src.history],
+        turn: src.turn,
+        character: { ...src.character, stats: { ...src.character.stats } },
+        currentLocation: src.currentLocation,
+        inventory: [...src.inventory],
+        equipment: { ...src.equipment },
+        quests: { active: [...src.quests.active], completed: [...src.quests.completed], failed: [...src.quests.failed] },
+        codex: {
+          npcs: [...(src.codex?.npcs || [])],
+          locations: [...(src.codex?.locations || [])],
+          factions: [...(src.codex?.factions || [])],
+          terms: [...(src.codex?.terms || [])],
+        },
+        level: src.level,
+        xp: src.xp,
+        sceneType: src.sceneType,
+        flags: { ...src.flags },
+        reputation: { ...src.reputation },
+        companions: [...src.companions],
+        resources: { ...src.resources },
+        conditions: [...src.conditions],
+        deathSaves: { ...src.deathSaves },
+        timeOfDay: src.timeOfDay,
+        day: src.day,
+        weather: src.weather,
+        craftingMaterials: [...(src.craftingMaterials || [])],
+        progressTracks: [...(src.progressTracks || [])],
+        achievements: [...(src.achievements || [])],
+        oracleHistory: [...(src.oracleHistory || [])],
+        spellSlots: { ...src.spellSlots },
+        knownSpells: [...src.knownSpells],
+        readyAction: src.readyAction,
+        moraleState: { ...src.moraleState },
+        activeTraps: [...src.activeTraps],
+        socialCombat: src.socialCombat,
+        campaignArc: { ...src.campaignArc },
+        npcMemory: { ...src.npcMemory },
+        playerChoices: [...src.playerChoices],
+        establishedRules: { ...src.establishedRules },
+        downtimeActivities: [...src.downtimeActivities],
+        loreFragments: [...src.loreFragments],
+        legacyWorld: { ...src.legacyWorld },
+        playerGoals: [...src.playerGoals],
+        proficiencyBonus: src.proficiencyBonus,
+        skillProficiencies: [...src.skillProficiencies],
+        saveProficiencies: [...src.saveProficiencies],
+        skillExpertise: [...src.skillExpertise],
+        featList: [...src.featList],
+        classes: { ...src.classes },
+        hitDiceCurrent: src.hitDiceCurrent,
+        hitDiceMax: src.hitDiceMax,
+        exhaustion: src.exhaustion,
+        damageResistances: [...src.damageResistances],
+        damageVulnerabilities: [...src.damageVulnerabilities],
+        damageImmunities: [...src.damageImmunities],
+        languages: [...src.languages],
+        senses: { ...src.senses },
+        armorClass: src.armorClass,
+        armorType: src.armorType,
+        shield: src.shield,
+        concentrating: src.concentrating,
       };
       return { ...state, undoStack: [...state.undoStack.slice(-20), snapshot] };
     }

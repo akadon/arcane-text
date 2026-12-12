@@ -40,6 +40,11 @@ const NON_ITEM_PHRASES = [
   'the area', 'the surroundings', 'the distance', 'the shadows', 'the darkness',
   'the light', 'your breath', 'your voice', 'your courage', 'your nerve',
   'shelter', 'refuge', 'cover', 'safety', 'trouble', 'danger',
+  // Body movements and combat gestures are not loot.
+  'grip', 'hilt', 'pommel', 'handle', 'reins', 'out of habit', 'your stance',
+  'your position', 'your aim', 'your guard', 'your bearings', 'a hold',
+  'a pause', 'a rest', 'a sip', 'a bite', 'a swig', 'a drag', 'a nod',
+  'a smile', 'a sigh', 'a stride', 'a pace', 'the initiative', 'the lead',
 ];
 
 // Known item classification hints for better detection
@@ -103,7 +108,11 @@ export function detectAcquiredItems(text, existingItems = []) {
       const rawItem = match[1]?.trim();
       if (rawItem && !isNonItemPhrase(rawItem)) {
         const clean = cleanItemName(rawItem);
-        if (clean && clean.length >= 3 && !isNonItemPhrase(clean) && !existingNames.has(clean.toLowerCase())) {
+        const cleanLower = clean.toLowerCase();
+        // "the grip of your longsword" is a description of an item the player
+        // already owns, not a new acquisition.
+        const referencesOwned = [...existingNames].some(n => n.length > 3 && cleanLower.includes(n));
+        if (clean && clean.length >= 3 && !isNonItemPhrase(clean) && !existingNames.has(cleanLower) && !referencesOwned) {
           found.push({ name: clean, raw: rawItem, item: generateItemFromText(clean) });
         }
       }

@@ -10,7 +10,7 @@ export default function ContextViewer({ onClose }) {
 
   const contextData = useMemo(() => {
     const compressed = compressStateForContext(state);
-    const systemPrompt = buildSystemPrompt(state);
+    const systemPrompt = buildSystemPrompt(state.story, state.character, state);
     const recentHistory = state.history.slice(-15).map(h => `${h.type === 'action' ? '> ' : ''}${h.text}`).join('\n');
     const estimatedTokens = estimateTokenCount(systemPrompt) + estimateTokenCount(compressed) + estimateTokenCount(recentHistory);
     return { compressed, systemPrompt, recentHistory, estimatedTokens };

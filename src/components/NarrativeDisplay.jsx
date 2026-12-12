@@ -224,9 +224,10 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
       {/* Active day entries */}
       <div ref={el => { dayRefs.current[activeDayIdx] = el; }}>
         {activeDay.entries.map((entry, i) => {
+          const lastActionIdx = activeDay.entries.reduce((acc, e, idx) => (e.type === 'action' ? idx : acc), -1);
           const isLastAction = entry.type === 'action' &&
             isFollowing &&
-            i === activeDay.entries.length - 1 &&
+            i === lastActionIdx &&
             activeDayIdx === lastDay;
 
           const segments = entry.type === 'narration'

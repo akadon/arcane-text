@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useGame } from '../context/GameContext';
 import { rollDiceAnimated, rollMultipleAnimated, isVoiceInputSupported, createSpeechRecognizer } from '../services/media';
 import SlashCommandPalette from './SlashCommandPalette';
 
-export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, lastActionText, disabled, onStop, isLoading }) {
+export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, lastActionText, disabled, onStop, isLoading }) {
+  const { dispatch } = useGame();
   const [input, setInput] = useState('');
   const [slashMode, setSlashMode] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -20,6 +22,16 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
   useEffect(() => {
     inputRef.current?.focus();
   }, [disabled]);
+
+  useEffect(() => {
+    if (!editAction?.text) return;
+    Promise.resolve().then(() => {
+      setInput(editAction.text);
+      setEditingAction(true);
+      setSlashMode(false);
+      inputRef.current?.focus();
+    });
+  }, [editAction]);
 
   const submit = useCallback((cmd) => {
     const trimmed = cmd?.trim();
@@ -180,6 +192,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       return;
     }
     if (cmd === '/help') {
+      dispatch('SET_MODAL', 'help');
       setInput('');
       setSlashMode(false);
       return;
@@ -261,10 +274,28 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       return;
     }
 
+    const argCommands = ['/encounter [env]', '/harvest [monster]', '/mood [type]', '/currency [name]', '/explore [dir]', '/buy [item]', '/sell [item]'];
+    if (argCommands.includes(cmd)) {
+      setInput(cmd.split(' ')[0].replace('/', '') + ' ');
+      setSlashMode(false);
+      inputRef.current?.focus();
+      return;
+    }
+
     submit(cmd.replace('/', ''));
-  }, [submit]);
+  }, [submit, dispatch]);
 
   const handleKey = (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      return;
+    }
+    if (e.key === 'Escape' && !slashMode) {
+      if (!input) setEditingAction(false);
+      e.currentTarget.blur();
+      return;
+    }
     if (slashMode) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -406,8 +437,8 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
         ) : (
           <button
             className="btn-submit"
-            onClick={() => slashMode ? null : submit(input)}
-            disabled={disabled || (!input.trim() && !slashMode)}
+            onClick={() => submit(input)}
+            disabled={disabled || !input.trim()}
             aria-label="Submit command"
           >
             ↵

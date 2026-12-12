@@ -6,6 +6,7 @@ export const STORIES = [
     description: 'A mysterious stall appears in the market square. The old woman behind the counter smiles — she has been waiting for you. The kingdom of Tenma is dying, and the curse begins with a single choice.',
     difficulty: 'Medium',
     genre: 'Dark Fantasy',
+    startLocation: 'Thornwall Market Square',
     image: null,
     pinned: {
       npcs: [
@@ -38,9 +39,7 @@ Rules:
 - Track locations, NPCs, items, and quests consistently.
 - Include combat encounters with dice rolls when appropriate.
 - Let player choices have real consequences.
-- If the player discovers an item, describe it with: [ITEM] item description.
-- If the player meets a notable NPC, add: [NPC] name: description.
-- If the player discovers a location: [LOCATION] name: description.
+- Record locations, NPCs, items, quests, and other state changes in the JSON state block described in the output format. Do not use square-bracket tags in the prose.
 - Always end your response with a subtle nudge toward possible actions.`,
   },
   {
@@ -59,9 +58,7 @@ Rules:
 - Track locations, NPCs, items, and quests consistently.
 - Include combat encounters with dice rolls when appropriate.
 - Let player choices have real consequences.
-- If the player discovers an item, describe it with: [ITEM] item description.
-- If the player meets a notable NPC, add: [NPC] name: description.
-- If the player discovers a location: [LOCATION] name: description.
+- Record locations, NPCs, items, quests, and other state changes in the JSON state block described in the output format. Do not use square-bracket tags in the prose.
 - Always end your response with a subtle nudge toward possible actions.`,
   },
 ];

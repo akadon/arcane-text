@@ -220,10 +220,18 @@ function opportunityAttack(attacker, state) {
  * @returns {Object} CombatState
  */
 export function initCombat(party, enemies, context = {}) {
+  // Bestiary entries often have no id; without one the initiative entry and
+  // the tracked enemy cannot be matched on later turns. Give every enemy a
+  // stable unique id before either list is built.
+  const preparedEnemies = enemies.map((e, i) => ({
+    ...e,
+    id: e.id || `enemy_${i}_${String(e.name || 'creature').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+  }));
+
   // Roll initiative for everyone
   const allParticipants = [
     ...party.filter(p => p.hp > 0),
-    ...enemies.filter(e => e.hp > 0 && !e.defeated),
+    ...preparedEnemies.filter(e => e.hp > 0 && !e.defeated),
   ];
 
   const initiativeOrder = allParticipants.map(p => {
@@ -254,7 +262,7 @@ export function initCombat(party, enemies, context = {}) {
   const playerEntry = initiativeOrder.find(e => e.type === 'player');
 
   // Deep-clone enemies with runtime HP tracking
-  const trackedEnemies = enemies.map(e => ({
+  const trackedEnemies = preparedEnemies.map(e => ({
     id: e.id,
     name: e.name,
     cr: e.cr || 0,
@@ -310,15 +318,7 @@ export function nextTurn(state) {
 
   // Clear per-turn state for the previous combatant
   const prev = state.initiativeOrder[state.turnIndex];
-  if (prev && prev.type === 'player') {
-    // Player's defensive buffs expire at start of their next turn
-    state.options.defending = false;
-    state.options.dodging = false;
-    state._disengageActive = false;
-    state._nickAvailable = false;
-  }
-  if (prev) {
-    // Clear monster sapped state when their turn starts (they already had disadvantage)
+  if (prev && prev.type === 'enemy') {
     prev.sapped = false;
   }
 
@@ -344,6 +344,14 @@ export function nextTurn(state) {
 
     if (current.isDown || current.hp <= 0) {
       continue;
+    }
+    // Defensive buffs last from the player's action until the start of their
+    // next turn, so they are cleared when the turn comes back to the player.
+    if (current.type === 'player') {
+      state.options.defending = false;
+      state.options.dodging = false;
+      state._disengageActive = false;
+      state._nickAvailable = false;
     }
     break;
   } while (attempts < orderLength * 2); // Guard against infinite loop
@@ -385,16 +393,17 @@ export function isPlayerTurn(state) {
  */
 export function playerAttack(state, weapon, targetId, opts = {}) {
   if (!state.active || !isPlayerTurn(state)) {
-    return { success: false, narrative: 'It is not your turn.' };
+    return { success: false, narrative: 'It is not your turn.', state };
   }
 
   const playerEntry = state.initiativeOrder.find(e => e.type === 'player');
-  if (!playerEntry) return { success: false, narrative: 'You are not in this combat.' };
+  if (!playerEntry) return { success: false, narrative: 'You are not in this combat.', state };
 
   const playerStats = playerEntry.stats || {};
-  const target = state.enemies.find(e => e.id === targetId);
-  if (!target || target.defeated) {
-    return { success: false, narrative: 'That target is not available.' };
+  let target = state.enemies.find(e => e.id === targetId && !e.defeated && e.hp > 0);
+  if (!target) {
+    target = state.enemies.find(e => !e.defeated && e.hp > 0);
+    if (!target) return { success: false, narrative: 'There is nothing left to attack.', state };
   }
 
   // Determine attack ability and modifier
@@ -418,7 +427,8 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
   const isFumble = attackRoll.natural === 1;
 
   // Damage roll
-  const weaponDamageExpr = weapon.damageDie || '1d6';
+  const weaponDamageExpr = weapon.damageDie
+    || (weapon.stats?.damage ? `1d${Math.min(12, Math.max(4, weapon.stats.damage))}` : '1d6');
   const damageParse = parseAndRollDamage(weaponDamageExpr);
   let damage = damageParse.total + abMod;
   if (isCrit) {
@@ -503,7 +513,8 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
     narrative: result.narrative,
   });
 
-  return result;
+  nextTurn(state);
+  return { ...result, state };
 }
 
 /**
@@ -511,7 +522,7 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
  */
 export function playerDefend(state) {
   if (!state.active || !isPlayerTurn(state)) {
-    return { success: false, narrative: 'It is not your turn.' };
+    return { success: false, narrative: 'It is not your turn.', state };
   }
   state.options.defending = true;
   state.log.push({
@@ -521,11 +532,13 @@ export function playerDefend(state) {
     result: 'success',
     narrative: `${state.playerName} takes a defensive stance (+2 AC until next turn).`,
   });
+  nextTurn(state);
   return {
     success: true,
     action: 'defend',
     actor: state.playerName,
     narrative: 'You raise your guard. +2 AC until your next turn.',
+    state,
   };
 }
 
@@ -534,7 +547,7 @@ export function playerDefend(state) {
  */
 export function playerDodge(state) {
   if (!state.active || !isPlayerTurn(state)) {
-    return { success: false, narrative: 'It is not your turn.' };
+    return { success: false, narrative: 'It is not your turn.', state };
   }
   state.options.dodging = true;
   state.log.push({
@@ -544,11 +557,13 @@ export function playerDodge(state) {
     result: 'success',
     narrative: `${state.playerName} focuses on evasion (disadvantage on incoming attacks until next turn).`,
   });
+  nextTurn(state);
   return {
     success: true,
     action: 'dodge',
     actor: state.playerName,
     narrative: 'You focus on evasion. Attacks against you have disadvantage until your next turn.',
+    state,
   };
 }
 
@@ -557,7 +572,7 @@ export function playerDodge(state) {
  */
 export function playerDisengage(state) {
   if (!state.active || !isPlayerTurn(state)) {
-    return { success: false, narrative: 'It is not your turn.' };
+    return { success: false, narrative: 'It is not your turn.', state };
   }
   state._disengageActive = true;
   state.log.push({
@@ -567,11 +582,13 @@ export function playerDisengage(state) {
     result: 'success',
     narrative: `${state.playerName} disengages carefully.`,
   });
+  nextTurn(state);
   return {
     success: true,
     action: 'disengage',
     actor: state.playerName,
     narrative: 'You move carefully. Opportunity attacks will not trigger against you.',
+    state,
   };
 }
 
@@ -580,7 +597,7 @@ export function playerDisengage(state) {
  */
 export function playerDash(state) {
   if (!state.active || !isPlayerTurn(state)) {
-    return { success: false, narrative: 'It is not your turn.' };
+    return { success: false, narrative: 'It is not your turn.', state };
   }
   state.log.push({
     round: state.round,
@@ -589,11 +606,13 @@ export function playerDash(state) {
     result: 'success',
     narrative: `${state.playerName} dashes, doubling movement speed.`,
   });
+  nextTurn(state);
   return {
     success: true,
     action: 'dash',
     actor: state.playerName,
     narrative: 'You break into a sprint. Your movement is doubled this turn.',
+    state,
   };
 }
 
@@ -849,15 +868,15 @@ function isMindless(name) {
  * Modifies state and returns a CombatResult.
  */
 export function executeMonsterTurn(state) {
-  if (!state.active) return null;
+  if (!state.active) return { state, narrative: '' };
   const current = getCurrentCombatant(state);
-  if (!current || current.type !== 'enemy') return null;
+  if (!current || current.type !== 'enemy') return { state, narrative: '' };
 
   // Find the actual enemy object
   const enemy = state.enemies.find(e => e.id === current.id);
   if (!enemy || enemy.defeated) {
     nextTurn(state);
-    return null;
+    return { state, narrative: '' };
   }
 
   const result = {
@@ -903,7 +922,8 @@ export function executeMonsterTurn(state) {
         narrative: result.narrative,
       });
 
-      return result;
+      nextTurn(state);
+      return { ...result, state };
     }
   }
 
@@ -1030,7 +1050,8 @@ export function executeMonsterTurn(state) {
     narrative: result.narrative,
   });
 
-  return result;
+  nextTurn(state);
+  return { ...result, state };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1042,9 +1063,8 @@ export function executeMonsterTurn(state) {
  * @returns {'victory' | 'defeat' | 'flee' | null}
  */
 export function checkCombatEnd(state) {
-  if (!state.active) return null;
-
-  // Check if all enemies are defeated / fled
+  // Evaluate the conditions before the active flag: nextTurn() checks the end
+  // itself, so a caller that checks again must still see the result.
   const allEnemiesDown = state.enemies.every(e => e.defeated || e.hp <= 0);
   if (allEnemiesDown) {
     state.active = false;
@@ -1063,6 +1083,7 @@ export function checkCombatEnd(state) {
     return 'flee';
   }
 
+  if (!state.active) return null;
   return null;
 }
 
@@ -1119,11 +1140,11 @@ export function getCombatRewards(state) {
  */
 export function attemptFlee(state) {
   if (!state.active || !isPlayerTurn(state)) {
-    return { success: false, narrative: 'It is not your turn.' };
+    return { success: false, narrative: 'It is not your turn.', state };
   }
 
   const playerEntry = state.initiativeOrder.find(e => e.type === 'player');
-  if (!playerEntry) return { success: false, narrative: 'You are not in this combat.' };
+  if (!playerEntry) return { success: false, narrative: 'You are not in this combat.', state };
 
   const dexMod = abilityMod(playerEntry.stats?.dex || 10);
   const fleeRoll = Dice.d20().result;
@@ -1178,7 +1199,8 @@ export function attemptFlee(state) {
     narrative: result.narrative,
   });
 
-  return result;
+  if (!success && state.active) nextTurn(state);
+  return { ...result, state };
 }
 
 // ═══════════════════════════════════════════════════════════════

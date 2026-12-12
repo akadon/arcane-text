@@ -10,9 +10,9 @@ import {
   SHOP_TYPES,
 } from '../services/economy';
 
-export default function ShopPanel({ onClose }) {
+export default function ShopPanel({ onClose, initialShop = null }) {
   const { state, dispatch } = useGame();
-  const [shop, setShop] = useState(null);
+  const [shop, setShop] = useState(initialShop);
   const [activeTab, setActiveTab] = useState('buy');
   const [selectedItem, setSelectedItem] = useState(null);
   const [transactionLog, setTransactionLog] = useState([]);
@@ -27,6 +27,7 @@ export default function ShopPanel({ onClose }) {
   const handleOpenShop = useCallback((type) => {
     const newShop = generateShop(state.currentLocation, type);
     setShop(newShop);
+    setActiveTab('buy');
     setSelectedItem(null);
     addLog(`You enter ${newShop.typeName}. ${newShop.shopkeeper.name}: "${newShop.shopkeeper.opener}"`);
   }, [state.currentLocation, addLog]);
@@ -38,7 +39,8 @@ export default function ShopPanel({ onClose }) {
       addLog(`Not enough gold to buy ${item.name} (need ${formatPrice(price)}).`);
       return;
     }
-    dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -price });
+    const cost = Math.ceil(price);
+    dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -cost });
     const inventoryItem = {
       id: item.key + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       name: item.name,
@@ -59,14 +61,14 @@ export default function ShopPanel({ onClose }) {
       },
     };
     dispatch('ADD_ITEM', inventoryItem);
-    addLog(`Bought ${item.name} for ${formatPrice(price)}.`);
+    addLog(`Bought ${item.name} for ${formatPrice(cost)}.`);
     setSelectedItem(null);
   }, [shop, gold, chaMod, dispatch, addLog]);
 
   const handleSell = useCallback((item) => {
     // Find the key in ITEM_PRICES by matching name
     const itemKey = item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const price = getSellPrice(itemKey) || (item.stats?.damage > 5 ? 5 : item.stats?.armor > 3 ? 10 : 1);
+    const price = Math.floor(getSellPrice(itemKey) || (item.stats?.damage > 5 ? 5 : item.stats?.armor > 3 ? 10 : 1));
     dispatch('REMOVE_ITEM', item.id);
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: price });
     addLog(`Sold ${item.name} for ${formatPrice(price)}.`);
