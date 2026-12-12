@@ -39,7 +39,7 @@ export function curseSummary(curse) {
 }
 
 // Long-rest nightmare check.
-export function resolveRestCurses(state, { character, proficiencyBonus, saveProficiencies } = {}) {
+export function resolveRestCurses(state, { character, proficiencyBonus, saveProficiencies, bonus = 0 } = {}) {
   const results = [];
   for (const curse of activeCurses(state)) {
     if (curse.effect?.kind !== 'rest_save') continue;
@@ -49,6 +49,7 @@ export function resolveRestCurses(state, { character, proficiencyBonus, saveProf
       dc: curse.effect.dc || 13,
       proficiencyBonus,
       saveProficiencies,
+      bonus,
     });
     results.push({ curse, save, reveal: !curse.revealed });
   }
@@ -80,7 +81,7 @@ export function resolveDawnCurses(state) {
 }
 
 // A kill triggers a bloodthirst save.
-export function resolveKillCurses(state, { character, proficiencyBonus, saveProficiencies } = {}) {
+export function resolveKillCurses(state, { character, proficiencyBonus, saveProficiencies, bonus = 0 } = {}) {
   const results = [];
   for (const curse of activeCurses(state)) {
     if (curse.effect?.kind !== 'kill_save') continue;
@@ -91,6 +92,7 @@ export function resolveKillCurses(state, { character, proficiencyBonus, saveProf
       dc: curse.effect.dc || 12,
       proficiencyBonus,
       saveProficiencies,
+      bonus,
     });
     const damage = save.success ? 0 : rollExpression(curse.effect.dice || '2d6').total;
     results.push({ curse, save, damage, damageType: curse.effect.damageType || 'psychic' });

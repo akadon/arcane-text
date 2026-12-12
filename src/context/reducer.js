@@ -3,7 +3,14 @@ const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 // Unarmored 10 + DEX, plus the armor value of everything equipped. Magic armor
 // only counts once attuned; an unrevealed curse does not penalize AC yet.
 function armorClassWithEquipment(state, equipment, curses = state.curses || [], attunedItems = state.attunedItems || [], buffs = state.buffs || []) {
-  const dexMod = Math.floor(((state.character?.stats?.dex || 10) - 10) / 2);
+  const dexBonus = Object.values(equipment || {}).reduce((sum, item) => {
+    if (!item) return sum;
+    if (item.magic && item.requiresAttunement && !attunedItems.includes(item.id)) return sum;
+    return sum + (item.statBonuses || [])
+      .filter(bonus => bonus.stat === 'dex')
+      .reduce((inner, bonus) => inner + (bonus.value || 0), 0);
+  }, 0);
+  const dexMod = Math.floor((((state.character?.stats?.dex || 10) + dexBonus) - 10) / 2);
   const armorBonus = Object.values(equipment || {}).reduce((sum, item) => {
     if (!item) return sum;
     if (item.magic && item.requiresAttunement && !attunedItems.includes(item.id)) return sum;

@@ -12,15 +12,18 @@ import TutorialOverlay from './TutorialOverlay';
 import HintPanel from './HintPanel';
 import OraclePanel from './OraclePanel';
 import DiceTray from './DiceTray';
+import DeathSaves from './DeathSaves';
+import RestModal from './RestModal';
 import { narrateWithRetry, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, stripNarrativeArtifacts, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
-import { inferCheck, parseDiceCommand, rollSkillCheck, rollSavingThrow, rollExpression, describeCheck } from '../services/dice-engine';
+import { inferCheck, parseDiceCommand, rollSkillCheck, rollSavingThrow, rollExpression, rollD20, describeCheck } from '../services/dice-engine';
 import { generateLoot, generateCursedItem, identifyItem, itemIsActive, generateItem as generateRandomItem } from '../services/item-generator';
 import { castSpell, canCastSpell, getSpell } from '../services/spellbook';
 import { activeCurses, curseForCheck, resolveDawnCurses, resolveRestCurses, resolveKillCurses, canUnequipItem } from '../services/curses';
 import { setAmbient } from '../services/ambient';
+import { effectiveCharacter, effectiveStats, skillBonus, saveBonus, damageResistances } from '../services/equipment';
 import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
 import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus } from '../services/character-systems';
-import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
+import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, nextTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
 import { generateShop, getBuyPrice, getSellPrice, canAfford } from '../services/economy';
 import { detectAcquiredItems, detectUsedItems, detectNpcMentions, detectLocationChange } from '../services/narrative-parser';
 import { detectFavorChange, checkRelationshipReactions, getRelationshipSummary } from '../services/relationships';
@@ -448,9 +451,10 @@ export default function GameScreen() {
           let cursedRest = false;
           if (restType === 'long') {
             const restCurses = resolveRestCurses(currentState, {
-              character: currentState.character,
+              character: effectiveCharacter(currentState),
               proficiencyBonus: currentState.proficiencyBonus,
               saveProficiencies: currentState.saveProficiencies,
+              bonus: saveBonus(currentState),
             });
             for (const result of restCurses) {
               if (result.reveal) dispatch('REVEAL_CURSE', result.curse.id);
@@ -725,13 +729,13 @@ export default function GameScreen() {
 
   // Passive perception check on narration (#13)
   const checkPassivePerception = useCallback((text) => {
-    const pp = computePassivePerception(state.character.stats);
+    const pp = computePassivePerception(effectiveStats(state)) + skillBonus(state, 'perception');
     // Look for "[PERCEPTION]" tags in text
     const percMatch = text.match(/\[PERCEPTION\]\s*(.+)/i);
     if (percMatch) {
       dispatch('ADD_SYSTEM', { text: `(Passive Perception ${pp}): ${percMatch[1]}` });
     }
-  }, [state.character.stats, dispatch]);
+  }, [state, dispatch]);
 
   // Core AI call
   const executeAction = useCallback((cmd, baseState, extra = {}) => {
@@ -833,7 +837,7 @@ export default function GameScreen() {
         }
 
         // Passive perception trap detection (#12)
-        const pp = computePassivePerception(baseState.character.stats);
+        const pp = computePassivePerception(effectiveStats(baseState)) + skillBonus(baseState, 'perception');
         const undetectedTraps = (baseState.activeTraps || []).filter(t => !t.detected);
         for (const trap of undetectedTraps) {
           if (pp >= trap.dc) {
@@ -959,9 +963,10 @@ export default function GameScreen() {
     dispatch('ADD_SYSTEM', { text: `Victory! +${rewards.xp || 0} XP, +${rewards.gold || 0} gold${rewards.items?.length ? `, loot: ${rewards.items.map(i => `${i.name} (${i.rarity})`).join(', ')}` : ''}` });
     if (updated.playerHp < state.character.hp) dispatch('UPDATE_CHARACTER', { hp: updated.playerHp });
     const killCurses = resolveKillCurses(state, {
-      character: state.character,
+      character: effectiveCharacter(state),
       proficiencyBonus: state.proficiencyBonus,
       saveProficiencies: state.saveProficiencies,
+      bonus: saveBonus(state),
     });
     for (const result of killCurses) {
       if (result.reveal) dispatch('REVEAL_CURSE', result.curse.id);
@@ -975,6 +980,8 @@ export default function GameScreen() {
 
   const applySpellOutcome = useCallback((result) => {
     const messages = [];
+    let combatState = null;
+    let combatEnded = false;
     if (result.healing) {
       const hp = Math.min(state.character.maxHp, state.character.hp + result.healing);
       dispatch('UPDATE_CHARACTER', { hp });
@@ -984,18 +991,39 @@ export default function GameScreen() {
       const cbt = combatRef.current;
       const target = cbt.enemies.find(e => !e.defeated && e.hp > 0);
       if (target) {
-        const newHp = Math.max(0, target.hp - result.damage);
-        const updated = {
-          ...cbt,
-          enemies: cbt.enemies.map(e => e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e),
-          initiativeOrder: cbt.initiativeOrder.map(e => e.id === target.id ? { ...e, hp: newHp, isDown: newHp <= 0 } : e),
-        };
-        messages.push(`${target.name} takes ${result.damage} ${result.damageType} damage.`);
-        const ended = checkCombatEnd(updated);
-        if (ended === 'victory') {
-          finishCombatVictory(updated);
-        } else {
-          setCombatState(updated);
+        let damage = result.damage;
+        if (result.attack) {
+          const targetAc = target.ac || 10;
+          const hit = result.attack.critical || (result.attack.total >= targetAc && !result.attack.fumble);
+          if (!hit) {
+            damage = 0;
+            messages.push(`${target.name} evades the spell (attack ${result.attack.total} vs AC ${targetAc}).`);
+          }
+        }
+        if (result.save) {
+          const saveRoll = rollD20();
+          const saved = saveRoll.total >= (result.saveDC || 10);
+          if (saved) damage = result.data?.half ? Math.floor(damage / 2) : 0;
+          messages.push(`${target.name} ${saved ? 'saves' : 'fails'} (d20 ${saveRoll.total} vs DC ${result.saveDC}).`);
+        }
+        if (damage > 0) {
+          const newHp = Math.max(0, target.hp - damage);
+          const updated = {
+            ...cbt,
+            enemies: cbt.enemies.map(e => e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e),
+            initiativeOrder: cbt.initiativeOrder.map(e => e.id === target.id ? { ...e, hp: newHp, isDown: newHp <= 0 } : e),
+          };
+          messages.push(`${target.name} takes ${damage} ${result.damageType} damage.`);
+          const ended = checkCombatEnd(updated);
+          if (ended === 'victory') {
+            combatEnded = true;
+            finishCombatVictory(updated);
+          } else {
+            combatState = updated;
+            setCombatState(updated);
+          }
+        } else if (result.save && damage === 0) {
+          messages.push(`${target.name} takes no damage.`);
         }
       }
     }
@@ -1053,10 +1081,33 @@ export default function GameScreen() {
       }
     }
     if (result.data?.concentration) dispatch('SET_CONCENTRATING', result.data.name);
-    return messages.filter(Boolean);
+    return { messages: messages.filter(Boolean), combatState, combatEnded };
   }, [state, dispatch, finishCombatVictory]);
 
+  const advanceCombatAfterSpell = useCallback((combatState) => {
+    if (!combatState?.active) return;
+    nextTurn(combatState);
+    const monsterResult = executeMonsterTurn(combatState);
+    if (!monsterResult?.state) return;
+    dispatch('ADD_SYSTEM', { text: monsterResult.narrative || 'The enemy acts.' });
+    const ended = checkCombatEnd(monsterResult.state);
+    if (ended === 'victory') {
+      finishCombatVictory(monsterResult.state);
+    } else if (ended === 'defeat') {
+      dispatch('ADD_SYSTEM', { text: 'You have been defeated! Death saves begin...' });
+      dispatch('RESET_DEATH_SAVES');
+      dispatch('UPDATE_CHARACTER', { hp: 0 });
+      setCombatState(null);
+    } else {
+      setCombatState(monsterResult.state);
+    }
+  }, [dispatch, finishCombatVictory]);
+
   const handleSpellCast = useCallback(async (spellName, rawCmd, castLevel = null) => {
+    if (combatRef.current?.active && !isPlayerTurn(combatRef.current)) {
+      dispatch('ADD_SYSTEM', { text: 'It is not your turn.' });
+      return;
+    }
     const cast = canCastSpell(state, spellName);
     if (!cast.ok) {
       dispatch('ADD_SYSTEM', { text: cast.reason });
@@ -1084,6 +1135,7 @@ export default function GameScreen() {
       if (slotLevel > 0) dispatch('USE_SPELL_SLOT', slotLevel);
       const warning = target.curse ? ` A warning: ${target.warning || target.curse.warning}` : '';
       dispatch('ADD_SYSTEM', { text: `Identify: ${target.name}.${warning}` });
+      if (combatRef.current?.active) advanceCombatAfterSpell(combatRef.current);
       dispatch('ADD_ACTION', { text: `Cast Identify on ${target.name}` });
       await executeAction(`cast Identify on ${target.name}`, state, {
         spellCast: { summary: `Identify revealed the properties of ${target.name}.${warning}` },
@@ -1101,6 +1153,7 @@ export default function GameScreen() {
       dispatch('REMOVE_CURSE', curse.id);
       if (slotLevel > 0) dispatch('USE_SPELL_SLOT', slotLevel);
       dispatch('ADD_SYSTEM', { text: `Remove Curse: ${curse.name} is broken.` });
+      if (combatRef.current?.active) advanceCombatAfterSpell(combatRef.current);
       dispatch('ADD_ACTION', { text: 'Cast Remove Curse' });
       await executeAction('cast Remove Curse', state, {
         spellCast: { summary: `The curse ${curse.name} was broken.` },
@@ -1113,7 +1166,7 @@ export default function GameScreen() {
     const result = castSpell({
       spellName: data.name,
       state,
-      character: state.character,
+      character: effectiveCharacter(state),
       className: state.character.class,
       level: state.level,
       proficiencyBonus: state.proficiencyBonus,
@@ -1124,7 +1177,7 @@ export default function GameScreen() {
       return;
     }
     if (result.slotLevel > 0) dispatch('USE_SPELL_SLOT', result.slotLevel);
-    const applied = applySpellOutcome(result);
+    const { messages: applied, combatState, combatEnded } = applySpellOutcome(result);
     const messages = [
       `Cast ${data.name}${result.slotLevel ? ` at level ${result.slotLevel}` : ''}.`,
       ...result.messages.filter(Boolean),
@@ -1143,11 +1196,16 @@ export default function GameScreen() {
       at: new Date().toISOString(),
     });
     dispatch('ADD_SYSTEM', { text: `🎲 ${messages.join(' ')}` });
+    if (!combatEnded) advanceCombatAfterSpell(combatState || (combatRef.current?.active ? combatRef.current : null));
     dispatch('ADD_ACTION', { text: rawCmd || `cast ${data.name}` });
     await executeAction(rawCmd || `cast ${data.name}`, state, { spellCast: { summary: messages.join(' ') }, skipStateUpdates: true });
-  }, [state, dispatch, executeAction, applySpellOutcome]);
+  }, [state, dispatch, executeAction, applySpellOutcome, advanceCombatAfterSpell]);
 
   const handleItemUse = useCallback(async (itemId) => {
+    if (combatRef.current?.active && !isPlayerTurn(combatRef.current)) {
+      dispatch('ADD_SYSTEM', { text: 'It is not your turn.' });
+      return;
+    }
     const item = [...state.inventory, ...Object.values(state.equipment || {})].find(it => it?.id === itemId);
     if (!item) return;
     if (item.requiresAttunement && !state.attunedItems.includes(item.id)) {
@@ -1169,7 +1227,7 @@ export default function GameScreen() {
       const result = castSpell({
         spellName: spellEntry.name,
         state: fakeState,
-        character: state.character,
+        character: effectiveCharacter(state),
         className: state.character.class,
         level: state.level,
         proficiencyBonus: state.proficiencyBonus,
@@ -1201,7 +1259,7 @@ export default function GameScreen() {
         }
       }
       dispatch('TICK_BUFFS');
-      const applied = applySpellOutcome(result);
+      const { messages: applied, combatState, combatEnded } = applySpellOutcome(result);
       const messages = [`${item.name} casts ${spellEntry.name}.`, ...result.messages.filter(Boolean), ...specialMessages, ...applied];
       dispatch('ADD_DICE_ROLL', {
         label: `Item: ${item.name}`,
@@ -1212,6 +1270,7 @@ export default function GameScreen() {
         at: new Date().toISOString(),
       });
       dispatch('ADD_SYSTEM', { text: `🎲 ${messages.join(' ')}` });
+      if (!combatEnded) advanceCombatAfterSpell(combatState || (combatRef.current?.active ? combatRef.current : null));
       dispatch('ADD_ACTION', { text: `Use ${item.name}` });
       await executeAction(`use ${item.name}`, state, { spellCast: { summary: messages.join(' ') }, skipStateUpdates: true });
       return;
@@ -1224,13 +1283,14 @@ export default function GameScreen() {
       dispatch('UPDATE_CHARACTER', { hp });
       if (item.type === 'consumable' || item.category === 'potion') dispatch('REMOVE_ITEM', item.id);
       dispatch('ADD_SYSTEM', { text: `You use ${item.name}; restored ${healing} HP (${hp}/${state.character.maxHp}).` });
+      if (combatRef.current?.active) advanceCombatAfterSpell(combatRef.current);
       dispatch('ADD_ACTION', { text: `Use ${item.name}` });
       await executeAction(`use ${item.name}`, state, { skipStateUpdates: true });
       return;
     }
 
     dispatch('ADD_SYSTEM', { text: `${item.name} has no usable effect right now.` });
-  }, [state, dispatch, executeAction, applySpellOutcome]);
+  }, [state, dispatch, executeAction, applySpellOutcome, advanceCombatAfterSpell]);
 
   const findItem = useCallback((name) => {
     const needle = String(name || '').toLowerCase();
@@ -1271,10 +1331,11 @@ export default function GameScreen() {
     }
     if (parsed.type === 'skill') {
       const roll = rollSkillCheck({
-        character: state.character,
+        character: effectiveCharacter(state),
         skill: parsed.skill,
         dc: 15,
         mode: parsed.mode,
+        bonus: skillBonus(state, parsed.skill),
         proficiencyBonus: state.proficiencyBonus,
         skillProficiencies: state.skillProficiencies,
         skillExpertise: state.skillExpertise,
@@ -1284,10 +1345,11 @@ export default function GameScreen() {
     }
     if (parsed.type === 'save') {
       const roll = rollSavingThrow({
-        character: state.character,
+        character: effectiveCharacter(state),
         ability: parsed.ability,
         dc: 15,
         mode: parsed.mode,
+        bonus: saveBonus(state),
         proficiencyBonus: state.proficiencyBonus,
         saveProficiencies: state.saveProficiencies,
       });
@@ -1469,7 +1531,7 @@ export default function GameScreen() {
 
     // Search for traps (#12)
     if (cmdLower === 'search for traps' || cmdLower === 'check for traps' || cmdLower === 'look for traps') {
-      const pp = computePassivePerception(state.character.stats);
+      const pp = computePassivePerception(effectiveStats(state)) + skillBonus(state, 'perception');
       const activeTraps = state.activeTraps.filter(t => !t.detected);
       if (activeTraps.length === 0) {
         // Maybe generate a trap
@@ -1607,7 +1669,7 @@ export default function GameScreen() {
       if (Math.random() < 0.3) {
         const encounter = buildEncounter(state.level, terrain, 1);
         const combat = initCombat(
-          [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: state.character.stats || {}, level: state.level, conditions: state.conditions || [] }],
+          [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: effectiveStats(state), level: state.level, conditions: state.conditions || [], resistances: damageResistances(state) }],
           encounter.enemies,
           { location: `${terrain} hex (${newQ},${newR})`, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' }
         );
@@ -1623,7 +1685,7 @@ export default function GameScreen() {
       const validEnvs = ['forest', 'dungeon', 'cave', 'mountain', 'swamp', 'desert', 'urban', 'coastal', 'ruins'];
       const biome = validEnvs.includes(env) ? env : 'forest';
       const encounter = buildEncounter(state.level, biome);
-      const enemies = [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: state.character.stats || {}, level: state.level, conditions: state.conditions || [] }];
+      const enemies = [{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: effectiveStats(state), level: state.level, conditions: state.conditions || [], resistances: damageResistances(state) }];
       const combat = initCombat(enemies, encounter.enemies, { location: biome, weather: state.weather, lighting: 'bright' });
       setCombatState(combat);
       dispatch('ADD_SYSTEM', { text: `Encounter in ${biome}: ${encounter.enemies.map(e => `${e.name} (CR${e.cr})`).join(', ')}. Total CR: ${encounter.totalCr}. Clues: ${encounter.clues[0]}.${encounter.hazard ? ` Hazard: ${encounter.hazard}.` : ''}` });
@@ -1702,7 +1764,7 @@ export default function GameScreen() {
     // through to the player's combat action below.
     if (!combatRef.current?.active && (cmdLower === 'attack' || cmdLower === 'fight' || cmdLower === 'initiate combat')) {
       const enemies = [{ name: 'Hostile Creature', cr: Math.min(state.level, 15), hp: 20 + state.level * 5, maxHp: 20 + state.level * 5, ac: 12 + Math.floor(state.level / 3), attackBonus: 3 + Math.floor(state.level / 3), damage: `1d6+${Math.floor(state.level / 2)}`, damageType: 'slashing', abilities: [], lootTier: getLootRarityForDifficulty(state.difficulty), biome: 'any', defeated: false }];
-      const combat = initCombat([{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: state.character.stats || {}, level: state.level, conditions: state.conditions || [] }], enemies, { location: state.currentLocation, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' });
+      const combat = initCombat([{ name: state.character.name, type: 'player', hp: state.character.hp, maxHp: state.character.maxHp, ac: state.armorClass || 10, stats: effectiveStats(state), level: state.level, conditions: state.conditions || [], resistances: damageResistances(state) }], enemies, { location: state.currentLocation, weather: state.weather, lighting: state.timeOfDay === 'night' ? 'dark' : 'bright' });
       setCombatState(combat);
       dispatch('ADD_SYSTEM', { text: formatCombatStatus(combat) });
       return;
@@ -1747,7 +1809,15 @@ export default function GameScreen() {
         return;
       }
       // Player attacks - default combat action
-      const weapon = state.equipment?.mainhand || { name: 'fist', damageDie: '1d4', damageType: 'bludgeoning' };
+      const equippedWeapon = state.equipment?.mainhand;
+      const weapon = equippedWeapon && itemIsActive(equippedWeapon, state)
+        ? equippedWeapon
+        : {
+            ...(equippedWeapon || { name: 'fist', damageDie: '1d4', damageType: 'bludgeoning' }),
+            attackBonus: 0,
+            extraDamage: [],
+            magic: false,
+          };
       const target = cbt.enemies.find(e => !e.defeated && e.hp > 0);
       const result = playerAttack(cbt, weapon, target?.id, {});
       dispatch('ADD_ACTION', { text: `Attack with ${weapon.name} ${Dice.format(Dice.d20())}` });
@@ -1929,19 +1999,14 @@ export default function GameScreen() {
     if (!combatRef.current?.active) {
       const inferred = inferCheck(cmd, { difficulty: state.difficulty });
       if (inferred) {
-        const itemBonus = Object.values(state.equipment || {})
-          .filter(item => itemIsActive(item, state))
-          .flatMap(item => item.skillBonuses || [])
-          .filter(bonus => bonus.skill === inferred.skill)
-          .reduce((sum, bonus) => sum + (bonus.value || 0), 0);
         const checkCurse = curseForCheck(state, inferred.skill);
         if (checkCurse && !checkCurse.revealed) dispatch('REVEAL_CURSE', checkCurse.id);
         check = rollSkillCheck({
-          character: state.character,
+          character: effectiveCharacter(state),
           skill: inferred.skill,
           dc: inferred.dc,
           mode: checkCurse ? 'disadvantage' : 'normal',
-          bonus: itemBonus,
+          bonus: skillBonus(state, inferred.skill),
           proficiencyBonus: state.proficiencyBonus,
           skillProficiencies: state.skillProficiencies,
           skillExpertise: state.skillExpertise,
@@ -2232,6 +2297,10 @@ export default function GameScreen() {
       {state.activeModal === 'dice' && (
         <DiceTray onClose={() => dispatch('SET_MODAL', null)} />
       )}
+      {state.activeModal === 'rest' && (
+        <RestModal onClose={() => dispatch('SET_MODAL', null)} />
+      )}
+      <DeathSaves />
       {!state.tutorialSeen && (
         <TutorialOverlay onClose={() => dispatch('SET_TUTORIAL_SEEN')} />
       )}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { canCastSpell, getSpell, spellAttackBonus, spellSaveDC, spellSchoolIcon, spellSlotSummary } from '../services/spellbook';
+import { effectiveCharacter } from '../services/equipment';
 
 const LEVEL_LABELS = ['Cantrips', '1st Level', '2nd Level', '3rd Level', '4th Level', '5th Level', '6th Level', '7th Level', '8th Level', '9th Level'];
 
@@ -22,8 +23,9 @@ export default function Spellbook() {
   const selectedEntry = selected
     ? spells.map(s => ({ known: s, data: getSpell(s.name) })).find(e => e.known.name === selected)
     : null;
-  const dc = spellSaveDC(state.character, state.character?.class, state.proficiencyBonus);
-  const attack = spellAttackBonus(state.character, state.character?.class, state.proficiencyBonus);
+  const caster = effectiveCharacter(state);
+  const dc = spellSaveDC(caster, state.character?.class, state.proficiencyBonus);
+  const attack = spellAttackBonus(caster, state.character?.class, state.proficiencyBonus);
   const slots = spellSlotSummary(state);
 
   if (spells.length === 0) {

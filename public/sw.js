@@ -1,4 +1,4 @@
-const CACHE = 'arcane-text-v2';
+const CACHE = 'arcane-text-v3';
 const SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg'];
 
 self.addEventListener('install', (e) => {

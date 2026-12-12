@@ -29,7 +29,9 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - **Full action economy** — Attack, Defend (+2 AC), Dodge (disadvantage on attacks), Disengage (no AoO), Dash (double move), Help, Ready
 - **Weapon mastery** — 8 properties (Graze, Cleave, Topple, Vex, Nick, Push, Sap, Slow)
 - **Monster AI** — Wounded flee (20%), special abilities, lowest-AC targeting, defending-player avoidance, boss threat assessment, opportunity attacks
-- **Death saves** — 3 successes before 3 failures, natural 20/1 handling, stabilize mechanic
+- **Spell combat rules** — spell attacks roll against enemy AC, save spells roll the target's d20 against your save DC, and damage is only applied on a hit or failed save
+- **Death saves** — a dedicated death-save overlay with 3 successes before 3 failures, natural 20/1 handling, Medicine stabilization, potion use, and load-save recovery
+- **Rest & Recovery (🏕)** — short rest spends a hit die and restores half your slots; long rest heals, restores slots and half your hit dice, advances the day, and resolves curse nightmares/dawn effects
 - **Conditions** — D&D standard conditions with duration tracking
 - **CR-balanced encounter builder** — Generate balanced encounters by environment (forest, dungeon, cave, mountain, swamp, desert, urban, coastal, ruins)
 
@@ -53,7 +55,7 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - **Crafting system** — Recipes from gathered materials and monster parts
 
 ### Panels & Overlays
-- **Quickbar** — Every panel and modal is one click away from the top bar (character, inventory, spellbook, quests, codex, map, journal, dice, save, hints, oracle, AI context)
+- **Quickbar** — Every panel and modal is one click away from the top bar (character, inventory, spellbook, quests, codex, map, journal, rest, dice, save, hints, oracle, AI context)
 - **Panel drawer (C/I/B/Q/L)** — Slide-in right panel: Character, Inventory, Spellbook, Quests, Codex with NPC relationship badges
 - **Context viewer (W)** — Slide-in AI workspace: system prompt, compressed state, recent history, NPC memory editor, established rules viewer
 - **Player journal (N)** — Slide-in freeform notes panel
@@ -73,7 +75,7 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 ### Magic Items, Curses & Spellbook
 - **Procedural magic items** — six rarities (common → legendary), weapons, armor, shields, rings, amulets, cloaks, boots, gloves, belts, helms, wands, staves, potions, scrolls and trinkets
 - **Affixes & charges** — +N weapons/armor, elemental damage, resistances, skill/stat bonuses, spell-charged wands and staves, consumable potions/scrolls
-- **Attunement** — three-item cap, attune/unattune from the Inventory; attuned effects (including AC and weapon bonuses) only apply while attuned
+- **Attunement** — three-item cap, attune/unattune from the Inventory; attuned effects (including AC, DEX/STR bonuses, weapon bonuses, saves, skills and damage resistances) only apply while worn and attuned
 - **Curses** — hidden curses with warning clues: bloodthirst, binding, greed, nightmares, frailty, whispers and life drain. Curses trigger on kills, rests, dawn and affected checks; Remove Curse (spell or temple rite) breaks them
 - **Spellbook (B)** — known spells, prepared state, slots, spell attack bonus/save DC, cast from the panel or chat, upcasting, cantrip scaling, concentration, damage/healing/save/buff effects
 - **Loot** — generated magic items from combat, `/loot`, `roll item`, `roll loot`, `roll curse`, and the Dice Tray

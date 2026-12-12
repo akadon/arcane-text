@@ -44,6 +44,7 @@ export default function TopBar({ onOpenSettings }) {
             ))}
             <button className="topbar-btn" onClick={() => dispatch('SET_MODAL', state.activeModal === 'map' ? null : 'map')} title="World map (M)" aria-label="World map">🗺</button>
             <button className="topbar-btn" onClick={() => dispatch('SET_MODAL', state.activeModal === 'journal' ? null : 'journal')} title="Session journal (J)" aria-label="Session journal">📓</button>
+            <button className="topbar-btn" onClick={() => dispatch('SET_MODAL', state.activeModal === 'rest' ? null : 'rest')} title="Rest & recovery" aria-label="Rest and recovery">🏕</button>
             <button className="topbar-btn" onClick={() => dispatch('SET_MODAL', state.activeModal === 'dice' ? null : 'dice')} title="Dice tray (D)" aria-label="Open dice tray">🎲</button>
             <button className="topbar-btn" onClick={() => dispatch('SET_MODAL', state.activeModal === 'save' ? null : 'save')} title="Save / Load (Ctrl+S)" aria-label="Save or load">💾</button>
             <button className="topbar-btn" onClick={() => window.dispatchEvent(new CustomEvent('arcane-toggle', { detail: { what: 'hints' } }))} title="Hints (Ctrl+H)" aria-label="Hints">💡</button>

@@ -292,6 +292,7 @@ export function initCombat(party, enemies, context = {}) {
     playerAC: playerEntry?.ac || 10,
     playerHp: playerEntry?.hp || 0,
     playerMaxHp: playerEntry?.maxHp || 1,
+    playerResistances: playerEntry?.resistances || [],
     playerName: playerEntry?.name || 'Adventurer',
     party: party,
     enemies: trackedEnemies,
@@ -1021,9 +1022,14 @@ export function executeMonsterTurn(state) {
     result.narrative = `${enemy.name} misses ${targetEntry.name}. (${attackRoll.total} vs AC ${targetAc})`;
   }
 
-  // Apply damage
+  // Apply damage; equipment resistances halve matching damage against the player.
   if (result.damage > 0) {
     if (targetEntry.type === 'player') {
+      if (state.playerResistances?.includes(result.damageType)) {
+        result.damage = Math.floor(result.damage / 2);
+        result.resisted = true;
+        result.narrative += ` Resistance halves the damage to ${result.damage}.`;
+      }
       state.playerHp = Math.max(0, state.playerHp - result.damage);
       targetEntry.hp = state.playerHp;
     } else {
@@ -1182,7 +1188,12 @@ export function attemptFlee(state) {
         result.opportunityAttack = opAtk;
         result.narrative += ` ${opAtk.narrative}`;
         if (opAtk.hit) {
-          state.playerHp = Math.max(0, state.playerHp - opAtk.damage);
+          let opDamage = opAtk.damage;
+          if (state.playerResistances?.includes(opAtk.damageType || attacker.damageType)) {
+            opDamage = Math.floor(opDamage / 2);
+            result.narrative += ` Resistance halves the opportunity attack to ${opDamage}.`;
+          }
+          state.playerHp = Math.max(0, state.playerHp - opDamage);
           playerEntry.hp = state.playerHp;
           if (state.playerHp <= 0) {
             playerEntry.isDown = true;
