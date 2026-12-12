@@ -136,6 +136,39 @@ export default function CharacterSheet() {
         ))}
       </div>
 
+      {(state.curses || []).filter(c => !c.removed).length > 0 && (
+        <div className="char-curses-section">
+          <span className="char-section-label">Curses</span>
+          {(state.curses || []).filter(c => !c.removed).map(curse => (
+            <div key={curse.id} className="curse-card">
+              <div className="curse-card-head">
+                <span className="curse-name">{curse.name}{!curse.revealed ? ' (hidden)' : ''}</span>
+                <span className="curse-source">{curse.source}</span>
+              </div>
+              <span className="curse-desc">{curse.revealed ? curse.description : (curse.warning || 'A lingering dread...')}</span>
+              <button
+                className="btn-tiny"
+                onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'remove curse' } }))}
+              >
+                Remove Curse
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(state.buffs || []).length > 0 && (
+        <div className="char-buffs-section">
+          <span className="char-section-label">Active Effects</span>
+          {(state.buffs || []).map(buff => (
+            <div key={buff.id} className="buff-row">
+              <span className="buff-name">{buff.name}</span>
+              <span className="buff-note">{buff.ac ? `+${buff.ac} AC` : ''}{buff.note ? ` ${buff.note}` : ''}{buff.rounds ? ` · ${buff.rounds}t` : ''}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="char-hd-section">
         <span className="char-section-label">Hit Dice & Status</span>
         <div className="hd-info">
@@ -254,7 +287,12 @@ export default function CharacterSheet() {
           {Object.entries(state.equipment).map(([slot, item]) => (
             <div key={slot} className="equip-mini-row">
               <span className="equip-mini-slot">{slot}</span>
-              <span className="equip-mini-item">{item.name}</span>
+              <span className="equip-mini-item">
+                {item.name}
+                <span className={`rarity rarity-${(item.rarity || 'common').replace(/\s+/g, '-')}`}>{item.rarity}</span>
+                {(state.attunedItems || []).includes(item.id) && <span className="attuned-badge">Attuned</span>}
+                {(state.curses || []).some(c => c.itemId === item.id && !c.removed) && <span className="curse-badge">Cursed</span>}
+              </span>
             </div>
           ))}
         </div>

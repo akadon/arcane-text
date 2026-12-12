@@ -1,5 +1,5 @@
 const PREFIX = 'at_saves_';
-const SAVE_VERSION = 5;
+const SAVE_VERSION = 6;
 
 export const Store = {
   key(username) {
@@ -54,7 +54,6 @@ export const Store = {
       progressTracks: state.progressTracks || [],
       achievements: state.achievements || [],
       oracleHistory: state.oracleHistory || [],
-      undoStack: state.undoStack || [],
       factions: state.factions || [],
       calendar: state.calendar || { day: 1, month: 1, year: 1, holiday: null },
       // v4 new fields
@@ -74,6 +73,10 @@ export const Store = {
       socialCombat: state.socialCombat || null,
       sceneIllustrations: state.sceneIllustrations || [],
       playerGoals: state.playerGoals || [],
+      curses: state.curses || [],
+      attunedItems: state.attunedItems || [],
+      diceHistory: state.diceHistory || [],
+      buffs: state.buffs || [],
       // v4 continued — D&D character sheet fields
       proficiencyBonus: state.proficiencyBonus ?? 2,
       skillProficiencies: state.skillProficiencies || [],
@@ -204,6 +207,13 @@ export const Store = {
       data.shield = data.shield ?? false;
       data.concentrating = data.concentrating ?? null;
     }
+    if (data.version < 6) {
+      data.version = 6;
+      data.curses = data.curses || [];
+      data.attunedItems = data.attunedItems || [];
+      data.diceHistory = data.diceHistory || [];
+      data.buffs = data.buffs || [];
+    }
     return data;
   },
 
@@ -237,6 +247,10 @@ export const Store = {
       socialCombat: null,
       sceneIllustrations: [],
       playerGoals: [],
+      curses: [],
+      attunedItems: [],
+      diceHistory: [],
+      buffs: [],
       proficiencyBonus: 2,
       skillProficiencies: [],
       saveProficiencies: [],
@@ -312,6 +326,10 @@ export const Store = {
       socialCombat: migrated.socialCombat || null,
       sceneIllustrations: migrated.sceneIllustrations || [],
       playerGoals: migrated.playerGoals || [],
+      curses: migrated.curses || [],
+      attunedItems: migrated.attunedItems || [],
+      diceHistory: migrated.diceHistory || [],
+      buffs: migrated.buffs || [],
       proficiencyBonus: migrated.proficiencyBonus ?? 2,
       skillProficiencies: migrated.skillProficiencies || [],
       saveProficiencies: migrated.saveProficiencies || [],

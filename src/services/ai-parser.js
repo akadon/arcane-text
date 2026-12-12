@@ -428,8 +428,6 @@ export function jsonToUpdates(json) {
   // New fields for 15-feature expansion
   if (json.npcMemory) updates.push({ type: 'NPC_MEMORY', name: json.npcMemory.name, relationship: json.npcMemory.relationship || 0, knowledge: json.npcMemory.knowledge || '' });
   if (json.npcVoice) updates.push({ type: 'NPC_VOICE', name: json.npcVoice.name, tone: json.npcVoice.tone, vocabulary: json.npcVoice.vocabulary, mannerisms: json.npcVoice.mannerisms });
-  if (json.spellSlot) updates.push({ type: 'SPELL_SLOT', level: json.spellSlot.level, used: json.spellSlot.used });
-  if (json.spellPrepare) updates.push({ type: 'SPELL_PREPARE', spells: json.spellPrepare });
   if (json.readyAction) updates.push({ type: 'READY_ACTION', action: json.readyAction.action, trigger: json.readyAction.trigger });
   if (json.downtime) updates.push({ type: 'DOWNTIME', activity: json.downtime.activity, progress: json.downtime.progress, target: json.downtime.target });
   if (json.downtimeComplete) updates.push({ type: 'DOWNTIME_COMPLETE', activity: json.downtimeComplete.activity, reward: json.downtimeComplete.reward });

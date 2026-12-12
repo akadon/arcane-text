@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { PROVIDERS, getConfig, setProvider, setModelConfig, checkServerStatus } from '../services/ai-config';
+import { setAmbientVolume } from '../services/ambient';
 
 const AMBIENT_SOUNDS = [
   { id: 'none', label: 'Off', icon: '🔇' },
@@ -14,6 +15,8 @@ const AMBIENT_SOUNDS = [
 const SHORTCUTS = [
   { keys: 'C', desc: 'Character sheet' },
   { keys: 'I', desc: 'Inventory' },
+  { keys: 'B', desc: 'Spellbook' },
+  { keys: 'D', desc: 'Dice tray' },
   { keys: 'Q', desc: 'Quest log' },
   { keys: 'L', desc: 'Codex / Lore' },
   { keys: 'M', desc: 'World map' },
@@ -33,6 +36,7 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
   const [ai, setAi] = useState(() => getConfig());
   const [status, setStatus] = useState({ kind: 'idle', text: '' });
   const [dirty, setDirty] = useState(false);
+  const [ambientVolume, setAmbientVolumeState] = useState(0.5);
 
   const loadConfig = useCallback(() => {
     const cfg = getConfig();
@@ -240,6 +244,22 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
                 </button>
               ))}
             </div>
+            <label className="ambient-volume-row">
+              <span className="settings-label">Volume</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={ambientVolume}
+                onChange={e => {
+                  const value = Number(e.target.value);
+                  setAmbientVolumeState(value);
+                  setAmbientVolume(value);
+                }}
+                aria-label="Ambient sound volume"
+              />
+            </label>
           </div>
 
           <div className="settings-divider" />

@@ -1,19 +1,24 @@
 import { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { getCraftableRecipes } from '../services/systems';
+import { identifyItem } from '../services/item-generator';
+import { canUnequipItem } from '../services/curses';
 
 export default function Inventory() {
   const { state, dispatch } = useGame();
   const [filter, setFilter] = useState('All');
   const [showCrafting, setShowCrafting] = useState(false);
+  const [expanded, setExpanded] = useState(null);
 
   const tabs = ['All', 'Weapon', 'Armor', 'Consumable', 'Quest'];
   const inventory = state.inventory || [];
   const materials = state.craftingMaterials || [];
   const resources = state.resources || {};
   const equipment = state.equipment || {};
+  const attunedItems = state.attunedItems || [];
   const equippedItems = Object.entries(equipment).map(([slot, item]) => ({ ...item, slot, equipped: true }));
   const allItems = [...inventory, ...equippedItems];
+  const attunedCount = attunedItems.length;
 
   const filtered = filter === 'All'
     ? allItems
@@ -21,46 +26,78 @@ export default function Inventory() {
 
   const getEquippedForSlot = (slot) => equipment[slot];
 
+  const curseFor = (item) => (state.curses || []).find(c => c.itemId === item.id && !c.removed);
+
   const handleEquip = (item) => {
     if (!item.slot || item.slot === 'none') return;
     if (item.equipped || getEquippedForSlot(item.slot)?.id === item.id) {
+      if (!canUnequipItem(state, item)) {
+        dispatch('ADD_SYSTEM', { text: `${item.name} refuses to come off. A curse must be broken first.` });
+        return;
+      }
       dispatch('UNEQUIP_ITEM', item.slot);
-    } else {
-      dispatch('EQUIP_ITEM', { slot: item.slot, itemId: item.id });
+      return;
+    }
+    dispatch('EQUIP_ITEM', { slot: item.slot, itemId: item.id });
+    if (item.curse && !item.curse.removed) {
+      dispatch('ADD_SYSTEM', { text: `A warning: ${item.warning || item.curse.warning || 'something about it feels wrong.'}` });
     }
   };
 
-  const handleUse = (item) => {
-    if (item.type === 'consumable' || item.type === 'Consumable') {
-      if (item.stats?.healing) {
-        const newHp = Math.min(state.character.maxHp, state.character.hp + item.stats.healing);
-        dispatch('UPDATE_CHARACTER', { hp: newHp });
+  const handleAttune = (item) => {
+    if (attunedItems.includes(item.id)) {
+      if (!canUnequipItem(state, item)) {
+        dispatch('ADD_SYSTEM', { text: `${item.name} will not release you. The curse must be broken first.` });
+        return;
       }
-      dispatch('REMOVE_ITEM', item.id);
-      dispatch('ADD_SYSTEM', { text: `Used ${item.name}.` });
+      dispatch('UNATTUNE_ITEM', { itemId: item.id });
+      dispatch('ADD_SYSTEM', { text: `You end your attunement to ${item.name}.` });
+      return;
     }
+    if (attunedCount >= 3) {
+      dispatch('ADD_SYSTEM', { text: 'You are already attuned to three items. Unattune one first.' });
+      return;
+    }
+    dispatch('ATTUNE_ITEM', { itemId: item.id });
+    dispatch('ADD_SYSTEM', { text: `You attune to ${item.name}.${item.curse ? ` A warning: ${item.warning || item.curse.warning}` : ''}` });
+  };
+
+  const handleIdentify = (item) => {
+    dispatch('UPDATE_ITEM', identifyItem(item));
+    dispatch('ADD_SYSTEM', { text: `Identify: ${item.name}. ${item.description || item.rarity}${item.curse ? ` Warning: ${item.warning || item.curse.warning}` : ''}` });
+  };
+
+  const handleUse = (item) => {
+    window.dispatchEvent(new CustomEvent('arcane-use-item', { detail: { itemId: item.id } }));
+  };
+
+  const handleDrop = (item) => {
+    if (item.equipped && !canUnequipItem(state, item)) {
+      dispatch('ADD_SYSTEM', { text: `${item.name} refuses to be removed.` });
+      return;
+    }
+    if (item.equipped) dispatch('UNEQUIP_ITEM', item.slot);
+    dispatch('REMOVE_ITEM', item.id);
+    dispatch('ADD_SYSTEM', { text: `You drop ${item.name}.` });
+    setExpanded(null);
   };
 
   const craftableRecipes = getCraftableRecipes(materials);
 
   return (
     <div className="inventory-panel">
-      {/* Resources bar */}
       <div className="inv-resources">
         <div className="inv-res-item" title="Rations"><span>🍖</span><span>{resources.rations || 0}</span></div>
         <div className="inv-res-item" title="Torches"><span>🔥</span><span>{resources.torches || 0}</span></div>
         <div className="inv-res-item" title="Ammo"><span>🏹</span><span>{resources.ammo || 0}</span></div>
         <div className="inv-res-item" title="Gold"><span>💰</span><span>{resources.gold || 0}</span></div>
         <div className="inv-res-item" title="Components"><span>🧪</span><span>{resources.components || 0}</span></div>
+        <div className="inv-res-item" title="Attuned items"><span>🔮</span><span>{attunedCount}/3</span></div>
       </div>
 
-      {/* Crafting materials */}
       {materials.length > 0 && (
         <div className="inv-materials">
-          <button
-            className="inv-craft-toggle"
-            onClick={() => setShowCrafting(!showCrafting)}
-          >
+          <button className="inv-craft-toggle" onClick={() => setShowCrafting(!showCrafting)}>
             {showCrafting ? 'Hide' : 'Show'} Crafting ({materials.length} mats, {craftableRecipes.length} recipes)
           </button>
           {showCrafting && (
@@ -108,33 +145,94 @@ export default function Inventory() {
         )}
         {filtered.map(item => {
           const equipped = item.equipped || (item.slot && getEquippedForSlot(item.slot)?.id === item.id);
+          const attuned = attunedItems.includes(item.id);
+          const curse = curseFor(item);
+          const isExpanded = expanded === item.id;
+          const canUse = item.type === 'consumable' || item.charges || (item.spells && item.spells.length > 0) || item.effects?.some(e => e.kind === 'healing');
+          const unidentified = item.identified === false;
           return (
             <div
               key={item.id}
-              className={`inv-item ${equipped ? 'equipped' : ''}`}
+              className={`inv-item ${equipped ? 'equipped' : ''} ${attuned ? 'attuned' : ''} ${curse ? 'cursed' : ''} ${isExpanded ? 'expanded' : ''}`}
+              onClick={() => setExpanded(isExpanded ? null : item.id)}
             >
               <div className="inv-item-header">
-                <span className="inv-item-name">{item.name}</span>
-                {item.rarity && <span className={`rarity rarity-${item.rarity}`}>{item.rarity}</span>}
+                <span className="inv-item-name">
+                  {item.icon ? `${item.icon} ` : ''}{unidentified ? `Unidentified ${item.category || 'item'}` : item.name}
+                </span>
+                {item.rarity && <span className={`rarity rarity-${item.rarity.replace(/\s+/g, '-')}`}>{item.rarity}</span>}
+                {attuned && <span className="attuned-badge">Attuned</span>}
+                {curse && <span className="curse-badge" title={curse.revealed ? curse.description : (curse.warning || 'A hidden curse')}>Cursed</span>}
               </div>
-              <div className="inv-item-desc">{item.description}</div>
-              {item.stats && (
-                <div className="inv-item-stats">
-                  {item.stats.damage > 0 && <span>⚔ {item.stats.damage}</span>}
-                  {item.stats.armor > 0 && <span>🛡 {item.stats.armor}</span>}
-                  {item.stats.healing > 0 && <span>❤ {item.stats.healing}</span>}
-                </div>
+              {unidentified ? (
+                <div className="inv-item-desc">Its properties are unknown. Use Identify or study it during a rest.</div>
+              ) : (
+                <>
+                  <div className="inv-item-desc">{item.description}</div>
+                  {item.stats && (
+                    <div className="inv-item-stats">
+                      {item.damageDie && <span>⚔ {item.damageDie} {item.damageType}</span>}
+                      {item.stats.damage > 0 && !item.damageDie && <span>⚔ {item.stats.damage}</span>}
+                      {item.stats.armor > 0 && <span>🛡 {item.stats.armor}</span>}
+                      {item.stats.healing > 0 && <span>❤ {item.stats.healing}</span>}
+                      {item.charges && <span>✨ {item.charges.used || 0}/{item.charges.max}</span>}
+                      {item.requiresAttunement && <span title="Requires attunement">🔮 attunement</span>}
+                    </div>
+                  )}
+                </>
               )}
-              <div className="inv-item-actions">
-                {item.slot && item.slot !== 'none' && (
+
+              <div className="inv-item-actions" onClick={e => e.stopPropagation()}>
+                {!unidentified && item.slot && item.slot !== 'none' && (
                   <button className="btn-tiny" onClick={() => handleEquip(item)}>
                     {equipped ? 'Unequip' : 'Equip'}
                   </button>
                 )}
-                {(item.type === 'consumable' || item.type === 'Consumable') && (
-                  <button className="btn-tiny" onClick={() => handleUse(item)}>Use</button>
+                {item.requiresAttunement && !unidentified && (
+                  <button className="btn-tiny" onClick={() => handleAttune(item)}>
+                    {attuned ? 'Unattune' : 'Attune'}
+                  </button>
                 )}
+                {unidentified && (
+                  <button className="btn-tiny" onClick={() => handleIdentify(item)}>Identify</button>
+                )}
+                {canUse && <button className="btn-tiny" onClick={() => handleUse(item)}>Use</button>}
+                <button className="btn-tiny danger" onClick={() => handleDrop(item)}>Drop</button>
               </div>
+
+              {isExpanded && (
+                <div className="inv-item-details">
+                  {!unidentified && (item.effects || []).length > 0 && (
+                    <div className="inv-effects">
+                      <span className="inv-detail-label">Effects</span>
+                      {item.effects.map((effect, i) => (
+                        <span key={`${effect.id || i}`} className="inv-effect-line">{effect.description}</span>
+                      ))}
+                    </div>
+                  )}
+                  {item.spells?.length > 0 && (
+                    <div className="inv-effects">
+                      <span className="inv-detail-label">Magic</span>
+                      {item.spells.map((s, i) => (
+                        <span key={i} className="inv-effect-line">{s.name}{item.charges ? ` (${item.charges.max - (item.charges.used || 0)} charges)` : ''}</span>
+                      ))}
+                    </div>
+                  )}
+                  {curse && (
+                    <div className="inv-curse">
+                      <span className="inv-detail-label">Curse</span>
+                      <span>{curse.revealed ? curse.description : `Warning: ${curse.warning || 'something is wrong with this item'}`}</span>
+                    </div>
+                  )}
+                  {item.requiresAttunement && !attuned && (
+                    <div className="inv-attune-note">Attune to unlock this item's magic. Attuned items count toward the 3-item limit.</div>
+                  )}
+                  <div className="inv-meta-row">
+                    {item.value ? <span>Value: {item.value} gp</span> : null}
+                    {item.history ? <span>{item.history}</span> : null}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}

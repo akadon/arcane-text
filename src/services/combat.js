@@ -7,6 +7,7 @@
 
 import { Dice, getFumbleResult, getBodyPartDamage } from './ai-dice';
 import { getProficiencyBonus, getWeaponMastery } from './character-systems';
+import { generateItem } from './item-generator';
 
 // ═══════════════════════════════════════════════════════════════
 // INTERNAL HELPERS
@@ -410,7 +411,7 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
   const weaponAbility = weapon.ability || 'str';
   const abMod = abilityMod(playerStats[weaponAbility] || 10);
   const profBonus = getProficiencyBonus(playerEntry.level || playerStats.level || 1);
-  const attackMod = abMod + profBonus;
+  const attackMod = abMod + profBonus + (weapon.attackBonus || 0);
 
   // Advantage / Disadvantage
   let advantage = opts.advantage || false;
@@ -436,6 +437,12 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
     const critParse = parseAndRollDamage(weaponDamageExpr);
     damage = critParse.rolls.reduce((a, b) => a + b, 0) * 2 + abMod;
   }
+  let extraDamage = 0;
+  for (const extra of weapon.extraDamage || []) {
+    const roll = parseAndRollDamage(extra.dice);
+    extraDamage += isCrit ? roll.rolls.reduce((a, b) => a + b, 0) * 2 : roll.total;
+  }
+  damage += extraDamage;
 
   // Build result
   const result = {
@@ -467,7 +474,7 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
     result.fumbleDetails = { text: fumbleText, bodyDamage };
     result.narrative = `Fumble! (rolled 1) ${fumbleText} Affected: ${bodyDamage.part} — ${bodyDamage.effect}.`;
   } else if (isCrit) {
-    result.narrative = `Critical hit! (${attackRoll.total} vs AC ${targetAc}) You deal ${damage} ${result.damageType} damage to ${target.name}!`;
+    result.narrative = `Critical hit! (${attackRoll.total} vs AC ${targetAc}) You deal ${damage} ${result.damageType}${extraDamage ? ` (including ${extraDamage} extra)` : ''} damage to ${target.name}!`;
     target.hp -= damage;
   } else if (hit) {
     result.narrative = `Hit! (${attackRoll.total} vs AC ${targetAc}) You deal ${damage} ${result.damageType} damage to ${target.name}.`;
@@ -1120,14 +1127,12 @@ export function getCombatRewards(state) {
       else if (enemy.cr >= 8) rarity = 'rare';
       else if (enemy.cr >= 3) rarity = 'uncommon';
 
-      // Import rollLoot dynamically to avoid circular dependency
-      // We'll use a simple inline loot roll instead
-      const lootTable = enemy.lootTier || rarity;
-      rewards.items.push({
-        enemy: enemy.name,
-        rarity: lootTable,
-        cr: enemy.cr,
-      });
+      const lootRarity = rarity === 'epic' ? 'very rare' : rarity;
+      rewards.items.push(generateItem({
+        rarity: lootRarity,
+        level: Math.max(1, Math.floor((enemy.cr || 1) * 2)),
+        cursed: Math.random() < 0.12,
+      }));
     }
   }
 

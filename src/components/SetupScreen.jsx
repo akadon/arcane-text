@@ -3,6 +3,7 @@ import ScenarioEditor from './ScenarioEditor';
 import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
 import { getStories, getRaces, getClasses, getBackgrounds, SEXES } from '../data/gameData';
+import { getStartingHP } from '../services/character-systems';
 
 function StoryCard({ story, selected, onSelect }) {
   return (
@@ -86,6 +87,10 @@ export default function SetupScreen() {
   }, [baseAlloc, racialStats, cls, background]);
 
   const hpBonus = (isPresetRace && race === 'Dwarf') ? 15 : 0;
+  const startingHp = useMemo(() => {
+    const conMod = Math.floor(((computedStats.con ?? 10) - 10) / 2);
+    return Math.max(10, getStartingHP(cls.name, conMod) + hpBonus);
+  }, [computedStats.con, cls.name, hpBonus]);
 
   const autoTale = useMemo(() => {
     const name = charName.trim() || playerName.trim() || '...';
@@ -207,8 +212,8 @@ export default function SetupScreen() {
         class: cls.name,
         background: background.name,
         description: desc,
-        hp: 100 + hpBonus,
-        maxHp: 100 + hpBonus,
+        hp: startingHp,
+        maxHp: startingHp,
         stats: { ...computedStats },
         status: [],
       },
@@ -602,7 +607,7 @@ export default function SetupScreen() {
                     {STAT_NAMES.map(s => `${s.toUpperCase()} ${computedStats[s]}`).join(' · ')}
                   </span>
                 </div>
-                <div className="confirm-row"><span className="confirm-label">HP</span><span>{100 + hpBonus}</span></div>
+                <div className="confirm-row"><span className="confirm-label">HP</span><span>{startingHp}</span></div>
                 <div className="confirm-row"><span className="confirm-label">Story</span><span>{selectedStory.title}</span></div>
               </div>
               <div className="confirm-items">

@@ -3,10 +3,12 @@ import CharacterSheet from './CharacterSheet';
 import Inventory from './Inventory';
 import QuestLog from './QuestLog';
 import Codex from './Codex';
+import Spellbook from './Spellbook';
 
 const TABS = [
   { id: 'character', label: 'Character' },
   { id: 'inventory', label: 'Inventory' },
+  { id: 'spells', label: 'Spells' },
   { id: 'quests', label: 'Quests' },
   { id: 'codex', label: 'Codex' },
 ];
@@ -20,6 +22,7 @@ export default function PanelDrawer({ activeTab, onTabChange, onClose }) {
     switch (activeTab) {
       case 'character': return <CharacterSheet />;
       case 'inventory': return <Inventory />;
+      case 'spells': return <Spellbook />;
       case 'quests': return <QuestLog />;
       case 'codex': return <Codex />;
       default: return <CharacterSheet />;

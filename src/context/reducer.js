@@ -1,11 +1,30 @@
 const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 
-// Unarmored 10 + DEX, plus the armor value of everything equipped. The simple
-// item model has one armor number per piece, so no category caps are applied.
-function armorClassWithEquipment(state, equipment) {
+// Unarmored 10 + DEX, plus the armor value of everything equipped. Magic armor
+// only counts once attuned; an unrevealed curse does not penalize AC yet.
+function armorClassWithEquipment(state, equipment, curses = state.curses || [], attunedItems = state.attunedItems || [], buffs = state.buffs || []) {
   const dexMod = Math.floor(((state.character?.stats?.dex || 10) - 10) / 2);
-  const armorBonus = Object.values(equipment || {}).reduce((sum, item) => sum + (item?.stats?.armor || 0), 0);
-  return 10 + dexMod + armorBonus;
+  const armorBonus = Object.values(equipment || {}).reduce((sum, item) => {
+    if (!item) return sum;
+    if (item.magic && item.requiresAttunement && !attunedItems.includes(item.id)) return sum;
+    return sum + (item.stats?.armor || 0) + (item.acBonus || 0);
+  }, 0);
+  const cursePenalty = (curses || []).reduce((sum, curse) =>
+    sum + (curse.revealed && curse.effect?.kind === 'ac' ? (curse.effect.value || 0) : 0), 0);
+  const buffBonus = (buffs || []).reduce((sum, buff) => sum + (buff.ac || 0), 0);
+  return 10 + dexMod + armorBonus + cursePenalty + buffBonus;
+}
+
+function curseFromItem(item) {
+  const effect = item.curse?.effect;
+  return {
+    ...(item.curse || {}),
+    id: item.curse?.id || `curse_${item.id}`,
+    itemId: item.id,
+    source: item.name,
+    // Passive curses become obvious as soon as they affect AC or bind the item.
+    revealed: !!item.curse?.revealed || effect?.kind === 'ac' || effect?.kind === 'binding',
+  };
 }
 
 const initialCharacter = {
@@ -82,6 +101,10 @@ export const initialState = {
   socialCombat: null,
   sceneIllustrations: [],
   playerGoals: [],
+  curses: [],
+  attunedItems: [],
+  diceHistory: [],
+  buffs: [],
   // Tone/currency/session
   narrativeMood: 'epic',
   currencyName: 'gold',
@@ -125,6 +148,15 @@ export function reducer(state, action) {
         equipped: false,
       }));
       const startLocation = story?.startLocation || 'Unknown';
+      const startingEquipment = {};
+      for (const item of itemsWithIds) {
+        if (item.slot && item.slot !== 'none' && !startingEquipment[item.slot]) {
+          startingEquipment[item.slot] = item;
+        }
+      }
+      const startingInventory = itemsWithIds.filter(item => !Object.values(startingEquipment).includes(item));
+      const dexMod = Math.floor(((character?.stats?.dex || 10) - 10) / 2);
+      const startingArmor = Object.values(startingEquipment).reduce((sum, item) => sum + (item.stats?.armor || 0), 0);
       return {
         ...initialState,
         screen: 'game',
@@ -136,12 +168,13 @@ export function reducer(state, action) {
         fontSize: state.fontSize,
         story,
         character,
+        armorClass: 10 + dexMod + startingArmor,
         history: [],
         turn: 0,
         flags: {},
         currentLocation: startLocation,
-        inventory: itemsWithIds,
-        equipment: {},
+        inventory: startingInventory,
+        equipment: startingEquipment,
         quests: { active: [], completed: [], failed: [] },
         codex: {
           npcs: [],
@@ -203,7 +236,6 @@ export function reducer(state, action) {
         damageImmunities: [],
         languages: ['Common'],
         senses: { darkvision: 0, special: null },
-        armorClass: 10,
         armorType: 'none',
         shield: false,
         concentrating: null,
@@ -303,6 +335,33 @@ export function reducer(state, action) {
       return { ...state, inventory: [...state.inventory, item] };
     }
 
+    case 'UPDATE_ITEM': {
+      const item = action.payload;
+      if (!item?.id) return state;
+      const update = (it) => (it?.id === item.id ? { ...it, ...item } : it);
+      const equipment = Object.fromEntries(Object.entries(state.equipment || {}).map(([slot, it]) => [slot, update(it)]));
+      const inventory = state.inventory.map(update);
+      return {
+        ...state,
+        inventory,
+        equipment,
+        armorClass: armorClassWithEquipment(state, equipment, state.curses, state.attunedItems, state.buffs),
+      };
+    }
+
+    case 'USE_ITEM_CHARGE': {
+      const { itemId, amount = 1 } = action.payload || {};
+      const spend = (it) => {
+        if (!it || it.id !== itemId || !it.charges) return it;
+        return { ...it, charges: { ...it.charges, used: Math.min(it.charges.max, (it.charges.used || 0) + amount) } };
+      };
+      return {
+        ...state,
+        inventory: state.inventory.map(spend),
+        equipment: Object.fromEntries(Object.entries(state.equipment || {}).map(([slot, it]) => [slot, spend(it)])),
+      };
+    }
+
     case 'REMOVE_ITEM':
       return {
         ...state,
@@ -316,15 +375,23 @@ export function reducer(state, action) {
       const { slot, itemId } = action.payload;
       const item = state.inventory.find(i => i.id === itemId);
       if (!item) return state;
+      // Cursed gear binds to the wearer the moment it is equipped.
+      const equippedItem = item.curse && !item.curse.removed && !item.requiresAttunement
+        ? { ...item, curse: { ...item.curse, revealed: true } }
+        : item;
       const oldEquipped = state.equipment[slot];
       const newInv = state.inventory.filter(i => i.id !== itemId);
       if (oldEquipped) newInv.push(oldEquipped);
-      const equipment = { ...state.equipment, [slot]: item };
+      const equipment = { ...state.equipment, [slot]: equippedItem };
+      const curses = (equippedItem.curse && !equippedItem.curse.removed && !state.curses.some(c => c.itemId === item.id && !c.removed))
+        ? [...state.curses, curseFromItem(equippedItem)]
+        : state.curses;
       return {
         ...state,
         inventory: newInv,
         equipment,
-        armorClass: armorClassWithEquipment(state, equipment),
+        curses,
+        armorClass: armorClassWithEquipment(state, equipment, curses, state.attunedItems),
       };
     }
 
@@ -332,15 +399,149 @@ export function reducer(state, action) {
       const slot = action.payload;
       const item = state.equipment[slot];
       if (!item) return state;
+      const bound = state.curses.some(c => c.itemId === item.id && !c.removed && c.effect?.kind === 'binding');
+      if (bound) return state;
       const newEquip = { ...state.equipment };
       delete newEquip[slot];
       return {
         ...state,
         inventory: [...state.inventory, item],
         equipment: newEquip,
-        armorClass: armorClassWithEquipment(state, newEquip),
+        armorClass: armorClassWithEquipment(state, newEquip, state.curses, state.attunedItems),
       };
     }
+
+    case 'ATTUNE_ITEM': {
+      const itemId = action.payload?.itemId || action.payload;
+      const item = state.inventory.find(i => i.id === itemId) || Object.values(state.equipment).find(i => i?.id === itemId);
+      if (!item || !item.requiresAttunement || state.attunedItems.includes(itemId)) return state;
+      if (state.attunedItems.length >= 3) return state;
+      const attunedItems = [...state.attunedItems, itemId];
+      const curses = (item.curse && !item.curse.removed && !state.curses.some(c => c.itemId === item.id && !c.removed))
+        ? [...state.curses, curseFromItem({ ...item, curse: { ...item.curse, revealed: true } })]
+        : state.curses;
+      return {
+        ...state,
+        attunedItems,
+        curses,
+        equipment: Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, it?.id === itemId ? { ...it, attuned: true } : it])),
+        inventory: state.inventory.map(it => it.id === itemId ? { ...it, attuned: true } : it),
+        armorClass: armorClassWithEquipment(state, state.equipment, curses, attunedItems),
+      };
+    }
+
+    case 'UNATTUNE_ITEM': {
+      const itemId = action.payload?.itemId || action.payload;
+      const bound = state.curses.some(c => c.itemId === itemId && !c.removed && c.effect?.kind === 'binding');
+      if (bound) return state;
+      if (!state.attunedItems.includes(itemId)) return state;
+      const attunedItems = state.attunedItems.filter(id => id !== itemId);
+      return {
+        ...state,
+        attunedItems,
+        equipment: Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, it?.id === itemId ? { ...it, attuned: false } : it])),
+        inventory: state.inventory.map(it => it.id === itemId ? { ...it, attuned: false } : it),
+        armorClass: armorClassWithEquipment(state, state.equipment, state.curses, attunedItems),
+      };
+    }
+
+    case 'ADD_CURSE': {
+      const curse = action.payload;
+      if (!curse || state.curses.some(c => c.id === curse.id && c.itemId === curse.itemId && !c.removed)) return state;
+      const curses = [...state.curses, {
+        revealed: false,
+        ...curse,
+        id: curse.id || `curse_${Date.now().toString(36)}`,
+      }];
+      const markItem = (it) => (it?.curse ? { ...it, curse: { ...it.curse } } : it);
+      const equipment = Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, markItem(it)]));
+      const inventory = state.inventory.map(markItem);
+      return {
+        ...state,
+        curses,
+        equipment,
+        inventory,
+        armorClass: armorClassWithEquipment(state, equipment, curses, state.attunedItems),
+      };
+    }
+
+    case 'REVEAL_CURSE': {
+      const curseId = action.payload?.id || action.payload;
+      const curses = state.curses.map(c => (c.id === curseId ? { ...c, revealed: true } : c));
+      return {
+        ...state,
+        curses,
+        armorClass: armorClassWithEquipment(state, state.equipment, curses, state.attunedItems),
+      };
+    }
+
+    case 'REMOVE_CURSE': {
+      const curseId = action.payload?.id || action.payload;
+      const target = state.curses.find(c => c.id === curseId && !c.removed);
+      if (!target) return state;
+      const curses = state.curses.filter(c => c.id !== curseId);
+      const clearItem = (it) => (it?.id === target.itemId
+        ? { ...it, curse: { ...it.curse, removed: true }, attuned: false }
+        : it);
+      const equipment = Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, clearItem(it)]));
+      const inventory = state.inventory.map(clearItem);
+      const attunedItems = state.attunedItems.filter(id => id !== target.itemId);
+      return {
+        ...state,
+        curses,
+        equipment,
+        inventory,
+        attunedItems,
+        armorClass: armorClassWithEquipment(state, equipment, curses, attunedItems),
+      };
+    }
+
+    case 'CLEAR_CURSES': {
+      const curses = [];
+      const clearItem = (it) => (it?.curse ? { ...it, curse: { ...it.curse, removed: true }, attuned: false } : it);
+      const equipment = Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, clearItem(it)]));
+      const inventory = state.inventory.map(clearItem);
+      return {
+        ...state,
+        curses,
+        equipment,
+        inventory,
+        attunedItems: [],
+        armorClass: armorClassWithEquipment(state, equipment, curses, []),
+      };
+    }
+
+    case 'ADD_DICE_ROLL':
+      return { ...state, diceHistory: [...(state.diceHistory || []).slice(-39), action.payload] };
+
+    case 'CLEAR_DICE_HISTORY':
+      return { ...state, diceHistory: [] };
+
+    case 'ADD_BUFF': {
+      const payload = action.payload || {};
+      const buff = {
+        id: payload.id || payload.name || `buff_${Date.now().toString(36)}`,
+        name: payload.name || 'Spell effect',
+        ac: payload.ac || 0,
+        rounds: payload.rounds || 10,
+        duration: payload.duration || null,
+        concentration: !!payload.concentration,
+        resistance: payload.resistance || null,
+        note: payload.note || '',
+      };
+      const buffs = [...(state.buffs || []).filter(b => b.id !== buff.id), buff];
+      return { ...state, buffs, armorClass: armorClassWithEquipment(state, state.equipment, state.curses, state.attunedItems, buffs) };
+    }
+
+    case 'TICK_BUFFS': {
+      const buffs = (state.buffs || [])
+        .map(b => ({ ...b, rounds: typeof b.rounds === 'number' ? b.rounds - 1 : b.rounds }))
+        .filter(b => b.rounds === null || b.rounds === undefined || b.rounds > 0);
+      return { ...state, buffs, armorClass: armorClassWithEquipment(state, state.equipment, state.curses, state.attunedItems, buffs) };
+    }
+
+    case 'CLEAR_BUFFS':
+      return { ...state, buffs: [], armorClass: armorClassWithEquipment(state, state.equipment, state.curses, state.attunedItems, []) };
 
     case 'ADD_QUEST': {
       const quest = action.payload;
@@ -788,7 +989,7 @@ export function reducer(state, action) {
 
     case 'ADD_KNOWN_SPELL': {
       if (state.knownSpells.find(s => s.name === action.payload.name)) return state;
-      return { ...state, knownSpells: [...state.knownSpells, { name: action.payload.name, level: action.payload.level || 0, school: action.payload.school || 'evocation', prepared: false }] };
+      return { ...state, knownSpells: [...state.knownSpells, { name: action.payload.name, level: action.payload.level || 0, school: action.payload.school || 'evocation', prepared: action.payload.prepared ?? false }] };
     }
 
     case 'PREPARE_SPELL': {

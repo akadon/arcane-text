@@ -6,7 +6,8 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 
 ### AI Game Master
 - **Streaming narration** — AI responses stream in real-time with retry logic for network resilience
-- **Multi-provider support** — DeepSeek Chat, OpenAI GPT-4o, Ollama (local), LM Studio (local) with auto-detection
+- **Engine-owned mechanics** — dice, HP, spell slots, item charges, attunement and curses are resolved by the game engine; the narrator receives the results and cannot reroll or double-apply them
+- **Multi-provider support** — Local Qwen4, Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter or any OpenAI-compatible endpoint
 - **Token optimization** — Smart context compression filters irrelevant NPCs/locations, importance-based history summarization, lightweight prompt mode (~50% token reduction)
 - **Cost tracking** — Per-provider pricing, cumulative usage stats, cost estimation
 - **Session recap** — Auto-generated summary of previous session on resume
@@ -52,19 +53,31 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - **Crafting system** — Recipes from gathered materials and monster parts
 
 ### Panels & Overlays
-- **Panel drawer (C/I/Q/L)** — Slide-in right panel: Character, Inventory, Quests, Codex with NPC relationship badges
+- **Quickbar** — Every panel and modal is one click away from the top bar (character, inventory, spellbook, quests, codex, map, journal, dice, save, hints, oracle, AI context)
+- **Panel drawer (C/I/B/Q/L)** — Slide-in right panel: Character, Inventory, Spellbook, Quests, Codex with NPC relationship badges
 - **Context viewer (W)** — Slide-in AI workspace: system prompt, compressed state, recent history, NPC memory editor, established rules viewer
 - **Player journal (N)** — Slide-in freeform notes panel
-- **Shop panel** — Buy/sell tabs, 2-column item grid, transaction log, haggling
-- **Combat overlay** — Initiative order with HP bars, combat log, monster turn button
+- **Shop panel** — Buy/sell tabs, store browser, 2-column item grid, transaction log, haggling
+- **Combat overlay** — Initiative order with HP bars, combat log, and clickable Attack/Defend/Dodge/Disengage/Dash/Flee actions
 - **HUD corner** — Always-visible alerts: wounds, conditions, hostile NPCs
 - **Status footer** — Compact strip: HP, Level, Day, Time, Weather, Gold, Conditions, Death saves, Location
 - **Slash command palette (/)** — Context-aware (combat/dialogue/exploration/downtime) command menu with keyboard navigation
+- **Ambient audio** — Procedural rain, campfire, dungeon, forest and tavern beds with a volume control
 
 ### Dice & Oracle
-- **Dice roller** — d4, d6, d8, d10, d12, d20, d100 with animated rolls
+- **Dice roller (D)** — d4, d6, d8, d10, d12, d20, d100, advantage/disadvantage, modifiers, custom expressions (`2d6+3`), skill checks and saving throws, persistent roll history
+- **Engine-rolled checks in chat** — risky actions automatically roll the right 5e skill against a DC; the result is shown in chat, stored in the dice ledger, and sent to the AI as a final, non-rerollable outcome
 - **Oracle** — Yes/no questions of fate with likelihood modifiers (certain → impossible), twist results
 - **Fumbles & wild magic** — Natural 1 fumble table, spell wild magic surges
+
+### Magic Items, Curses & Spellbook
+- **Procedural magic items** — six rarities (common → legendary), weapons, armor, shields, rings, amulets, cloaks, boots, gloves, belts, helms, wands, staves, potions, scrolls and trinkets
+- **Affixes & charges** — +N weapons/armor, elemental damage, resistances, skill/stat bonuses, spell-charged wands and staves, consumable potions/scrolls
+- **Attunement** — three-item cap, attune/unattune from the Inventory; attuned effects (including AC and weapon bonuses) only apply while attuned
+- **Curses** — hidden curses with warning clues: bloodthirst, binding, greed, nightmares, frailty, whispers and life drain. Curses trigger on kills, rests, dawn and affected checks; Remove Curse (spell or temple rite) breaks them
+- **Spellbook (B)** — known spells, prepared state, slots, spell attack bonus/save DC, cast from the panel or chat, upcasting, cantrip scaling, concentration, damage/healing/save/buff effects
+- **Loot** — generated magic items from combat, `/loot`, `roll item`, `roll loot`, `roll curse`, and the Dice Tray
+- **Item cards** — rarity, effects, charges, value, history, curse warnings, Identify/Attune/Use/Drop actions
 
 ### Voice & Media
 - **TTS output** — Web Speech API narration with stop control
@@ -72,9 +85,9 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - **Image generation** — Pollinations.ai scene illustration from narrative context
 
 ### Technical
-- React 19, Vite 8, DeepSeek Chat API (OpenAI-compatible)
+- React 19, Vite 8, local Qwen4 / OpenAI-compatible providers
 - useReducer context with 100+ action types
-- localStorage save/load with v5 migration, 8 save slots
+- localStorage save/load with v6 migration (dice ledger, curses, attunement, buffs), 8 save slots
 - Responsive CSS with dark/light themes, mobile breakpoints (768px, 480px)
 - Service worker PWA with cache-first strategy
 - Error boundary, 45s API timeout with AbortController
@@ -106,6 +119,8 @@ Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or any OpenAI-
 |-----|--------|
 | `C` | Character sheet |
 | `I` | Inventory |
+| `B` | Spellbook |
+| `D` | Dice tray |
 | `Q` | Quest log |
 | `L` | Codex / Lore |
 | `W` | AI Workspace (context viewer) |
@@ -140,6 +155,18 @@ Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or any OpenAI-
 | `craft [name]` | Craft an item |
 | `prepare [spell]` | Prepare/unprepare a spell |
 | `spells` | View spellbook and slots |
+| `cast [spell]` | Cast a prepared spell (cantrips at will) |
+| `cast [spell] at level [N]` | Upcast using a higher slot |
+| `check [skill] [adv/dis]` | Roll a skill check |
+| `save [str/dex/con/int/wis/cha]` | Roll a saving throw |
+| `roll 2d6+3` | Roll a dice expression |
+| `roll item [rarity]` | Generate and add a random magic item |
+| `roll loot [rarity]` | Generate a treasure drop |
+| `roll curse` | Generate an unidentified cursed item |
+| `identify [item]` | Identify an item (curses stay hidden) |
+| `attune [item]` / `unattune [item]` | Manage attunement |
+| `remove curse` | Break a curse via spell slot or a 50 gp temple rite |
+| `shop` | Browse shops in the current location |
 | `lore` | View discovered lore fragments |
 | `downtime [activity]` | Start a downtime activity |
 | `persuade [target]` | Social combat |

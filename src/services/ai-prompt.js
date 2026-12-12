@@ -263,6 +263,9 @@ export function compressWorldState(state) {
   return parts.join(' | ');
 }
 
+import { curseLinesForPrompt } from './curses';
+import { itemEffectsForPrompt } from './item-generator';
+
 // --- buildSystemPrompt ---
 export function buildSystemPrompt(story, character, state) {
   const s = character.stats || {};
@@ -278,6 +281,7 @@ export function buildSystemPrompt(story, character, state) {
     loreFragments = [], activeTraps = [],
     campaignArc = {}, playerChoices = [],
     establishedRules = {}, npcVoices = {},
+    curses = [], attunedItems = [], diceHistory = [], buffs = [], equipment = {},
     socialCombat = null, narrativeMood = 'epic', currencyName = 'gold',
     proficiencyBonus = 2,
     skillProficiencies = [], saveProficiencies = [],
@@ -384,6 +388,11 @@ export function buildSystemPrompt(story, character, state) {
   const choiceSummary = (playerChoices || []).slice(-5).map(c => `T${c.turn}: "${c.choice}" -> ${c.consequence || 'pending'}${c.resolved ? ' [resolved]' : ''}`).join(' | ');
 
   const worldState = compressWorldState(state);
+  const magic = itemEffectsForPrompt({ equipment, attunedItems });
+  const curseLines = curseLinesForPrompt({ curses });
+  const recentRolls = (diceHistory || []).slice(-5).map(r =>
+    `${r.label || r.kind}: ${r.total}${r.dc ? ` vs DC ${r.dc}` : ''}${r.success === true ? ' success' : r.success === false ? ' failure' : ''}`
+  );
 
   return `[ROLE]
 ${story.startPrompt}
@@ -659,6 +668,17 @@ ${Object.keys(classes).length > 1 ? `- Multiclass levels: ${Object.entries(class
 - Narration should be ACTION and CONSEQUENCE. What happens, what changes, what NPCs say.
 - Do NOT write atmospheric filler about weather or crowds — those are in the HUD.
 
+[DICE & CHECKS]
+- The game engine rolls every ability check, saving throw, attack, and damage roll. A [DICE CHECK] block in the user message is authoritative: narrate its outcome exactly. Never reroll, ignore, or contradict it.
+- Natural 20 is a critical success; natural 1 is a critical failure. A failed check still moves the story forward with a complication.
+${recentRolls.length ? `- Recent rolls: ${recentRolls.join(' | ')}.` : ''}
+
+[ACTIVE MAGIC, CURSES & EFFECTS]
+${magic.lines.length ? magic.lines.map(l => `- ${l}`).join('\n') : '- No active magic item effects.'}
+${magic.attuned ? `- Attuned items: ${magic.attuned}/3.` : ''}
+${curseLines.length ? curseLines.map(l => `- Curse: ${l}`).join('\n') : ''}
+${(buffs || []).length ? (buffs || []).map(b => `- Spell effect: ${b.name}${b.ac ? ` (+${b.ac} AC)` : ''}${b.concentration ? ' (concentration)' : ''}`).join('\n') : ''}
+
 [OUTPUT FORMAT]
 Respond with prose narrative first, then append a JSON state block for any changes. Do NOT put [NPC], [ITEM], [LOCATION], or other square-bracket tags in the prose — every state change belongs in the JSON block:
 
@@ -703,8 +723,6 @@ Respond with prose narrative first, then append a JSON state block for any chang
   "roll": {"check": "stealth", "dc": 14, "roll": 12, "modifier": 5, "result": "success"},
   "npcMemory": {"name": "NPCName", "relationship": 1, "knowledge": "fact they learned"},
   "npcVoice": {"name": "NPCName", "tone": "gruff", "vocabulary": "short words", "mannerisms": "scratches chin"},
-  "spellSlot": {"level": 3, "used": true},
-  "spellPrepare": ["Magic Missile", "Shield"],
   "readyAction": {"action": "fire arrow", "trigger": "goblin enters doorway"},
   "downtime": {"activity": "research", "progress": 2, "target": 5},
   "downtimeComplete": {"activity": "research", "reward": "uncovered secret passage"},

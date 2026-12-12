@@ -11,7 +11,13 @@ import PlayerJournal from './PlayerJournal';
 import TutorialOverlay from './TutorialOverlay';
 import HintPanel from './HintPanel';
 import OraclePanel from './OraclePanel';
+import DiceTray from './DiceTray';
 import { narrateWithRetry, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, stripNarrativeArtifacts, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
+import { inferCheck, parseDiceCommand, rollSkillCheck, rollSavingThrow, rollExpression, describeCheck } from '../services/dice-engine';
+import { generateLoot, generateCursedItem, identifyItem, itemIsActive, generateItem as generateRandomItem } from '../services/item-generator';
+import { castSpell, canCastSpell, getSpell } from '../services/spellbook';
+import { activeCurses, curseForCheck, resolveDawnCurses, resolveRestCurses, resolveKillCurses, canUnequipItem } from '../services/curses';
+import { setAmbient } from '../services/ambient';
 import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
 import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus } from '../services/character-systems';
 import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
@@ -73,12 +79,19 @@ export default function GameScreen() {
     const slotsChanged = Object.keys(slots).some(k => (state.spellSlots?.[k]?.max || 0) !== slots[k].max);
     if (slotsChanged) dispatch('SET_SPELL_SLOTS', slots);
     if (state.knownSpells.length > 0) return;
-    const spells = getSpellsForClass(state.character.class, Math.min(3, state.level));
-    const startingSpells = spells.slice(0, Math.min(6, spells.length)).map((name, i) => {
-      const level = i < 2 ? 0 : i < 5 ? 1 : 2;
-      return { name, level, school: 'evocation', prepared: i < 4 };
+    const pool = [...new Set(getSpellsForClass(state.character.class, Math.min(3, state.level)))];
+    const cantrips = pool.filter(name => (getSpell(name)?.level ?? 0) === 0);
+    const leveled = pool.filter(name => (getSpell(name)?.level ?? 0) > 0);
+    const picks = [...cantrips.slice(0, 3), ...leveled.slice(0, 3)];
+    picks.forEach(name => {
+      const data = getSpell(name);
+      dispatch('ADD_KNOWN_SPELL', {
+        name,
+        level: data?.level ?? 0,
+        school: data?.school || 'evocation',
+        prepared: true,
+      });
     });
-    startingSpells.forEach(s => dispatch('ADD_KNOWN_SPELL', s));
   }, [state.gameStarted, state.character.class, state.level]);
 
   // Initialize D&D 5e core character fields on game start
@@ -115,9 +128,11 @@ export default function GameScreen() {
     // Proficiency bonus
     dispatch('SET_PROFICIENCY_BONUS', getProficiencyBonus(state.level));
 
-    // Armor Class (base)
+    // Armor Class (base + equipped gear)
     const dexMod = Math.floor(((state.character.stats?.dex || 10) - 10) / 2);
-    dispatch('SET_ARMOR_CLASS', 10 + dexMod);
+    const armorBonus = Object.values(state.equipment || {}).reduce((sum, item) =>
+      sum + (item?.stats?.armor || 0) + (item?.acBonus || 0), 0);
+    dispatch('SET_ARMOR_CLASS', 10 + dexMod + armorBonus);
 
     // Classes map
     dispatch('MULTICLASS', { className: charClass, level: state.level });
@@ -154,11 +169,21 @@ export default function GameScreen() {
     startNarration();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Ambient sound follows the saved setting. The engine waits for a user
+  // gesture before the browser allows audio to resume.
+  useEffect(() => {
+    setAmbient(state.ambientSound || 'none');
+  }, [state.ambientSound]);
+
   // Auto-save after every turn
   useEffect(() => {
     if (regeneratingRef.current) return;
     if (state.history.length > 0 && state.screen === 'game') {
-      Store.save(state.username, 'auto', state);
+      try {
+        Store.save(state.username, 'auto', state);
+      } catch (err) {
+        console.warn('[autosave] failed:', err?.message || err);
+      }
     }
   }, [state.history.length, state.screen, state.username]);
 
@@ -263,6 +288,12 @@ export default function GameScreen() {
       } else if (key === 'n') {
         setShowJournal(j => !j);
         e.preventDefault();
+      } else if (key === 'b') {
+        openPanel('spells');
+        e.preventDefault();
+      } else if (key === 'd') {
+        dispatch('SET_MODAL', state.activeModal === 'dice' ? null : 'dice');
+        e.preventDefault();
       } else if (key === 'm') {
         dispatch('SET_MODAL', state.activeModal === 'map' ? null : 'map');
         e.preventDefault();
@@ -344,7 +375,7 @@ export default function GameScreen() {
           checkAchievement('survivor');
           break;
         }
-        case 'DAY_BREAK':
+        case 'DAY_BREAK': {
           dispatch('INCREMENT_DAY');
           dispatch('SET_TIME', 'morning');
           dispatch('CONSUME_RESOURCES');
@@ -355,7 +386,13 @@ export default function GameScreen() {
             const healAmt = Math.floor(currentState.character.maxHp * 0.3);
             dispatch('UPDATE_CHARACTER', { hp: Math.min(currentState.character.maxHp, currentState.character.hp + healAmt) });
           }
+          const dawn = resolveDawnCurses(currentState);
+          (dawn.revealIds || []).forEach(id => dispatch('REVEAL_CURSE', id));
+          if (dawn.goldLoss) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -dawn.goldLoss });
+          if (dawn.hpLoss) dispatch('UPDATE_CHARACTER', { hp: Math.max(0, currentState.character.hp - dawn.hpLoss) });
+          dawn.messages.forEach(message => dispatch('ADD_SYSTEM', { text: `Curse: ${message}` }));
           break;
+        }
         case 'CRAFT':
           dispatch('ADD_CRAFTING_MATERIAL', { name: u.component, description: u.component });
           break;
@@ -408,12 +445,28 @@ export default function GameScreen() {
           break;
         case 'REST': {
           const { restType, interrupted } = u;
+          let cursedRest = false;
           if (restType === 'long') {
-            if (!interrupted) {
+            const restCurses = resolveRestCurses(currentState, {
+              character: currentState.character,
+              proficiencyBonus: currentState.proficiencyBonus,
+              saveProficiencies: currentState.saveProficiencies,
+            });
+            for (const result of restCurses) {
+              if (result.reveal) dispatch('REVEAL_CURSE', result.curse.id);
+              dispatch('ADD_SYSTEM', { text: `${result.curse.name}: ${describeCheck(result.save)}` });
+              if (!result.save.success) {
+                cursedRest = true;
+                dispatch('ADD_CONDITION', { name: 'exhausted', duration: 1, source: result.curse.name });
+              }
+            }
+            if (!interrupted && !cursedRest) {
               const fullHeal = currentState.character.maxHp - currentState.character.hp;
               if (fullHeal > 0) dispatch('UPDATE_CHARACTER', { hp: currentState.character.maxHp });
               dispatch('REMOVE_CONDITION', 'exhausted');
               dispatch('ADD_SYSTEM', { text: 'Long rest complete. You feel fully restored.' });
+            } else if (cursedRest) {
+              dispatch('ADD_SYSTEM', { text: 'Your sleep is plagued by nightmares. The long rest grants no benefit.' });
             } else {
               dispatch('ADD_SYSTEM', { text: 'Your rest was interrupted! You recover only partially.' });
               const partialHeal = Math.floor((currentState.character.maxHp - currentState.character.hp) * 0.3);
@@ -451,10 +504,9 @@ export default function GameScreen() {
           dispatch('SET_NPC_VOICE', { name: u.name, tone: u.tone, vocabulary: u.vocabulary, mannerisms: u.mannerisms });
           break;
         case 'SPELL_SLOT':
-          if (u.used) dispatch('USE_SPELL_SLOT', u.level);
-          break;
         case 'SPELL_PREPARE':
-          (u.spells || []).forEach(s => dispatch('PREPARE_SPELL', s));
+          // Spell slots and preparation are engine-owned. The narrator cannot
+          // spend or change them through state updates.
           break;
         case 'READY_ACTION':
           dispatch('SET_READY_ACTION', { action: u.action, trigger: u.trigger });
@@ -682,7 +734,7 @@ export default function GameScreen() {
   }, [state.character.stats, dispatch]);
 
   // Core AI call
-  const executeAction = useCallback((cmd, baseState) => {
+  const executeAction = useCallback((cmd, baseState, extra = {}) => {
     dispatch('SET_LOADING', true);
     setStreamingText('');
 
@@ -693,6 +745,8 @@ export default function GameScreen() {
     const donePromise = new Promise(resolve => { resolveDone = resolve; });
 
     const stream = narrateStreamWithRetry(baseState, cmd, {
+      check: extra.check,
+      spellCast: extra.spellCast,
       onChunk(_chunk, fullText) {
         setStreamingText(stripNarrativeArtifacts(fullText));
       },
@@ -712,13 +766,13 @@ export default function GameScreen() {
           dispatch('ADD_SYSTEM', { text: 'The Game Master\'s reply was cut off before its state block finished. Some changes may be missing — try again if the story feels inconsistent.' });
         }
 
-        if (updates.some(u => u.type === 'DAY_BREAK')) {
+        if (!extra.skipStateUpdates && updates.some(u => u.type === 'DAY_BREAK')) {
           dispatch('ADD_DAY_BREAK_MARKER');
         }
 
         checkPassivePerception(prose || fullText);
         dispatch('ADD_NARRATION', { text: prose || fullText });
-        applyStateUpdates(updates, baseState);
+        if (!extra.skipStateUpdates) applyStateUpdates(updates, baseState);
 
         const sceneSet = updates.find(u => u.type === 'SCENE_TYPE');
         if (!sceneSet) {
@@ -832,8 +886,10 @@ export default function GameScreen() {
         // Wealth check
         if ((baseState.resources?.gold || 0) >= 500) checkAchievement('wealthy');
 
-        // Background AI GM: reads narrative, catches missed state changes
-        backgroundGmCheck(prose || fullText, baseState, cmd).then(bgResult => {
+        // Background AI GM: reads narrative, catches missed state changes.
+        // Engine-owned transactions (spells, item charges, temple rites,
+        // combat) already applied their mechanics; do not apply them twice.
+        if (!extra.skipStateUpdates) backgroundGmCheck(prose || fullText, baseState, cmd).then(bgResult => {
           if (bgResult.updates && bgResult.updates.length > 0) {
             applyStateUpdates(bgResult.updates, baseState);
           }
@@ -875,11 +931,447 @@ export default function GameScreen() {
     }
   }, []);
 
+  const pushRoll = useCallback((roll, label) => {
+    const entry = {
+      ...roll,
+      label: label || roll.label || roll.kind || 'roll',
+      at: new Date().toISOString(),
+      detail: roll.detail || describeCheck(roll),
+    };
+    dispatch('ADD_DICE_ROLL', entry);
+    dispatch('ADD_SYSTEM', { text: `🎲 ${entry.detail}` });
+    setRollDetails({
+      check: entry.label,
+      roll: entry.natural ?? entry.total,
+      modifier: entry.modifier ?? 0,
+      dc: entry.dc,
+      result: entry.success === true ? 'success' : entry.success === false ? 'failure' : '',
+    });
+    setTimeout(() => setRollDetails(null), 8000);
+    return entry;
+  }, [dispatch]);
+
+  const finishCombatVictory = useCallback((updated) => {
+    const rewards = getCombatRewards(updated);
+    if (rewards.xp) dispatch('ADD_XP', rewards.xp);
+    if (rewards.gold) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: rewards.gold });
+    (rewards.items || []).forEach(item => dispatch('ADD_ITEM', item));
+    dispatch('ADD_SYSTEM', { text: `Victory! +${rewards.xp || 0} XP, +${rewards.gold || 0} gold${rewards.items?.length ? `, loot: ${rewards.items.map(i => `${i.name} (${i.rarity})`).join(', ')}` : ''}` });
+    if (updated.playerHp < state.character.hp) dispatch('UPDATE_CHARACTER', { hp: updated.playerHp });
+    const killCurses = resolveKillCurses(state, {
+      character: state.character,
+      proficiencyBonus: state.proficiencyBonus,
+      saveProficiencies: state.saveProficiencies,
+    });
+    for (const result of killCurses) {
+      if (result.reveal) dispatch('REVEAL_CURSE', result.curse.id);
+      if (result.save) {
+        dispatch('ADD_SYSTEM', { text: `${result.curse.name}: ${describeCheck(result.save)}${result.damage ? ` — you take ${result.damage} ${result.damageType} damage.` : ''}` });
+        if (result.damage > 0) dispatch('UPDATE_CHARACTER', { hp: Math.max(0, state.character.hp - result.damage) });
+      }
+    }
+    setCombatState(null);
+  }, [state, dispatch]);
+
+  const applySpellOutcome = useCallback((result) => {
+    const messages = [];
+    if (result.healing) {
+      const hp = Math.min(state.character.maxHp, state.character.hp + result.healing);
+      dispatch('UPDATE_CHARACTER', { hp });
+      messages.push(`Restored ${result.healing} HP (${hp}/${state.character.maxHp}).`);
+    }
+    if (result.damage && combatRef.current?.active) {
+      const cbt = combatRef.current;
+      const target = cbt.enemies.find(e => !e.defeated && e.hp > 0);
+      if (target) {
+        const newHp = Math.max(0, target.hp - result.damage);
+        const updated = {
+          ...cbt,
+          enemies: cbt.enemies.map(e => e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e),
+          initiativeOrder: cbt.initiativeOrder.map(e => e.id === target.id ? { ...e, hp: newHp, isDown: newHp <= 0 } : e),
+        };
+        messages.push(`${target.name} takes ${result.damage} ${result.damageType} damage.`);
+        const ended = checkCombatEnd(updated);
+        if (ended === 'victory') {
+          finishCombatVictory(updated);
+        } else {
+          setCombatState(updated);
+        }
+      }
+    }
+    const effect = result.effect;
+    if (effect) {
+      if (effect.kind === 'buff') {
+        dispatch('ADD_BUFF', {
+          id: `spell_${(result.data?.name || 'buff').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+          name: result.data?.name || 'Spell buff',
+          ac: effect.ac || 0,
+          rounds: /minute|hour|8 hours/.test(effect.duration || '') ? 10 : 1,
+          concentration: !!result.data?.concentration,
+          resistance: effect.resistance,
+          note: result.data?.description || '',
+        });
+        messages.push(`${result.data?.name || 'A spell'} is active${effect.ac ? ` (+${effect.ac} AC)` : ''}.`);
+      } else if (effect.kind === 'temp_hp') {
+        dispatch('ADD_BUFF', {
+          id: `temphp_${(result.data?.name || 'spell').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+          name: result.data?.name || 'Temporary hit points',
+          ac: 0,
+          rounds: /hour/.test(effect.duration || '') ? 10 : 5,
+          note: `${effect.value || 0} temporary HP`,
+        });
+        messages.push(`${effect.value || 0} temporary hit points granted.`);
+      } else if (effect.kind === 'condition') {
+        dispatch('ADD_CONDITION', { name: effect.condition, duration: /minute/.test(effect.duration || '') ? 10 : 1, source: result.data?.name || 'spell' });
+        messages.push(`${effect.condition} applied.`);
+      } else if (effect.kind === 'cleanse') {
+        (effect.conditions || []).forEach(c => dispatch('REMOVE_CONDITION', c));
+        messages.push('Conditions cleansed.');
+      } else if (effect.kind === 'stabilize') {
+        dispatch('STABILIZE_CHARACTER');
+        messages.push('The creature is stabilized.');
+      } else if (effect.kind === 'bonus' || effect.kind === 'bonus_damage') {
+        dispatch('ADD_BUFF', {
+          id: `buff_${(result.data?.name || 'spell').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+          name: result.data?.name || 'Spell effect',
+          ac: 0,
+          rounds: /minute|hour/.test(effect.duration || '') ? 10 : 1,
+          concentration: !!result.data?.concentration,
+          note: effect.dice ? `${effect.dice} ${effect.scope || 'bonus'}` : '',
+        });
+        messages.push(`${result.data?.name || 'A spell'} is active.`);
+      } else if (effect.kind === 'utility') {
+        messages.push(effect.text || '');
+      } else if (effect.kind === 'light') {
+        messages.push('Magical light blooms around you.');
+      } else if (effect.kind === 'detect_magic') {
+        messages.push('You sense the presence of magic nearby.');
+      } else if (effect.kind === 'teleport') {
+        messages.push('Space folds; you step through.');
+      } else if (effect.kind === 'omen') {
+        messages.push('An omen takes shape.');
+      }
+    }
+    if (result.data?.concentration) dispatch('SET_CONCENTRATING', result.data.name);
+    return messages.filter(Boolean);
+  }, [state, dispatch, finishCombatVictory]);
+
+  const handleSpellCast = useCallback(async (spellName, rawCmd, castLevel = null) => {
+    const cast = canCastSpell(state, spellName);
+    if (!cast.ok) {
+      dispatch('ADD_SYSTEM', { text: cast.reason });
+      return;
+    }
+    const data = cast.data;
+    let slotLevel = cast.slotLevel;
+    if (castLevel && castLevel > (data.level || 0)) {
+      const requested = state.spellSlots?.[`level${castLevel}`];
+      if (!requested || requested.used >= requested.max) {
+        dispatch('ADD_SYSTEM', { text: `No level ${castLevel} spell slots remaining.` });
+        return;
+      }
+      slotLevel = castLevel;
+    }
+
+    if (data.effect?.kind === 'identify') {
+      const target = [...state.inventory, ...Object.values(state.equipment || {})]
+        .find(it => it && (it.identified === false || (it.curse && !it.curse.removed)));
+      if (!target) {
+        dispatch('ADD_SYSTEM', { text: 'There is nothing here that needs identifying.' });
+        return;
+      }
+      dispatch('UPDATE_ITEM', identifyItem(target));
+      if (slotLevel > 0) dispatch('USE_SPELL_SLOT', slotLevel);
+      const warning = target.curse ? ` A warning: ${target.warning || target.curse.warning}` : '';
+      dispatch('ADD_SYSTEM', { text: `Identify: ${target.name}.${warning}` });
+      dispatch('ADD_ACTION', { text: `Cast Identify on ${target.name}` });
+      await executeAction(`cast Identify on ${target.name}`, state, {
+        spellCast: { summary: `Identify revealed the properties of ${target.name}.${warning}` },
+        skipStateUpdates: true,
+      });
+      return;
+    }
+
+    if (data.effect?.kind === 'remove_curse') {
+      const curse = activeCurses(state)[0];
+      if (!curse) {
+        dispatch('ADD_SYSTEM', { text: 'There is no curse to remove.' });
+        return;
+      }
+      dispatch('REMOVE_CURSE', curse.id);
+      if (slotLevel > 0) dispatch('USE_SPELL_SLOT', slotLevel);
+      dispatch('ADD_SYSTEM', { text: `Remove Curse: ${curse.name} is broken.` });
+      dispatch('ADD_ACTION', { text: 'Cast Remove Curse' });
+      await executeAction('cast Remove Curse', state, {
+        spellCast: { summary: `The curse ${curse.name} was broken.` },
+        skipStateUpdates: true,
+      });
+      return;
+    }
+
+    dispatch('TICK_BUFFS');
+    const result = castSpell({
+      spellName: data.name,
+      state,
+      character: state.character,
+      className: state.character.class,
+      level: state.level,
+      proficiencyBonus: state.proficiencyBonus,
+      slotLevel,
+    });
+    if (!result.ok) {
+      dispatch('ADD_SYSTEM', { text: result.reason });
+      return;
+    }
+    if (result.slotLevel > 0) dispatch('USE_SPELL_SLOT', result.slotLevel);
+    const applied = applySpellOutcome(result);
+    const messages = [
+      `Cast ${data.name}${result.slotLevel ? ` at level ${result.slotLevel}` : ''}.`,
+      ...result.messages.filter(Boolean),
+      ...applied,
+    ];
+    const rollTotal = result.attack?.total ?? result.damage ?? result.healing ?? result.saveDC ?? 0;
+    dispatch('ADD_DICE_ROLL', {
+      label: `Spell: ${data.name}`,
+      kind: 'spell',
+      total: rollTotal,
+      natural: result.attack?.natural,
+      modifier: result.attack ? result.attackBonus : undefined,
+      dc: result.saveDC,
+      success: result.attack ? undefined : undefined,
+      detail: messages.join(' '),
+      at: new Date().toISOString(),
+    });
+    dispatch('ADD_SYSTEM', { text: `🎲 ${messages.join(' ')}` });
+    dispatch('ADD_ACTION', { text: rawCmd || `cast ${data.name}` });
+    await executeAction(rawCmd || `cast ${data.name}`, state, { spellCast: { summary: messages.join(' ') }, skipStateUpdates: true });
+  }, [state, dispatch, executeAction, applySpellOutcome]);
+
+  const handleItemUse = useCallback(async (itemId) => {
+    const item = [...state.inventory, ...Object.values(state.equipment || {})].find(it => it?.id === itemId);
+    if (!item) return;
+    if (item.requiresAttunement && !state.attunedItems.includes(item.id)) {
+      dispatch('ADD_SYSTEM', { text: `${item.name} requires attunement. Attune to it from the Inventory first.` });
+      return;
+    }
+
+    const spellEntry = item.spells?.[0];
+    if (spellEntry) {
+      if (item.charges && (item.charges.used || 0) >= item.charges.max) {
+        dispatch('ADD_SYSTEM', { text: `${item.name} has no charges left; it recharges at dawn.` });
+        return;
+      }
+      const fakeState = {
+        ...state,
+        knownSpells: [{ name: spellEntry.name, level: spellEntry.level || 1, prepared: true }],
+        spellSlots: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`level${i + 1}`, { max: 9, used: 0 }])),
+      };
+      const result = castSpell({
+        spellName: spellEntry.name,
+        state: fakeState,
+        character: state.character,
+        className: state.character.class,
+        level: state.level,
+        proficiencyBonus: state.proficiencyBonus,
+      });
+      if (!result.ok) {
+        dispatch('ADD_SYSTEM', { text: result.reason });
+        return;
+      }
+      if (item.charges) dispatch('USE_ITEM_CHARGE', { itemId: item.id, amount: 1 });
+      if (item.type === 'consumable' || item.category === 'scroll') dispatch('REMOVE_ITEM', item.id);
+      const specialMessages = [];
+      if (result.effect?.kind === 'remove_curse') {
+        const curse = activeCurses(state)[0];
+        if (curse) {
+          dispatch('REMOVE_CURSE', curse.id);
+          specialMessages.push(`The curse ${curse.name} is broken.`);
+        } else {
+          specialMessages.push('There is no curse to remove.');
+        }
+      }
+      if (result.effect?.kind === 'identify') {
+        const target = [...state.inventory, ...Object.values(state.equipment || {})]
+          .find(it => it && it.id !== item.id && (it.identified === false || (it.curse && !it.curse.removed)));
+        if (target) {
+          dispatch('UPDATE_ITEM', identifyItem(target));
+          specialMessages.push(`Identify reveals ${target.name}.${target.curse ? ` Warning: ${target.warning || target.curse.warning}` : ''}`);
+        } else {
+          specialMessages.push('There is nothing to identify.');
+        }
+      }
+      dispatch('TICK_BUFFS');
+      const applied = applySpellOutcome(result);
+      const messages = [`${item.name} casts ${spellEntry.name}.`, ...result.messages.filter(Boolean), ...specialMessages, ...applied];
+      dispatch('ADD_DICE_ROLL', {
+        label: `Item: ${item.name}`,
+        kind: 'item_spell',
+        total: result.attack?.total ?? result.damage ?? result.healing ?? 0,
+        dc: result.saveDC,
+        detail: messages.join(' '),
+        at: new Date().toISOString(),
+      });
+      dispatch('ADD_SYSTEM', { text: `🎲 ${messages.join(' ')}` });
+      dispatch('ADD_ACTION', { text: `Use ${item.name}` });
+      await executeAction(`use ${item.name}`, state, { spellCast: { summary: messages.join(' ') }, skipStateUpdates: true });
+      return;
+    }
+
+    const healEffect = item.effects?.find(e => e.kind === 'healing');
+    if (healEffect || item.stats?.healing) {
+      const healing = healEffect ? rollExpression(healEffect.dice).total : item.stats.healing;
+      const hp = Math.min(state.character.maxHp, state.character.hp + healing);
+      dispatch('UPDATE_CHARACTER', { hp });
+      if (item.type === 'consumable' || item.category === 'potion') dispatch('REMOVE_ITEM', item.id);
+      dispatch('ADD_SYSTEM', { text: `You use ${item.name}; restored ${healing} HP (${hp}/${state.character.maxHp}).` });
+      dispatch('ADD_ACTION', { text: `Use ${item.name}` });
+      await executeAction(`use ${item.name}`, state, { skipStateUpdates: true });
+      return;
+    }
+
+    dispatch('ADD_SYSTEM', { text: `${item.name} has no usable effect right now.` });
+  }, [state, dispatch, executeAction, applySpellOutcome]);
+
+  const findItem = useCallback((name) => {
+    const needle = String(name || '').toLowerCase();
+    return [...state.inventory, ...Object.values(state.equipment || {})]
+      .find(it => it && (it.name?.toLowerCase() === needle || it.name?.toLowerCase().includes(needle)));
+  }, [state]);
+
+  const handleLootCommand = useCallback((cmd) => {
+    const match = cmd.match(/^roll\s+(item|treasure|loot|curse|trinket)(?:\s+(common|uncommon|rare|very rare|legendary))?$/i);
+    if (!match) return false;
+    const kind = match[1].toLowerCase();
+    const rarity = match[2]?.toLowerCase();
+    if (kind === 'loot' || kind === 'treasure') {
+      const loot = generateLoot({ level: state.level, rarity });
+      loot.items.forEach(item => dispatch('ADD_ITEM', item));
+      if (loot.gold) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: loot.gold });
+      const text = `Loot: ${loot.items.map(i => `${i.name} (${i.rarity})`).join(', ') || 'no items'}${loot.gold ? ` + ${loot.gold} gold` : ''}.`;
+      pushRoll({ label: 'Treasure', kind: 'loot', total: loot.gold, detail: text }, 'Treasure');
+      return true;
+    }
+    const item = kind === 'curse'
+      ? generateCursedItem({ level: state.level, rarity, identified: false })
+      : generateRandomItem({ level: state.level, rarity, type: kind === 'trinket' ? 'trinket' : undefined });
+    dispatch('ADD_ITEM', item);
+    const text = `Found ${item.name} (${item.rarity})${kind === 'curse' ? ' — unidentified, and cold to the touch' : ''}.`;
+    pushRoll({ label: kind === 'curse' ? 'Cursed item' : 'Random item', kind: 'item', total: 0, detail: text, item }, kind === 'curse' ? 'Cursed item' : 'Random item');
+    return true;
+  }, [state, dispatch, pushRoll]);
+
+  const handleDiceCommand = useCallback((cmd) => {
+    if (handleLootCommand(cmd)) return true;
+    const parsed = parseDiceCommand(cmd);
+    if (!parsed) return false;
+    if (parsed.type === 'expression') {
+      const roll = rollExpression(parsed.expression);
+      pushRoll({ ...roll, label: `Roll ${roll.expression}`, kind: 'expression', detail: `${roll.expression} = ${roll.total}` }, `Roll ${roll.expression}`);
+      return true;
+    }
+    if (parsed.type === 'skill') {
+      const roll = rollSkillCheck({
+        character: state.character,
+        skill: parsed.skill,
+        dc: 15,
+        mode: parsed.mode,
+        proficiencyBonus: state.proficiencyBonus,
+        skillProficiencies: state.skillProficiencies,
+        skillExpertise: state.skillExpertise,
+      });
+      pushRoll(roll, `${roll.label} check`);
+      return true;
+    }
+    if (parsed.type === 'save') {
+      const roll = rollSavingThrow({
+        character: state.character,
+        ability: parsed.ability,
+        dc: 15,
+        mode: parsed.mode,
+        proficiencyBonus: state.proficiencyBonus,
+        saveProficiencies: state.saveProficiencies,
+      });
+      pushRoll(roll, roll.label);
+      return true;
+    }
+    return false;
+  }, [state, pushRoll, handleLootCommand]);
+
+  const handleItemCommand = useCallback((cmd) => {
+    let match = cmd.match(/^identify\s+(.+)$/i);
+    if (match) {
+      const item = findItem(match[1]);
+      if (!item) {
+        dispatch('ADD_SYSTEM', { text: `You don't have "${match[1]}".` });
+      } else {
+        dispatch('UPDATE_ITEM', identifyItem(item));
+        dispatch('ADD_SYSTEM', { text: `${item.name}: ${item.description || item.rarity}${item.curse ? ` Warning: ${item.warning}` : ''}` });
+      }
+      return true;
+    }
+    match = cmd.match(/^attune\s+(.+)$/i);
+    if (match) {
+      const item = findItem(match[1]);
+      if (!item) dispatch('ADD_SYSTEM', { text: `You don't have "${match[1]}".` });
+      else if (!item.requiresAttunement) dispatch('ADD_SYSTEM', { text: `${item.name} does not require attunement.` });
+      else if (state.attunedItems.includes(item.id)) dispatch('ADD_SYSTEM', { text: `${item.name} is already attuned.` });
+      else if (state.attunedItems.length >= 3) dispatch('ADD_SYSTEM', { text: 'You are already attuned to three items. Unattune one first.' });
+      else {
+        dispatch('ATTUNE_ITEM', { itemId: item.id });
+        dispatch('ADD_SYSTEM', { text: `You attune to ${item.name}.${item.curse ? ` ${item.warning}` : ''}` });
+      }
+      return true;
+    }
+    match = cmd.match(/^unattune\s+(.+)$/i);
+    if (match) {
+      const item = findItem(match[1]);
+      if (!item) dispatch('ADD_SYSTEM', { text: `You don't have "${match[1]}".` });
+      else if (!state.attunedItems.includes(item.id)) dispatch('ADD_SYSTEM', { text: `${item.name} is not attuned.` });
+      else if (!canUnequipItem(state, item)) dispatch('ADD_SYSTEM', { text: `${item.name} will not release you. The curse must be broken first.` });
+      else {
+        dispatch('UNATTUNE_ITEM', { itemId: item.id });
+        dispatch('ADD_SYSTEM', { text: `You end your attunement to ${item.name}.` });
+      }
+      return true;
+    }
+    return false;
+  }, [state, dispatch, findItem]);
+
   const handleCommand = useCallback(async (cmd) => {
     cmd = cmd.replace(/^\//, '').trim();
     if (!cmd) return;
     lastActionRef.current = cmd;
     const cmdLower = cmd.toLowerCase();
+
+    if (handleDiceCommand(cmd)) return;
+    if (handleItemCommand(cmd)) return;
+    if (cmdLower === 'loot') { handleLootCommand('roll loot'); return; }
+    if (cmdLower === 'remove curse') {
+      const curse = activeCurses(state)[0];
+      if (!curse) {
+        dispatch('ADD_SYSTEM', { text: 'There is no curse to remove.' });
+        return;
+      }
+      if (canCastSpell(state, 'Remove Curse').ok) {
+        await handleSpellCast('Remove Curse', cmd);
+        return;
+      }
+      const fee = 50;
+      if ((state.resources?.gold || 0) < fee) {
+        dispatch('ADD_SYSTEM', { text: `A temple can break ${curse.name} for ${fee} gold; you have ${state.resources?.gold || 0}.` });
+        return;
+      }
+      dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -fee });
+      dispatch('REMOVE_CURSE', curse.id);
+      dispatch('ADD_SYSTEM', { text: `An acolyte performs the rite for ${fee} gold. ${curse.name} is broken.` });
+      dispatch('TICK_BUFFS');
+      dispatch('ADD_ACTION', { text: 'remove curse' });
+      await executeAction('remove curse', state, {
+        spellCast: { summary: `A temple rite for ${fee} gold broke the curse ${curse.name}.` },
+        skipStateUpdates: true,
+      });
+      return;
+    }
 
     // === INVENTORY GATING: Check if player has referenced items ===
     const useItemMatch = cmdLower.match(/^(?:use|drink|consume|apply|read|equip|wield|don|wear|throw|light|ignite)\s+(.+?)(?:\s+(?:on|at|to|from|in)\s+.+)?$/i);
@@ -898,28 +1390,8 @@ export default function GameScreen() {
     const castMatch = cmdLower.match(/^cast\s+(.+?)(?:\s+at\s+level\s+(\d))?$/i);
     if (castMatch) {
       const spellName = castMatch[1].trim();
-      const spellLevel = castMatch[2] ? parseInt(castMatch[2], 10) : null;
-      const knownSpell = state.knownSpells.find(s => s.name.toLowerCase() === spellName.toLowerCase() || s.name.toLowerCase().includes(spellName.toLowerCase()));
-      if (!knownSpell) {
-        dispatch('ADD_SYSTEM', { text: `You don't know the spell "${spellName}".` });
-        return;
-      }
-      if (!knownSpell.prepared) {
-        dispatch('ADD_SYSTEM', { text: `${knownSpell.name} is not prepared. Prepare it first.` });
-        return;
-      }
-      const useLevel = spellLevel || knownSpell.level || 0;
-      if (useLevel > 0) {
-        const slot = state.spellSlots[`level${useLevel}`];
-        if (!slot || slot.used >= slot.max) {
-          dispatch('ADD_SYSTEM', { text: `No level ${useLevel} spell slots remaining.` });
-          return;
-        }
-        dispatch('USE_SPELL_SLOT', useLevel);
-      }
-      const roll = Dice.d20();
-      dispatch('ADD_ACTION', { text: `${cmd} ${Dice.format(roll)}` });
-      await executeAction(`Cast ${knownSpell.name} (level ${useLevel})`, state);
+      const castLevel = castMatch[2] ? parseInt(castMatch[2], 10) : null;
+      await handleSpellCast(spellName, cmd, castLevel);
       return;
     }
 
@@ -1296,15 +1768,7 @@ export default function GameScreen() {
       // Check combat end
       const endResult = checkCombatEnd(updated);
       if (endResult === 'victory') {
-        const rewards = getCombatRewards(updated);
-        if (rewards.xp) dispatch('ADD_XP', rewards.xp);
-        if (rewards.gold) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: rewards.gold });
-        (rewards.items || []).forEach(item => dispatch('ADD_ITEM', item));
-        dispatch('ADD_SYSTEM', { text: `Victory! +${rewards.xp || 0} XP, +${rewards.gold || 0} gold${rewards.items?.length ? ', items: ' + rewards.items.map(i => i.name).join(', ') : ''}` });
-        if (updated.playerHp < state.character.hp) {
-          dispatch('UPDATE_CHARACTER', { hp: updated.playerHp });
-        }
-        setCombatState(null);
+        finishCombatVictory(updated);
       } else if (endResult === 'defeat') {
         dispatch('ADD_SYSTEM', { text: 'You have been defeated! Death saves begin...' });
         dispatch('RESET_DEATH_SAVES');
@@ -1460,12 +1924,73 @@ export default function GameScreen() {
 
     dispatch('CLEAR_STATUSES');
 
+    // The engine rolls the uncertain action before the narrator sees it.
+    let check = null;
+    if (!combatRef.current?.active) {
+      const inferred = inferCheck(cmd, { difficulty: state.difficulty });
+      if (inferred) {
+        const itemBonus = Object.values(state.equipment || {})
+          .filter(item => itemIsActive(item, state))
+          .flatMap(item => item.skillBonuses || [])
+          .filter(bonus => bonus.skill === inferred.skill)
+          .reduce((sum, bonus) => sum + (bonus.value || 0), 0);
+        const checkCurse = curseForCheck(state, inferred.skill);
+        if (checkCurse && !checkCurse.revealed) dispatch('REVEAL_CURSE', checkCurse.id);
+        check = rollSkillCheck({
+          character: state.character,
+          skill: inferred.skill,
+          dc: inferred.dc,
+          mode: checkCurse ? 'disadvantage' : 'normal',
+          bonus: itemBonus,
+          proficiencyBonus: state.proficiencyBonus,
+          skillProficiencies: state.skillProficiencies,
+          skillExpertise: state.skillExpertise,
+        });
+        pushRoll(check, `${check.label} check`);
+      }
+    }
+
     const roll = Dice.consume() || Dice.d20();
-    const rollStr = Dice.format(roll);
+    const rollStr = check ? `[d20: ${check.natural}]` : Dice.format(roll);
+    dispatch('TICK_BUFFS');
     dispatch('ADD_ACTION', { text: rollStr ? `${cmd} ${rollStr}` : cmd });
 
-    await executeAction(cmd, state);
-  }, [state, dispatch, executeAction, checkAchievement]);
+    await executeAction(cmd, state, { check });
+  }, [state, dispatch, executeAction, checkAchievement, pushRoll, handleDiceCommand, handleItemCommand, handleLootCommand, handleSpellCast, finishCombatVictory]);
+
+  useEffect(() => {
+    const onCommand = (event) => {
+      const command = event.detail?.command || event.detail;
+      if (typeof command === 'string' && command.trim()) handleCommand(command);
+    };
+    const onItemUse = (event) => {
+      const itemId = event.detail?.itemId;
+      if (itemId) handleItemUse(itemId);
+    };
+    const onPanel = (event) => {
+      const tab = event.detail?.tab;
+      if (tab) openPanel(tab);
+    };
+    const onToggle = (event) => {
+      switch (event.detail?.what) {
+        case 'hints': setShowHints(v => !v); break;
+        case 'oracle': setShowOracle(v => !v); break;
+        case 'context': setShowContext(v => !v); break;
+        case 'journal': setShowJournal(v => !v); break;
+        default: break;
+      }
+    };
+    window.addEventListener('arcane-command', onCommand);
+    window.addEventListener('arcane-use-item', onItemUse);
+    window.addEventListener('arcane-panel', onPanel);
+    window.addEventListener('arcane-toggle', onToggle);
+    return () => {
+      window.removeEventListener('arcane-command', onCommand);
+      window.removeEventListener('arcane-use-item', onItemUse);
+      window.removeEventListener('arcane-panel', onPanel);
+      window.removeEventListener('arcane-toggle', onToggle);
+    };
+  }, [handleCommand, handleItemUse, openPanel]);
 
   // Regenerate
   const handleRegenerate = useCallback(async () => {
@@ -1631,6 +2156,18 @@ export default function GameScreen() {
                 <div key={i} className="combat-log-entry">{entry.narrative}</div>
               ))}
             </div>
+            {isPlayerTurn(combatState) && (
+              <div className="combat-actions">
+                {[
+                  ['attack', 'Attack'], ['defend', 'Defend'], ['dodge', 'Dodge'],
+                  ['disengage', 'Disengage'], ['dash', 'Dash'], ['flee', 'Flee'],
+                ].map(([action, label]) => (
+                  <button key={action} className="btn-tiny combat-action-btn" onClick={() => handleCommand(action)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {!isPlayerTurn(combatState) && (
               <button className="btn-primary combat-next-btn" onClick={() => {
                 const result = executeMonsterTurn(combatRef.current);
@@ -1640,12 +2177,7 @@ export default function GameScreen() {
                 dispatch('ADD_SYSTEM', { text: result.narrative || 'The enemy acts.' });
                 const endResult = checkCombatEnd(updated);
                 if (endResult === 'victory') {
-                  const rewards = getCombatRewards(updated);
-                  if (rewards.xp) dispatch('ADD_XP', rewards.xp);
-                  if (rewards.gold) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: rewards.gold });
-                  dispatch('ADD_SYSTEM', { text: `Victory! +${rewards.xp || 0} XP` });
-                  if (updated.playerHp < state.character.hp) dispatch('UPDATE_CHARACTER', { hp: updated.playerHp });
-                  setCombatState(null);
+                  finishCombatVictory(updated);
                 } else if (endResult === 'defeat') {
                   dispatch('ADD_SYSTEM', { text: 'Defeated!' });
                   dispatch('RESET_DEATH_SAVES');
@@ -1696,6 +2228,9 @@ export default function GameScreen() {
       )}
       {state.activeModal === 'achievements' && (
         <AchievementsModal onClose={() => dispatch('SET_MODAL', null)} />
+      )}
+      {state.activeModal === 'dice' && (
+        <DiceTray onClose={() => dispatch('SET_MODAL', null)} />
       )}
       {!state.tutorialSeen && (
         <TutorialOverlay onClose={() => dispatch('SET_TUTORIAL_SEEN')} />

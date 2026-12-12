@@ -44,6 +44,16 @@ export async function narrateWithRetry(state, action, options = {}, maxRetries =
   throw lastError;
 }
 
+function checkPrompt(check) {
+  if (!check) return '';
+  return `\n[DICE CHECK - FINAL, DO NOT REROLL]\n${check.label || check.skill || check.ability}: d20(${check.natural}) ${(check.modifier ?? 0) >= 0 ? '+' : ''}${check.modifier ?? 0} = ${check.total} vs DC ${check.dc} - ${check.success ? 'SUCCESS' : 'FAILURE'}${check.criticalSuccess ? ' (natural 20: critical success)' : ''}${check.criticalFailure ? ' (natural 1: critical failure)' : ''}. Narrate this exact outcome.\n`;
+}
+
+function spellPrompt(spellCast) {
+  if (!spellCast?.summary) return '';
+  return `\n[SPELL CAST - FINAL]\n${spellCast.summary}\n`;
+}
+
 // --- narrateStreamWithRetry ---
 export function narrateStreamWithRetry(state, action, options = {}, maxRetries = 2) {
   const { onChunk, onDone, onError } = options;
@@ -56,6 +66,8 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
     if (aborted || completed) return;
 
     const stream = narrateStream(state, action, {
+      check: options.check,
+      spellCast: options.spellCast,
       onChunk: (chunk, fullText) => {
         if (aborted || completed) return;
         lastFullText = fullText;
@@ -112,7 +124,7 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
 }
 
 // --- narrateStream ---
-export function narrateStream(state, action, { onChunk, onDone, onError } = {}) {
+export function narrateStream(state, action, { onChunk, onDone, onError, check, spellCast } = {}) {
   const config = getConfig();
   const { baseUrl } = config;
   const { story, character, history, turn, currentLocation, inventory,
@@ -179,7 +191,7 @@ Conditions: ${(conditions || []).map(c => c.name).join(', ') || 'none'}.
 Spell slots: ${spellSlots ? Object.entries(spellSlots).filter(([,s]) => s.max > 0).map(([k,s]) => `${k}:${s.max - s.used}/${s.max}`).join(' ') : 'none'}.
 Prepared spells: ${(knownSpells || []).filter(s => s.prepared).map(s => s.name).join(', ') || 'none'}.
 ${readyAction ? `Ready: ${readyAction.action} when ${readyAction.trigger}. ` : ''}${socialCombat ? `In social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}]. ` : ''}
-${playerBackground}${sceneFrame}
+${playerBackground}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}
 Recent history:
 ${recentHistory || 'Game just started.'}
 
@@ -250,7 +262,7 @@ Respond as Game Master following all rules.` },
 }
 
 // --- narrate ---
-export async function narrate(state, action) {
+export async function narrate(state, action, { check, spellCast } = {}) {
   const { story, character, history, turn, currentLocation, inventory,
     sceneType, difficulty, narrativeVerbosity, act, quests,
     companions, reputation, timeOfDay, weather,
@@ -301,7 +313,7 @@ Conditions: ${(conditions || []).map(c => c.name).join(', ') || 'none'}.
 Spell slots: ${spellSlots ? Object.entries(spellSlots).filter(([,s]) => s.max > 0).map(([k,s]) => `${k}:${s.max - s.used}/${s.max}`).join(' ') : 'none'}.
 Prepared spells: ${(knownSpells || []).filter(s => s.prepared).map(s => s.name).join(', ') || 'none'}.
 ${readyAction ? `Ready: ${readyAction.action} when ${readyAction.trigger}. ` : ''}${socialCombat ? `In social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}]. ` : ''}
-${playerBackground}${sceneFrame}
+${playerBackground}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}
 Recent history:
 ${recentHistory || 'Game just started.'}
 
