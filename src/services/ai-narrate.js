@@ -1,5 +1,6 @@
 import { getConfig, apiCall, buildChatBody, buildHeaders, PROVIDERS } from './ai-config';
 import { buildSystemPrompt } from './ai-prompt';
+import { itemPromptLabel } from './item-generator';
 
 // --- Sleep helper ---
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -142,7 +143,7 @@ export function narrateStream(state, action, { onChunk, onDone, onError, check, 
     `${h.type === 'action' ? '> ' : ''}${h.text}`
   ).join('\n');
 
-  const invList = inventory.map(i => `${i.name}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
+  const invList = inventory.map(i => `${itemPromptLabel(i)}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
 
   const verbosityMap = { classic: 350, enhanced: 800, literary: 1400 };
   const tempMap = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
@@ -278,7 +279,7 @@ export async function narrate(state, action, { check, spellCast } = {}) {
     `${h.type === 'action' ? '> ' : ''}${h.text}`
   ).join('\n');
 
-  const invList = inventory.map(i => `${i.name}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
+  const invList = inventory.map(i => `${itemPromptLabel(i)}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
 
   const verbosityMap = { classic: 350, enhanced: 800, literary: 1400 };
   const tempMap = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };

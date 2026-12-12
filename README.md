@@ -88,6 +88,7 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - **Spellbook (B)** — known spells, prepared state, slots, spell attack bonus/save DC, cast from the panel or chat, upcasting, cantrip scaling, concentration, damage/healing/save/buff effects
 - **Loot** — generated magic items from combat, `/loot`, `roll item`, `roll loot`, `roll curse`, and the Dice Tray
 - **Item cards** — rarity, effects, charges, value, history, curse warnings, Identify/Attune/Use/Drop actions
+- **Unidentified loot** — generated items start unidentified. The story may say only that an item or container was found; names, rarity, effects, charges, value, curses and magic are hidden until Identify or attunement. Inspecting the item shows only container, color, smell and visible markings; the narrator is explicitly forbidden from hinting (“you sense it is magical”, “it looks valuable”, “it might heal”)
 
 ### Voice & Media
 - **TTS output** — Web Speech API narration with stop control

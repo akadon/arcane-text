@@ -2339,3 +2339,5 @@ kbd {
 .story-page-meta { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; margin-bottom: 6px; }
 .story-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--text2); font-size: 11px; }
 .story-pager span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-appearance { color: var(--text2); font-size: 12px; line-height: 1.4; display: flex; flex-direction: column; gap: 2px; }
+.inv-unknown-note { color: var(--text2); font-size: 10px; font-style: italic; align-self: center; }

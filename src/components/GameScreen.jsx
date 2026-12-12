@@ -16,13 +16,13 @@ import DeathSaves from './DeathSaves';
 import RestModal from './RestModal';
 import { narrateWithRetry, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, stripNarrativeArtifacts, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
 import { inferCheck, parseDiceCommand, rollSkillCheck, rollSavingThrow, rollExpression, rollD20, describeCheck } from '../services/dice-engine';
-import { generateLoot, generateCursedItem, identifyItem, itemIsActive, generateItem as generateRandomItem } from '../services/item-generator';
+import { generateLoot, generateCursedItem, identifyItem, itemIsActive, lootLabel, generateItem as generateRandomItem } from '../services/item-generator';
 import { castSpell, canCastSpell, getSpell } from '../services/spellbook';
 import { activeCurses, curseForCheck, resolveDawnCurses, resolveRestCurses, resolveKillCurses, canUnequipItem } from '../services/curses';
 import { setAmbient } from '../services/ambient';
 import { effectiveCharacter, effectiveStats, skillBonus, saveBonus, damageResistances } from '../services/equipment';
 import { CONTENT_COUNTS, getContentLibrary, getRandomPlace } from '../services/content';
-import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
+import { getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
 import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus } from '../services/character-systems';
 import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, nextTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
 import { generateShop, getBuyPrice, getSellPrice, canAfford } from '../services/economy';
@@ -338,7 +338,9 @@ export default function GameScreen() {
           checkCodexMilestone();
           break;
         case 'ITEM':
-          generateItem(currentState, u.description).then(item => { if (item) dispatch('ADD_ITEM', item); });
+          generateItem(currentState, u.description).then(item => {
+            if (item) dispatch('ADD_ITEM', { ...item, identified: false });
+          });
           break;
         case 'XP': {
           const actMult = currentState.act === 3 ? 2 : currentState.act === 2 ? 1.5 : 1;
@@ -432,14 +434,14 @@ export default function GameScreen() {
           dispatch('ADJUST_RESOURCE', { resource: u.name, delta: u.delta });
           break;
         case 'LOOT': {
-          const lootItems = rollLoot(u.rarity || 'common', 1);
+          const loot = generateLoot({ level: currentState.level, rarity: u.rarity });
+          const lootItems = loot.items;
           for (const item of lootItems) {
             dispatch('ADD_ITEM', item);
           }
-          if (u.gold > 0 || (lootItems[0]?.gold)) {
-            dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: u.gold || lootItems[0]?.gold || 0 });
-          }
-          dispatch('ADD_SYSTEM', { text: `Found: ${lootItems.map(i => i.name).join(', ')}${u.gold ? ` + ${u.gold} gold` : ''}` });
+          const gold = u.gold || loot.gold || 0;
+          if (gold > 0) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: gold });
+          dispatch('ADD_SYSTEM', { text: `Found: ${lootItems.map(i => lootLabel(i)).join(', ') || 'an item'}${gold ? ` + ${gold} gold` : ''}` });
           if (currentState.inventory.length >= 20) checkAchievement('collector');
           break;
         }
@@ -666,8 +668,8 @@ export default function GameScreen() {
     // Auto-sync inventory: detect items acquired through natural language
     const acquired = detectAcquiredItems(text, currentState.inventory);
     for (const found of acquired) {
-      dispatch('ADD_ITEM', found.item);
-      dispatch('ADD_SYSTEM', { text: `Acquired: ${found.item.name}` });
+      dispatch('ADD_ITEM', { ...found.item, identified: false });
+      dispatch('ADD_SYSTEM', { text: `Acquired: ${lootLabel({ ...found.item, identified: false })}` });
     }
 
     // Detect used/consumed items
@@ -683,7 +685,7 @@ export default function GameScreen() {
     const itemMatch = text.match(/\[ITEM\]\s*(.+)/i);
     if (itemMatch) {
       generateItem(currentState, itemMatch[1]).then(item => {
-        if (item) dispatch('ADD_ITEM', item);
+        if (item) dispatch('ADD_ITEM', { ...item, identified: false });
       });
     }
 
@@ -961,7 +963,7 @@ export default function GameScreen() {
     if (rewards.xp) dispatch('ADD_XP', rewards.xp);
     if (rewards.gold) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: rewards.gold });
     (rewards.items || []).forEach(item => dispatch('ADD_ITEM', item));
-    dispatch('ADD_SYSTEM', { text: `Victory! +${rewards.xp || 0} XP, +${rewards.gold || 0} gold${rewards.items?.length ? `, loot: ${rewards.items.map(i => `${i.name} (${i.rarity})`).join(', ')}` : ''}` });
+    dispatch('ADD_SYSTEM', { text: `Victory! +${rewards.xp || 0} XP, +${rewards.gold || 0} gold${rewards.items?.length ? `, loot: ${rewards.items.map(i => lootLabel(i)).join(', ')}` : ''}` });
     if (updated.playerHp < state.character.hp) dispatch('UPDATE_CHARACTER', { hp: updated.playerHp });
     const killCurses = resolveKillCurses(state, {
       character: effectiveCharacter(state),
@@ -1308,16 +1310,16 @@ export default function GameScreen() {
       const loot = generateLoot({ level: state.level, rarity });
       loot.items.forEach(item => dispatch('ADD_ITEM', item));
       if (loot.gold) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: loot.gold });
-      const text = `Loot: ${loot.items.map(i => `${i.name} (${i.rarity})`).join(', ') || 'no items'}${loot.gold ? ` + ${loot.gold} gold` : ''}.`;
+      const text = `Loot: ${loot.items.map(i => lootLabel(i)).join(', ') || 'no items'}${loot.gold ? ` + ${loot.gold} gold` : ''}.`;
       pushRoll({ label: 'Treasure', kind: 'loot', total: loot.gold, detail: text }, 'Treasure');
       return true;
     }
     const item = kind === 'curse'
       ? generateCursedItem({ level: state.level, rarity, identified: false })
       : generateRandomItem({ level: state.level, rarity, type: kind === 'trinket' ? 'trinket' : undefined });
-    dispatch('ADD_ITEM', item);
-    const text = `Found ${item.name} (${item.rarity})${kind === 'curse' ? ' — unidentified, and cold to the touch' : ''}.`;
-    pushRoll({ label: kind === 'curse' ? 'Cursed item' : 'Random item', kind: 'item', total: 0, detail: text, item }, kind === 'curse' ? 'Cursed item' : 'Random item');
+    dispatch('ADD_ITEM', { ...item, identified: false });
+    const text = `Found an unidentified item${kind === 'curse' ? ' — cold to the touch' : ''}.`;
+    pushRoll({ label: kind === 'curse' ? 'Cursed item' : 'Random item', kind: 'item', total: 0, detail: text, item: { ...item, identified: false } }, kind === 'curse' ? 'Cursed item' : 'Random item');
     return true;
   }, [state, dispatch, pushRoll]);
 
@@ -1922,6 +1924,10 @@ export default function GameScreen() {
       const idx = state.inventory.findIndex(i => i.name.toLowerCase() === itemName.toLowerCase());
       if (idx < 0) { dispatch('ADD_SYSTEM', { text: `You don't have "${itemName}".` }); return; }
       const item = state.inventory[idx];
+      if (item.identified === false) {
+        dispatch('ADD_SYSTEM', { text: 'You do not know what this item is. Identify it before selling it.' });
+        return;
+      }
       const price = getSellPrice(item);
       dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: Math.floor(price) });
       dispatch('REMOVE_ITEM', item.id || idx);

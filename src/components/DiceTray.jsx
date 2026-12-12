@@ -4,7 +4,7 @@ import {
   ABILITIES, ABILITY_NAMES, SKILL_LABELS, describeCheck, rollD20, rollDie,
   rollExpression, rollSavingThrow, rollSkillCheck,
 } from '../services/dice-engine';
-import { generateCursedItem, generateItem, generateLoot } from '../services/item-generator';
+import { generateCursedItem, generateItem, generateLoot, lootLabel } from '../services/item-generator';
 
 const DICE = [4, 6, 8, 10, 12, 20, 100];
 
@@ -86,7 +86,8 @@ export default function DiceTray({ onClose }) {
 
   const addItem = (item, note) => {
     dispatch('ADD_ITEM', item);
-    const detail = `${item.name} (${item.rarity}${item.curse ? ', cursed' : ''})${note ? ` — ${note}` : ''}`;
+    const identified = item.identified !== false;
+    const detail = `${identified ? `${item.name} (${item.rarity}${item.curse ? ', cursed' : ''})` : 'an unidentified item'}${note ? ` — ${note}` : ''}`;
     const entry = { label: 'Random item', kind: 'item', total: 0, detail, item };
     dispatch('ADD_DICE_ROLL', entry);
     dispatch('ADD_SYSTEM', { text: `🎲 ${detail}` });
@@ -95,18 +96,18 @@ export default function DiceTray({ onClose }) {
 
   const rollItem = () => addItem(generateItem({ level: state.level }), 'added to inventory');
 
-  const rollTrinket = () => addItem(generateItem({ type: 'trinket', level: state.level }), 'a curious trinket');
+  const rollTrinket = () => addItem(generateItem({ type: 'trinket', level: state.level }), 'a curious item');
 
   const rollCursed = () => {
     const item = generateCursedItem({ level: state.level, identified: false });
-    addItem(item, 'unidentified — something feels wrong');
+    addItem(item, 'added to inventory');
   };
 
   const rollLoot = () => {
     const loot = generateLoot({ level: state.level });
     loot.items.forEach(item => dispatch('ADD_ITEM', item));
     if (loot.gold > 0) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: loot.gold });
-    const detail = `Loot: ${loot.items.map(i => `${i.name} (${i.rarity})`).join(', ') || 'no items'} + ${loot.gold} gold`;
+    const detail = `Loot: ${loot.items.map(i => lootLabel(i)).join(', ') || 'no items'} + ${loot.gold} gold`;
     const entry = { label: 'Treasure', kind: 'loot', total: loot.gold, detail, items: loot.items };
     dispatch('ADD_DICE_ROLL', entry);
     dispatch('ADD_SYSTEM', { text: `🎲 ${detail}` });
@@ -176,9 +177,15 @@ export default function DiceTray({ onClose }) {
               <p>{result.detail}</p>
               {result.item && (
                 <div className="dice-result-item">
-                  <span>{result.item.icon} {result.item.name}</span>
-                  <span className="rarity">{result.item.rarity}</span>
-                  {result.item.curse && <span className="curse-badge">Cursed?</span>}
+                  {result.item.identified === false ? (
+                    <span>❔ Unidentified item</span>
+                  ) : (
+                    <>
+                      <span>{result.item.icon} {result.item.name}</span>
+                      <span className="rarity">{result.item.rarity}</span>
+                      {result.item.curse && <span className="curse-badge">Cursed?</span>}
+                    </>
+                  )}
                 </div>
               )}
             </div>

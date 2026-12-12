@@ -80,6 +80,67 @@ const TYPE_SLOTS = {
   wand: 'mainhand', staff: 'mainhand', potion: 'none', scroll: 'none', trinket: 'none',
 };
 
+const CONTAINERS = {
+  potion: ['a stoppered glass vial', 'a clay flask sealed with wax', 'a dented iron hip flask', 'a corked green bottle', 'a small ceramic jar'],
+  scroll: ['a rolled parchment in a leather case', 'a folded sheet of stiff paper', 'a clay tablet wrapped in cloth', 'a sealed scroll tube'],
+  weapon: ['a blade wrapped in oilcloth', 'a long bundle of stained canvas', 'a weapon in a plain leather scabbard'],
+  armor: ['a bundle of padded cloth', 'an oil-darkened leather parcel', 'a strapped wooden crate'],
+  shield: ['a round bundle wrapped in hide', 'a shield covered by a travel cloth'],
+  ring: ['a small velvet pouch', 'a knotted leather pouch', 'a tiny wooden box'],
+  amulet: ['a small velvet pouch', 'a cloth-wrapped bundle', 'a hinged wooden case'],
+  cloak: ['a folded bundle of heavy cloth', 'a cloth-wrapped parcel'],
+  boots: ['a pair of cloth-wrapped boots', 'a tied leather bundle'],
+  gloves: ['a small cloth bundle', 'a pair of wrapped gloves'],
+  belt: ['a coiled leather belt', 'a cloth-wrapped strap'],
+  helm: ['a cloth-wrapped helmet shape', 'a padded bundle'],
+  wand: ['a cloth-wrapped rod', 'a slim wooden case', 'a bundle of oiled linen'],
+  staff: ['a long cloth-wrapped staff', 'a walking stick with a covered tip'],
+  trinket: ['a small drawstring pouch', 'a cloth-wrapped curio', 'a tiny wooden box'],
+};
+
+const APPEARANCE_COLORS = ['amber', 'pale green', 'clear', 'black', 'silver', 'rust-red', 'milky white', 'deep blue', 'dull gold', 'ash grey'];
+const APPEARANCE_SMELLS = ['sharp and chemical', 'faintly sweet', 'metallic', 'of old leather', 'of dust and incense', 'of wet stone'];
+const APPEARANCE_MARKS = ['a hairline crack in the seal', 'a faded maker’s mark', 'a scratched-out sigil', 'a scrap of blank label', 'a knot of old twine', 'a smear of dark wax'];
+
+function buildAppearance(baseType) {
+  const containers = CONTAINERS[baseType] || CONTAINERS.trinket;
+  const container = pick(containers);
+  const color = pick(APPEARANCE_COLORS);
+  const smell = pick(APPEARANCE_SMELLS);
+  const marks = pick(APPEARANCE_MARKS);
+  const isLiquid = baseType === 'potion';
+  const summary = `${container}${isLiquid ? ` holding a ${color} liquid` : ` with a ${color} finish`}, ${smell}; ${marks}`;
+  return { container, color, smell, marks, summary };
+}
+
+export function itemDisplayName(item) {
+  return item?.identified === false ? 'Unidentified item' : (item?.name || 'item');
+}
+
+export function itemAppearanceSummary(item) {
+  return item?.appearance?.summary || item?.appearanceSummary || '';
+}
+
+export function itemVisibilityLabel(item) {
+  if (!item) return 'an item';
+  if (item.identified === false) {
+    const appearance = itemAppearanceSummary(item);
+    return `unidentified item${appearance ? ` (observable only: ${appearance})` : ''}`;
+  }
+  return item.name;
+}
+
+export function lootLabel(item) {
+  return item?.identified === false ? 'an unidentified item' : (item?.name || 'an item');
+}
+
+export function itemPromptLabel(item) {
+  if (item?.identified === false) {
+    return `${itemVisibilityLabel(item)} — do NOT name it, rate it, hint at magic, or explain its effects; describe only container/color/smell/marks if the player explicitly examines it`;
+  }
+  return item?.name || 'item';
+}
+
 const PREFIXES = [
   { word: 'Ember', tags: ['fire'], damageType: 'fire' },
   { word: 'Cinder', tags: ['fire'], damageType: 'fire' },
@@ -232,7 +293,7 @@ function CURSE_RARITIES(rarity, roll) {
 }
 
 export function generateItem({
-  rarity, type = 'any', theme, cursed, level = 1, name, identified = true,
+  rarity, type = 'any', theme, cursed, level = 1, name, identified = false,
 } = {}) {
   const resolvedRarity = RARITY_ORDER.includes(String(rarity || '').toLowerCase())
     ? String(rarity).toLowerCase()
@@ -272,6 +333,7 @@ export function generateItem({
     charges: null,
     curse: null,
     warning: '',
+    appearance: buildAppearance(baseType),
     history: '',
     creator: '',
     value: 0,
@@ -359,7 +421,7 @@ export function generateLoot({ level = 1, cr = 0, rarity, count = 1, theme, type
 
 export function generateShopMagic(level = 1, count = 3) {
   return Array.from({ length: count }, () => {
-    const item = generateItem({ rarity: rollRarity(Math.max(1, level - 2)), level });
+    const item = generateItem({ rarity: rollRarity(Math.max(1, level - 2)), level, identified: true });
     item.price = itemPrice(item);
     return item;
   });
@@ -387,6 +449,7 @@ export function itemEffectsForPrompt(state) {
   const equipment = Object.values(state.equipment || {}).filter(Boolean);
   const active = equipment.filter(item => itemIsActive(item, state));
   const lines = active.map(item => {
+    if (item.identified === false) return `${itemPromptLabel(item)} (equipped; properties unknown)`;
     const effects = (item.effects || []).map(e => e.description).join(' ');
     const lore = item.aiPrompt ? ` Lore seed (fill placeholders): ${item.aiPrompt}` : '';
     return `${item.name}${item.attackBonus ? ` (+${item.attackBonus} attack)` : ''}${item.acBonus ? ` (+${item.acBonus} AC)` : ''}${effects ? `: ${effects}` : ''}${lore}`;

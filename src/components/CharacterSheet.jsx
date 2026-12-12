@@ -1,5 +1,6 @@
 import { useGame } from '../context/GameContext';
 import { CONDITIONS_REF } from '../services/systems';
+import { itemDisplayName } from '../services/item-generator';
 import { SKILLS, getSkillModifier } from '../services/character-systems';
 
 export default function CharacterSheet() {
@@ -288,10 +289,14 @@ export default function CharacterSheet() {
             <div key={slot} className="equip-mini-row">
               <span className="equip-mini-slot">{slot}</span>
               <span className="equip-mini-item">
-                {item.name}
-                <span className={`rarity rarity-${(item.rarity || 'common').replace(/\s+/g, '-')}`}>{item.rarity}</span>
-                {(state.attunedItems || []).includes(item.id) && <span className="attuned-badge">Attuned</span>}
-                {(state.curses || []).some(c => c.itemId === item.id && !c.removed) && <span className="curse-badge">Cursed</span>}
+                {itemDisplayName(item)}
+                {item.identified !== false && (
+                  <>
+                    <span className={`rarity rarity-${(item.rarity || 'common').replace(/\s+/g, '-')}`}>{item.rarity}</span>
+                    {(state.attunedItems || []).includes(item.id) && <span className="attuned-badge">Attuned</span>}
+                    {(state.curses || []).some(c => c.itemId === item.id && !c.removed) && <span className="curse-badge">Cursed</span>}
+                  </>
+                )}
               </span>
             </div>
           ))}

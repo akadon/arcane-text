@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { getCraftableRecipes } from '../services/systems';
-import { identifyItem } from '../services/item-generator';
+import { identifyItem, itemAppearanceSummary } from '../services/item-generator';
 import { canUnequipItem } from '../services/curses';
 
 export default function Inventory() {
@@ -10,7 +10,7 @@ export default function Inventory() {
   const [showCrafting, setShowCrafting] = useState(false);
   const [expanded, setExpanded] = useState(null);
 
-  const tabs = ['All', 'Weapon', 'Armor', 'Consumable', 'Quest'];
+  const tabs = ['All', 'Weapon', 'Armor', 'Consumable', 'Quest', 'Unknown'];
   const inventory = state.inventory || [];
   const materials = state.craftingMaterials || [];
   const resources = state.resources || {};
@@ -22,7 +22,9 @@ export default function Inventory() {
 
   const filtered = filter === 'All'
     ? allItems
-    : allItems.filter(i => i.type?.toLowerCase() === filter.toLowerCase());
+    : filter === 'Unknown'
+      ? allItems.filter(i => i.identified === false)
+      : allItems.filter(i => i.identified !== false && i.type?.toLowerCase() === filter.toLowerCase());
 
   const getEquippedForSlot = (slot) => equipment[slot];
 
@@ -153,16 +155,17 @@ export default function Inventory() {
           return (
             <div
               key={item.id}
-              className={`inv-item ${equipped ? 'equipped' : ''} ${attuned ? 'attuned' : ''} ${curse ? 'cursed' : ''} ${isExpanded ? 'expanded' : ''}`}
+              data-item-id={item.id}
+              className={`inv-item ${equipped ? 'equipped' : ''} ${attuned && !unidentified ? 'attuned' : ''} ${curse && !unidentified ? 'cursed' : ''} ${isExpanded ? 'expanded' : ''}`}
               onClick={() => setExpanded(isExpanded ? null : item.id)}
             >
               <div className="inv-item-header">
                 <span className="inv-item-name">
-                  {item.icon ? `${item.icon} ` : ''}{unidentified ? `Unidentified ${item.category || 'item'}` : item.name}
+                  {unidentified ? '❔ Unidentified item' : `${item.icon ? `${item.icon} ` : ''}${item.name}`}
                 </span>
-                {item.rarity && <span className={`rarity rarity-${item.rarity.replace(/\s+/g, '-')}`}>{item.rarity}</span>}
-                {attuned && <span className="attuned-badge">Attuned</span>}
-                {curse && <span className="curse-badge" title={curse.revealed ? curse.description : (curse.warning || 'A hidden curse')}>Cursed</span>}
+                {!unidentified && item.rarity && <span className={`rarity rarity-${item.rarity.replace(/\s+/g, '-')}`}>{item.rarity}</span>}
+                {!unidentified && attuned && <span className="attuned-badge">Attuned</span>}
+                {!unidentified && curse && <span className="curse-badge" title={curse.revealed ? curse.description : (curse.warning || 'A hidden curse')}>Cursed</span>}
               </div>
               {unidentified ? (
                 <div className="inv-item-desc">Its properties are unknown. Use Identify or study it during a rest.</div>
@@ -196,12 +199,19 @@ export default function Inventory() {
                 {unidentified && (
                   <button className="btn-tiny" onClick={() => handleIdentify(item)}>Identify</button>
                 )}
+                {unidentified && <span className="inv-unknown-note">Properties unknown</span>}
                 {canUse && <button className="btn-tiny" onClick={() => handleUse(item)}>Use</button>}
                 <button className="btn-tiny danger" onClick={() => handleDrop(item)}>Drop</button>
               </div>
 
               {isExpanded && (
                 <div className="inv-item-details">
+                  {unidentified && (
+                    <div className="inv-appearance">
+                      <span className="inv-detail-label">Appearance</span>
+                      <span>{itemAppearanceSummary(item) || 'A nondescript container. Its contents and purpose are unknown.'}</span>
+                    </div>
+                  )}
                   {!unidentified && (item.effects || []).length > 0 && (
                     <div className="inv-effects">
                       <span className="inv-detail-label">Effects</span>
@@ -210,7 +220,7 @@ export default function Inventory() {
                       ))}
                     </div>
                   )}
-                  {item.spells?.length > 0 && (
+                  {!unidentified && item.spells?.length > 0 && (
                     <div className="inv-effects">
                       <span className="inv-detail-label">Magic</span>
                       {item.spells.map((s, i) => (
@@ -218,19 +228,21 @@ export default function Inventory() {
                       ))}
                     </div>
                   )}
-                  {curse && (
+                  {!unidentified && curse && (
                     <div className="inv-curse">
                       <span className="inv-detail-label">Curse</span>
                       <span>{curse.revealed ? curse.description : `Warning: ${curse.warning || 'something is wrong with this item'}`}</span>
                     </div>
                   )}
-                  {item.requiresAttunement && !attuned && (
+                  {!unidentified && item.requiresAttunement && !attuned && (
                     <div className="inv-attune-note">Attune to unlock this item's magic. Attuned items count toward the 3-item limit.</div>
                   )}
-                  <div className="inv-meta-row">
-                    {item.value ? <span>Value: {item.value} gp</span> : null}
-                    {item.history ? <span>{item.history}</span> : null}
-                  </div>
+                  {!unidentified && (
+                    <div className="inv-meta-row">
+                      {item.value ? <span>Value: {item.value} gp</span> : null}
+                      {item.history ? <span>{item.history}</span> : null}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

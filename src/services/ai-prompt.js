@@ -110,7 +110,7 @@ export function compressStateForContext(state, maxTokens = 2000) {
   }
 
   // Key inventory items only (equipped, named, or magical)
-  const keyItems = (inventory || []).filter(i => i.equipped || i.rarity === 'uncommon' || i.rarity === 'rare' || i.rarity === 'epic' || i.type === 'quest');
+  const keyItems = (inventory || []).filter(i => i.identified !== false && (i.equipped || i.rarity === 'uncommon' || i.rarity === 'rare' || i.rarity === 'epic' || i.type === 'quest'));
   if (keyItems.length > 0) {
     add(`Key items: ${keyItems.map(i => i.name).join(', ')}`);
   }
@@ -187,7 +187,7 @@ export function buildMinimalPrompt(state, action) {
   lines.push(`Scene: ${state.sceneType || 'exploration'}`);
 
   // Inventory summary
-  const inv = (state.inventory || []).map(i => i.name).join(', ') || 'nothing';
+  const inv = (state.inventory || []).map(i => itemPromptLabel(i)).join(', ') || 'nothing';
   lines.push(`Inventory: ${inv}`);
 
   // Active conditions
@@ -264,7 +264,7 @@ export function compressWorldState(state) {
 }
 
 import { curseLinesForPrompt } from './curses';
-import { itemEffectsForPrompt } from './item-generator';
+import { itemEffectsForPrompt, itemPromptLabel } from './item-generator';
 
 // --- buildSystemPrompt ---
 export function buildSystemPrompt(story, character, state) {
@@ -448,7 +448,7 @@ ${story.startPrompt}
 - After combat, consult loot tables based on enemy difficulty: common (d100 < 75), uncommon (75-94), rare (95-99), epic (100).
 - Gold found scales with difficulty and act.
 - Shops have dynamic pricing based on faction reputation and local scarcity.
-- Output loot: [LOOT] rarity:common item:"Iron Dagger" gold:10
+- Output loot as unidentified unless the player has identified it: [LOOT] rarity:common item:"unidentified item" gold:10
 
 [DICE ROLL TRANSPARENCY]
 - When a skill check, attack, or save is made, output the DC, the roll result, and the modifier explicitly:
@@ -668,6 +668,12 @@ ${Object.keys(classes).length > 1 ? `- Multiclass levels: ${Object.entries(class
 - Narration should be ACTION and CONSEQUENCE. What happens, what changes, what NPCs say.
 - Do NOT write atmospheric filler about weather or crowds — those are in the HUD.
 
+[UNIDENTIFIED ITEMS — ABSOLUTE RULE]
+- Items marked unidentified are unknown. NEVER state or hint at their true name, rarity, value, magic, charges, curse, effects or purpose.
+- When such an item is found, say only that an item or container was found. Do not describe its color, contents, smell or markings unless the player explicitly asks to examine it.
+- If the player examines it, describe ONLY the container, color, smell, weight, visible markings and texture. Do not infer function. "You sense it is magical", "it looks valuable" and "it might be healing" are forbidden hints.
+- Identification happens only through the Identify spell, an explicit identify action, attunement, or the Inventory's Identify button. Until then, use "unidentified item" in prose and JSON.
+
 [DICE & CHECKS]
 - The game engine rolls every ability check, saving throw, attack, and damage roll. A [DICE CHECK] block in the user message is authoritative: narrate its outcome exactly. Never reroll, ignore, or contradict it.
 - Natural 20 is a critical success; natural 1 is a critical failure. A failed check still moves the story forward with a complication.
@@ -691,7 +697,7 @@ Respond with prose narrative first, then append a JSON state block for any chang
   "quests": [{"title": "Quest Name", "status": "active|completed|failed", "detail": "objective text"}],
   "flags": [{"key": "flag_name", "value": "value"}],
   "npcs": [{"name": "NPC Name", "description": "brief description"}],
-  "items": ["item description"],
+  "items": ["unidentified item"],
   "xp": 10,
   "companions": [{"name": "Name", "bond": 3}],
   "reputation": [{"faction": "Faction Name", "delta": 1}],
@@ -702,7 +708,7 @@ Respond with prose narrative first, then append a JSON state block for any chang
   "endGame": true,
   "nearDeath": "consequence description",
   "deathSaves": {"success": true},
-  "loot": {"rarity": "common", "item": "Item Name", "gold": 10},
+  "loot": {"rarity": "common", "item": "unidentified item", "gold": 10},
   "condition": {"name": "poisoned", "add": true, "duration": 3},
   "resource": {"name": "rations", "delta": -1},
   "rest": {"type": "short", "interrupted": false},

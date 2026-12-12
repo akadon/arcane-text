@@ -9,6 +9,7 @@ import {
   canAfford,
   SHOP_TYPES,
 } from '../services/economy';
+import { itemDisplayName } from '../services/item-generator';
 
 export default function ShopPanel({ onClose, initialShop = null }) {
   const { state, dispatch } = useGame();
@@ -266,21 +267,24 @@ export default function ShopPanel({ onClose, initialShop = null }) {
                 <p className="shop-empty">You have nothing to sell.</p>
               )}
               {inventory.map(item => {
+                const unidentified = item.identified === false;
                 const itemKey = item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
                 const sellPrice = getSellPrice(itemKey) || (item.stats?.damage > 5 ? 5 : item.stats?.armor > 3 ? 10 : 1);
                 return (
                   <div key={item.id} className="shop-sell-item">
                     <div className="shop-sell-info">
-                      <span className="shop-sell-name">{item.name}</span>
-                      <span className="shop-sell-type">{item.type || 'misc'}</span>
-                      {item.rarity && item.rarity !== 'common' && (
+                      <span className="shop-sell-name">{itemDisplayName(item)}</span>
+                      <span className="shop-sell-type">{unidentified ? 'unknown' : (item.type || 'misc')}</span>
+                      {!unidentified && item.rarity && item.rarity !== 'common' && (
                         <span className={`rarity rarity-${item.rarity}`}>{item.rarity}</span>
                       )}
                     </div>
                     <div className="shop-sell-actions">
-                      <span className="shop-sell-price">Sell: {formatPrice(sellPrice)}</span>
+                      <span className="shop-sell-price">{unidentified ? 'Sell: ?' : `Sell: ${formatPrice(sellPrice)}`}</span>
                       <button
                         className="btn-tiny"
+                        disabled={unidentified}
+                        title={unidentified ? 'Identify it before selling' : ''}
                         onClick={() => handleSell(item)}
                       >
                         Sell

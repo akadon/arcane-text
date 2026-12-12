@@ -431,8 +431,8 @@ export function reducer(state, action) {
         ...state,
         attunedItems,
         curses,
-        equipment: Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, it?.id === itemId ? { ...it, attuned: true } : it])),
-        inventory: state.inventory.map(it => it.id === itemId ? { ...it, attuned: true } : it),
+        equipment: Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, it?.id === itemId ? { ...it, attuned: true, identified: true } : it])),
+        inventory: state.inventory.map(it => it.id === itemId ? { ...it, attuned: true, identified: true } : it),
         armorClass: armorClassWithEquipment(state, state.equipment, curses, attunedItems),
       };
     }
