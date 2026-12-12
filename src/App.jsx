@@ -15,19 +15,6 @@ export default function App() {
   }, [state.theme, state.fontSize]);
 
   const handleExport = useCallback(() => {
-    const data = {
-      character: state.character,
-      story: state.story?.title,
-      turn: state.turn,
-      level: state.level,
-      day: state.day,
-      history: state.history,
-      quests: state.quests,
-      codex: state.codex,
-      companions: state.companions,
-      reputation: state.reputation,
-      exportedAt: new Date().toISOString(),
-    };
     const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>${state.character.name}'s Adventure</title>
 <style>body{max-width:700px;margin:40px auto;font:16px/1.7 Georgia,serif;color:#2c2c2c;background:#faf8f5;padding:20px}

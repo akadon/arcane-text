@@ -1,5 +1,6 @@
+import { useState, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
-import { Store } from '../services/storage';
+import { PROVIDERS, getConfig, setProvider, setModelConfig, checkServerStatus } from '../services/ai-config';
 
 const AMBIENT_SOUNDS = [
   { id: 'none', label: 'Off', icon: '🔇' },
@@ -29,6 +30,57 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
   const { state, dispatch } = useGame();
   const { theme, fontSize, narrativeVerbosity, ambientSound } = state;
 
+  const [ai, setAi] = useState(() => getConfig());
+  const [status, setStatus] = useState({ kind: 'idle', text: '' });
+  const [dirty, setDirty] = useState(false);
+
+  const loadConfig = useCallback(() => {
+    const cfg = getConfig();
+    setAi(cfg);
+    setDirty(false);
+    return cfg;
+  }, []);
+
+  const testConnection = useCallback(async (cfg = ai) => {
+    setStatus({ kind: 'checking', text: 'Checking…' });
+    const result = await checkServerStatus({ baseUrl: cfg.baseUrl, provider: cfg.provider, apiKey: cfg.apiKey });
+    if (result.online) {
+      const model = result.model ? ` · ${result.model}` : '';
+      const ctx = result.context ? ` · ${Math.round(result.context / 1024)}K ctx` : '';
+      const models = result.models?.length ? ` · ${result.models.slice(0, 3).join(', ')}` : '';
+      setStatus({ kind: 'ok', text: `Online${model}${ctx}${models}` });
+    } else {
+      setStatus({ kind: 'error', text: `Offline — ${result.reason || 'unreachable'}` });
+    }
+    return result;
+  }, [ai]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) testConnection();
+    });
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const chooseProvider = (id) => {
+    setProvider(id);
+    const cfg = loadConfig();
+    setStatus({ kind: 'idle', text: '' });
+    testConnection(cfg);
+  };
+
+  const saveAi = () => {
+    setModelConfig({ apiKey: ai.apiKey, baseUrl: ai.baseUrl, model: ai.model });
+    setDirty(false);
+    testConnection(ai);
+    dispatch('SET_TOAST', 'AI settings saved');
+    setTimeout(() => dispatch('SET_TOAST', null), 2000);
+  };
+
+  const providerMeta = PROVIDERS[ai.provider] || {};
+  const isLocal = !!providerMeta.local;
+
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} />
@@ -39,6 +91,69 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
         </div>
 
         <div className="settings-body">
+          {/* AI provider */}
+          <div className="settings-section">
+            <span className="settings-label">AI Game Master</span>
+            <div className="ai-provider-grid">
+              {Object.entries(PROVIDERS).map(([id, p]) => (
+                <button
+                  key={id}
+                  className={`settings-opt ${ai.provider === id ? 'active' : ''}`}
+                  onClick={() => chooseProvider(id)}
+                  title={p.description || p.label}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className={`ai-status ${status.kind}`}>
+              <span className="ai-status-dot" />
+              {status.text || 'Not checked'}
+            </div>
+            {isLocal && ai.provider === 'qwen' && (
+              <div className="ai-hint">Start the model with <code>G:\start-model.bat</code>, then keep this page open.</div>
+            )}
+            <label className="ai-field">
+              <span>Endpoint</span>
+              <input
+                className="setup-input"
+                value={ai.baseUrl}
+                onChange={(e) => { setAi({ ...ai, baseUrl: e.target.value }); setDirty(true); }}
+                placeholder="http://127.0.0.1:8080/v1/chat/completions"
+                spellCheck={false}
+              />
+            </label>
+            <label className="ai-field">
+              <span>Model</span>
+              <input
+                className="setup-input"
+                value={ai.model}
+                onChange={(e) => { setAi({ ...ai, model: e.target.value }); setDirty(true); }}
+                placeholder="Qwen4-35B-A3B"
+                spellCheck={false}
+              />
+            </label>
+            {!isLocal && (
+              <label className="ai-field">
+                <span>API Key</span>
+                <input
+                  className="setup-input"
+                  type="password"
+                  value={ai.apiKey}
+                  onChange={(e) => { setAi({ ...ai, apiKey: e.target.value }); setDirty(true); }}
+                  placeholder="sk-…"
+                  spellCheck={false}
+                />
+              </label>
+            )}
+            <div className="settings-row" style={{ marginTop: 2 }}>
+              <button className="settings-opt" onClick={() => testConnection()}>Test</button>
+              <button className="settings-opt active" onClick={saveAi} disabled={!dirty}>Save</button>
+            </div>
+          </div>
+
+          <div className="settings-divider" />
+
           {/* Theme */}
           <div className="settings-section">
             <span className="settings-label">Theme</span>

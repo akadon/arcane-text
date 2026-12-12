@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { getCraftableRecipes } from '../services/systems';
 
-const SLOTS = ['mainhand', 'offhand', 'head', 'chest', 'ring'];
-
 export default function Inventory() {
   const { state, dispatch } = useGame();
   const [filter, setFilter] = useState('All');

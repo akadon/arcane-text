@@ -417,8 +417,10 @@ export const SUBCLASSES = {
       name: 'Battle Master',
       description: 'A student of martial techniques, using combat maneuvers to control the battlefield.',
       features: {
-        3: { name: 'Combat Superiority', description: 'Learn 3 Maneuvers. Gain 4 Superiority Dice (d8).' },
-        3: { name: 'Student of War', description: 'Gain proficiency with one type of artisan\'s tools.' },
+        3: [
+          { name: 'Combat Superiority', description: 'Learn 3 Maneuvers. Gain 4 Superiority Dice (d8).' },
+          { name: 'Student of War', description: 'Gain proficiency with one type of artisan\'s tools.' },
+        ],
         7: { name: 'Know Your Enemy', description: 'Observe a creature for 1 minute to learn if it equals, exceeds, or is below you in two characteristics.' },
         10: { name: 'Improved Combat Superiority', description: 'Superiority dice become d10s. Learn 2 more Maneuvers.' },
         15: { name: 'Relentless', description: 'When you roll initiative with no superiority dice remaining, regain 1.' },
@@ -429,8 +431,10 @@ export const SUBCLASSES = {
       name: 'Eldritch Knight',
       description: 'Combines martial mastery with arcane magic, weaving spells into combat.',
       features: {
-        3: { name: 'Spellcasting', description: 'Learn 2 Wizard cantrips and 3 Wizard spells (Abjuration/Evocation). Gain 2 level-1 spell slots.' },
-        3: { name: 'Weapon Bond', description: 'Bond with up to 2 weapons. Summon bonded weapon as a bonus action.' },
+        3: [
+          { name: 'Spellcasting', description: 'Learn 2 Wizard cantrips and 3 Wizard spells (Abjuration/Evocation). Gain 2 level-1 spell slots.' },
+          { name: 'Weapon Bond', description: 'Bond with up to 2 weapons. Summon bonded weapon as a bonus action.' },
+        ],
         7: { name: 'War Magic', description: 'When you use your action to cast a cantrip, make one weapon attack as a bonus action.' },
         10: { name: 'Eldritch Strike', description: 'When you hit with a weapon attack, target has disadvantage on next save vs your spell.' },
         15: { name: 'Arcane Charge', description: 'After using Action Surge, teleport up to 30 feet.' },
@@ -443,8 +447,10 @@ export const SUBCLASSES = {
       name: 'Evoker (School of Evocation)',
       description: 'Focuses on the raw power of elemental magic, sculpting destructive spells to avoid allies.',
       features: {
-        2: { name: 'Evocation Savant', description: 'Time and gold spent to copy Evocation spells into your spellbook is halved.' },
-        2: { name: 'Sculpt Spells', description: 'Create pockets of safety within your evocation spells. Choose 1+spell level creatures to automatically succeed their save and take no damage.' },
+        2: [
+          { name: 'Evocation Savant', description: 'Time and gold spent to copy Evocation spells into your spellbook is halved.' },
+          { name: 'Sculpt Spells', description: 'Create pockets of safety within your evocation spells. Choose 1+spell level creatures to automatically succeed their save and take no damage.' },
+        ],
         6: { name: 'Potent Cantrip', description: 'Your damaging cantrips deal half damage even on a successful save (if the spell normally deals half on a save).' },
         10: { name: 'Empowered Evocation', description: 'Add your Intelligence modifier to one damage roll of any evocation spell you cast.' },
         14: { name: 'Overchannel', description: 'When you cast an evocation spell of 5th level or lower, you can deal maximum damage. The first use is free; each subsequent use before a long rest deals 2d12 necrotic damage per spell level.' },
@@ -454,8 +460,10 @@ export const SUBCLASSES = {
       name: 'Abjurer (School of Abjuration)',
       description: 'Masters of protective magic, erecting wards and barriers to shield allies from harm.',
       features: {
-        2: { name: 'Abjuration Savant', description: 'Time and gold spent to copy Abjuration spells into your spellbook is halved.' },
-        2: { name: 'Arcane Ward', description: 'Create a magical ward with HP equal to twice your wizard level + INT modifier. When you cast an abjuration spell of 1st level or higher, the ward regains HP equal to twice the spell\'s level.' },
+        2: [
+          { name: 'Abjuration Savant', description: 'Time and gold spent to copy Abjuration spells into your spellbook is halved.' },
+          { name: 'Arcane Ward', description: 'Create a magical ward with HP equal to twice your wizard level + INT modifier. When you cast an abjuration spell of 1st level or higher, the ward regains HP equal to twice the spell\'s level.' },
+        ],
         6: { name: 'Projected Ward', description: 'When a creature you can see within 30 feet takes damage, use your reaction to have your Arcane Ward absorb that damage instead. Remaining damage carries over if the ward breaks.' },
         10: { name: 'Improved Abjuration', description: 'When you cast an abjuration spell that requires an ability check (such as counterspell or dispel magic), add your proficiency bonus to that check.' },
         14: { name: 'Spell Resistance', description: 'You have advantage on saving throws against spells. You have resistance against damage from spells.' },
@@ -465,8 +473,10 @@ export const SUBCLASSES = {
       name: 'Diviner (School of Divination)',
       description: 'Seers who glimpse the future, using foreknowledge to shape fate and guide allies.',
       features: {
-        2: { name: 'Divination Savant', description: 'Time and gold spent to copy Divination spells into your spellbook is halved.' },
-        2: { name: 'Portent', description: 'When you finish a long rest, roll 2d20 and record the results. You can replace any attack roll, saving throw, or ability check made by you or a creature you can see with one of these foretelling rolls before the roll is made. Each roll can be used only once.' },
+        2: [
+          { name: 'Divination Savant', description: 'Time and gold spent to copy Divination spells into your spellbook is halved.' },
+          { name: 'Portent', description: 'When you finish a long rest, roll 2d20 and record the results. You can replace any attack roll, saving throw, or ability check made by you or a creature you can see with one of these foretelling rolls before the roll is made. Each roll can be used only once.' },
+        ],
         6: { name: 'Expert Divination', description: 'When you cast a divination spell of 2nd level or higher, you regain one expended spell slot of a level lower than the spell you cast. The regained slot cannot be higher than 5th level.' },
         10: { name: 'The Third Eye', description: 'Gain one of the following benefits until your next long rest: Darkvision 60 ft, Ethereal Sight 10 ft, See Invisibility 10 ft, or Comprehend Languages (read all languages).' },
         14: { name: 'Greater Portent', description: 'Roll 3d20 for your Portent feature instead of 2d20.' },
@@ -478,8 +488,10 @@ export const SUBCLASSES = {
       name: 'Thief',
       description: 'The classic cutpurse and second-story expert, mastering agility, stealth, and the use of any magic item.',
       features: {
-        3: { name: 'Fast Hands', description: 'Use the bonus action from Cunning Action to make a Sleight of Hand check, disarm a trap/pick a lock with thieves\' tools, or take the Use an Object action.' },
-        3: { name: 'Second-Story Work', description: 'Climbing no longer costs extra movement. Running jump distance increases by a number of feet equal to your DEX modifier.' },
+        3: [
+          { name: 'Fast Hands', description: 'Use the bonus action from Cunning Action to make a Sleight of Hand check, disarm a trap/pick a lock with thieves\' tools, or take the Use an Object action.' },
+          { name: 'Second-Story Work', description: 'Climbing no longer costs extra movement. Running jump distance increases by a number of feet equal to your DEX modifier.' },
+        ],
         9: { name: 'Supreme Sneak', description: 'Advantage on Dexterity (Stealth) checks if you move no more than half your speed on the same turn.' },
         13: { name: 'Use Magic Device', description: 'You ignore all class, race, and level requirements on the use of magic items.' },
         17: { name: 'Thief\'s Reflexes', description: 'Take two turns during the first round of combat — one at your normal initiative and one at initiative minus 10.' },
@@ -489,8 +501,10 @@ export const SUBCLASSES = {
       name: 'Assassin',
       description: 'Masters of infiltration, disguise, and the deadly art of the surprise attack.',
       features: {
-        3: { name: 'Assassinate', description: 'Advantage on attack rolls against any creature that hasn\'t taken a turn in combat yet. Any hit against a surprised creature is a critical hit.' },
-        3: { name: 'Bonus Proficiencies', description: 'Gain proficiency with the disguise kit and the poisoner\'s kit.' },
+        3: [
+          { name: 'Assassinate', description: 'Advantage on attack rolls against any creature that hasn\'t taken a turn in combat yet. Any hit against a surprised creature is a critical hit.' },
+          { name: 'Bonus Proficiencies', description: 'Gain proficiency with the disguise kit and the poisoner\'s kit.' },
+        ],
         9: { name: 'Infiltration Expertise', description: 'Create a false identity over 7 days and 25 gp, complete with history, profession, and affiliations. Others believe you are that person until given obvious proof otherwise.' },
         13: { name: 'Impostor', description: 'Mimic another person\'s speech, writing, and behavior after observing them for 3 hours. Advantage on Deception checks to avoid detection while impersonating them.' },
         17: { name: 'Death Strike', description: 'When you hit a surprised creature, it must make a CON save (DC 8 + DEX mod + prof bonus). On a failure, double the damage of your attack.' },
@@ -500,8 +514,10 @@ export const SUBCLASSES = {
       name: 'Arcane Trickster',
       description: 'Rogues who augment their skills with arcane magic, using an invisible mage hand to enhance their thievery.',
       features: {
-        3: { name: 'Spellcasting', description: 'Learn 3 Wizard cantrips (one must be Mage Hand) and 3 Wizard spells (Enchantment/Illusion only, except for certain level-up choices). Gain 2 level-1 spell slots.' },
-        3: { name: 'Mage Hand Legerdemain', description: 'Your Mage Hand is invisible. Use it to pick pockets, disarm traps, or pick locks at range, and control it with your Cunning Action bonus action.' },
+        3: [
+          { name: 'Spellcasting', description: 'Learn 3 Wizard cantrips (one must be Mage Hand) and 3 Wizard spells (Enchantment/Illusion only, except for certain level-up choices). Gain 2 level-1 spell slots.' },
+          { name: 'Mage Hand Legerdemain', description: 'Your Mage Hand is invisible. Use it to pick pockets, disarm traps, or pick locks at range, and control it with your Cunning Action bonus action.' },
+        ],
         9: { name: 'Magical Ambush', description: 'If you are hidden from a creature when you cast a spell on it, the creature has disadvantage on any saving throw it makes against the spell this turn.' },
         13: { name: 'Versatile Trickster', description: 'As a bonus action, designate a creature within 5 feet of your Mage Hand. Gain advantage on attack rolls against that creature until the end of your turn.' },
         17: { name: 'Spell Thief', description: 'When a creature casts a spell targeting you, use your reaction to force them to save using your spell DC. On a failure, negate the spell\'s effect against you and steal the knowledge of it for 8 hours (they cannot cast it during that time).' },
@@ -513,8 +529,10 @@ export const SUBCLASSES = {
       name: 'Life Domain',
       description: 'The Life domain focuses on the vibrant positive energy that sustains all life. Gods of life promote vitality and health, healing the sick and protecting the weak.',
       features: {
-        1: { name: 'Disciple of Life', description: 'Your healing spells are more effective. When you use a spell of 1st level or higher to restore HP, the creature regains additional HP equal to 2 + the spell\'s level.' },
-        1: { name: 'Bonus Proficiency', description: 'Gain proficiency with heavy armor.' },
+        1: [
+          { name: 'Disciple of Life', description: 'Your healing spells are more effective. When you use a spell of 1st level or higher to restore HP, the creature regains additional HP equal to 2 + the spell\'s level.' },
+          { name: 'Bonus Proficiency', description: 'Gain proficiency with heavy armor.' },
+        ],
         2: { name: 'Channel Divinity: Preserve Life', description: 'As an action, restore HP equal to 5 times your cleric level to creatures within 30 feet, divided among them as you choose. Cannot restore a creature above half its HP maximum.' },
         6: { name: 'Blessed Healer', description: 'When you cast a healing spell of 1st level or higher, you regain HP equal to 2 + the spell\'s level.' },
         8: { name: 'Divine Strike', description: 'Once per turn when you hit with a weapon attack, deal an extra 1d8 radiant damage. Increases to 2d8 at 14th level.' },
@@ -525,8 +543,10 @@ export const SUBCLASSES = {
       name: 'War Domain',
       description: 'War has many manifestations. Clerics of war gods channel martial prowess and divine fury to smite foes in battle.',
       features: {
-        1: { name: 'War Priest', description: 'When you take the Attack action, make one weapon attack as a bonus action. Usable WIS modifier times per long rest (minimum 1).' },
-        1: { name: 'Bonus Proficiencies', description: 'Gain proficiency with martial weapons and heavy armor.' },
+        1: [
+          { name: 'War Priest', description: 'When you take the Attack action, make one weapon attack as a bonus action. Usable WIS modifier times per long rest (minimum 1).' },
+          { name: 'Bonus Proficiencies', description: 'Gain proficiency with martial weapons and heavy armor.' },
+        ],
         2: { name: 'Channel Divinity: Guided Strike', description: 'When you make an attack roll, use Channel Divinity to gain a +10 bonus. You can choose to do so after seeing the roll but before the outcome is determined.' },
         6: { name: 'Channel Divinity: War God\'s Blessing', description: 'When an ally within 30 feet makes an attack roll, use your reaction to grant them a +10 bonus, expending your Channel Divinity.' },
         8: { name: 'Divine Strike', description: 'Once per turn when you hit with a weapon attack, deal an extra 1d8 damage of the weapon\'s type. Increases to 2d8 at 14th level.' },
@@ -537,8 +557,10 @@ export const SUBCLASSES = {
       name: 'Knowledge Domain',
       description: 'Gods of knowledge value learning, understanding, and the pursuit of wisdom. Clerics of these deities study esoteric lore and collect ancient texts.',
       features: {
-        1: { name: 'Blessings of Knowledge', description: 'Learn two additional languages. Gain expertise (double proficiency) in two of: Arcana, History, Nature, or Religion.' },
-        1: { name: 'Bonus Proficiencies', description: 'No additional armor or weapon proficiencies beyond base cleric.' },
+        1: [
+          { name: 'Blessings of Knowledge', description: 'Learn two additional languages. Gain expertise (double proficiency) in two of: Arcana, History, Nature, or Religion.' },
+          { name: 'Bonus Proficiencies', description: 'No additional armor or weapon proficiencies beyond base cleric.' },
+        ],
         2: { name: 'Channel Divinity: Knowledge of the Ages', description: 'As an action, gain proficiency in one skill or tool of your choice for 10 minutes.' },
         6: { name: 'Channel Divinity: Read Thoughts', description: 'As an action, read the surface thoughts of a creature within 60 feet. You may also cast Suggestion on the target without expending a spell slot (WIS save negates).' },
         8: { name: 'Potent Spellcasting', description: 'Add your Wisdom modifier to the damage you deal with any cleric cantrip.' },
@@ -571,8 +593,10 @@ export const SUBCLASSES = {
       name: 'Gloom Stalker',
       description: 'Gloom Stalkers are at home in the darkest places, ambushing foes from the shadows with supernatural speed.',
       features: {
-        3: { name: 'Dread Ambusher', description: 'Add WIS modifier to initiative rolls. On your first turn of combat, your speed increases by 10 feet, and if you take the Attack action, make one additional weapon attack that deals an extra 1d8 damage on a hit.' },
-        3: { name: 'Umbral Sight', description: 'Gain darkvision out to 60 feet (or extend existing darkvision by 30 feet). While in darkness, you are invisible to any creature that relies on darkvision to see you.' },
+        3: [
+          { name: 'Dread Ambusher', description: 'Add WIS modifier to initiative rolls. On your first turn of combat, your speed increases by 10 feet, and if you take the Attack action, make one additional weapon attack that deals an extra 1d8 damage on a hit.' },
+          { name: 'Umbral Sight', description: 'Gain darkvision out to 60 feet (or extend existing darkvision by 30 feet). While in darkness, you are invisible to any creature that relies on darkvision to see you.' },
+        ],
         7: { name: 'Iron Mind', description: 'Gain proficiency in Wisdom saving throws. If already proficient, gain proficiency in Intelligence or Charisma saves instead.' },
         11: { name: 'Stalker\'s Flurry', description: 'Once on each of your turns when you miss with a weapon attack, you can make another weapon attack as part of the same action.' },
         15: { name: 'Shadowy Dodge', description: 'When a creature you can see attacks you, use your reaction to impose disadvantage on the attack roll.' },
@@ -668,7 +692,9 @@ export function getSubclassFeature(className, subclassId, level) {
   return Object.entries(subclass.features)
     .filter(([lvl]) => Number(lvl) <= level)
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([lvl, feature]) => ({ level: Number(lvl), ...feature }));
+    .flatMap(([lvl, feature]) =>
+      (Array.isArray(feature) ? feature : [feature]).map(f => ({ level: Number(lvl), ...f }))
+    );
 }
 
 export function getSubclassesForClass(className) {

@@ -1,69 +1,188 @@
-const DEFAULT_KEY = 'sk-60177e26f851484fbd60ff6a106a83a7';
-const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1/chat/completions';
-const DEFAULT_MODEL = 'deepseek-chat';
+const DEFAULT_PROVIDER = 'qwen';
+
+// Every provider speaks the OpenAI chat-completions shape. Local providers get a
+// placeholder key because their servers ignore the header. `local` marks an
+// endpoint that needs no user-supplied key; `noThinking` turns off the local
+// model's reasoning pass (short game turns otherwise spend their whole token
+// budget thinking and return empty content).
+export const PROVIDERS = {
+  qwen: {
+    label: 'Qwen (Local AI)',
+    baseUrl: '/llm/v1/chat/completions',
+    model: 'Qwen4-35B-A3B',
+    apiKey: 'local',
+    local: true,
+    noThinking: true,
+    description: 'Local Qwen4 server on 127.0.0.1:8080 (start it with G:\\start-model.bat)',
+  },
+  ollama: {
+    label: 'Ollama (Local)',
+    baseUrl: 'http://localhost:11434/v1/chat/completions',
+    model: 'llama3.1:8b',
+    apiKey: 'ollama',
+    local: true,
+    description: 'Ollama on 127.0.0.1:11434',
+  },
+  lmstudio: {
+    label: 'LM Studio (Local)',
+    baseUrl: 'http://localhost:1234/v1/chat/completions',
+    model: 'local-model',
+    apiKey: 'lmstudio',
+    local: true,
+    description: 'LM Studio on 127.0.0.1:1234',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1/chat/completions',
+    model: 'deepseek-chat',
+  },
+  openai: {
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1/chat/completions',
+    model: 'gpt-4o',
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    model: 'openai/gpt-4o',
+  },
+  custom: {
+    label: 'Custom (OpenAI-compatible)',
+    baseUrl: '',
+    model: '',
+    apiKey: '',
+  },
+};
+
+const keyFor = (provider, name) => `at_ai_${name}_${provider}`;
+
+export function getProvider() {
+  const id = localStorage.getItem('at_ai_provider') || DEFAULT_PROVIDER;
+  return PROVIDERS[id] ? id : DEFAULT_PROVIDER;
+}
 
 export function getConfig() {
+  const provider = getProvider();
+  const p = PROVIDERS[provider];
+  const apiKey = localStorage.getItem(keyFor(provider, 'key'));
+  const baseUrl = localStorage.getItem(keyFor(provider, 'baseUrl'));
+  const model = localStorage.getItem(keyFor(provider, 'model'));
   return {
-    apiKey: localStorage.getItem('at_ai_key') || DEFAULT_KEY,
-    baseUrl: localStorage.getItem('at_ai_baseUrl') || DEFAULT_BASE_URL,
-    model: localStorage.getItem('at_ai_model') || DEFAULT_MODEL,
+    provider,
+    apiKey: apiKey !== null ? apiKey : (p.apiKey || ''),
+    baseUrl: baseUrl || p.baseUrl,
+    model: model || p.model,
+    local: !!p.local,
+    noThinking: !!p.noThinking,
   };
 }
 
-export function getApiKey() { return getConfig().apiKey; }
-export function setApiKey(key) { localStorage.setItem('at_ai_key', key); }
-export function setModelConfig({ apiKey, baseUrl, model }) {
-  if (apiKey) localStorage.setItem('at_ai_key', apiKey);
-  if (baseUrl) localStorage.setItem('at_ai_baseUrl', baseUrl);
-  if (model) localStorage.setItem('at_ai_model', model);
+export function setProvider(providerId) {
+  if (!PROVIDERS[providerId]) throw new Error(`Unknown provider: ${providerId}`);
+  localStorage.setItem('at_ai_provider', providerId);
+  return getConfig();
 }
-export function hasApiKey() { return !!getConfig().apiKey; }
 
-export const PROVIDERS = {
-  deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' },
-  openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o' },
-  openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o' },
-  ollama: { name: 'Ollama (Local)', baseUrl: 'http://localhost:11434/v1', model: 'llama3.1:8b', apiKey: 'ollama' },
-  lmstudio: { name: 'LM Studio (Local)', baseUrl: 'http://localhost:1234/v1', model: 'local-model', apiKey: 'lmstudio' },
-};
+export function getCurrentProvider() { return getProvider(); }
+
+export function setModelConfig({ apiKey, baseUrl, model }) {
+  const { provider } = getConfig();
+  if (apiKey !== undefined) localStorage.setItem(keyFor(provider, 'key'), apiKey);
+  if (baseUrl !== undefined) localStorage.setItem(keyFor(provider, 'baseUrl'), baseUrl);
+  if (model !== undefined) localStorage.setItem(keyFor(provider, 'model'), model);
+}
+
+export function isConfigured() {
+  const { apiKey, baseUrl, model } = getConfig();
+  return !!(baseUrl && model && apiKey);
+}
+
+export function hasApiKey() { return isConfigured(); }
 
 export function getAvailableProviders() {
   return Object.entries(PROVIDERS).map(([id, cfg]) => ({
     id,
-    name: cfg.label || cfg.name,
+    name: cfg.label,
     baseUrl: cfg.baseUrl,
     model: cfg.model,
     apiKey: cfg.apiKey || null,
+    local: !!cfg.local,
+    description: cfg.description || '',
   }));
 }
 
+// Backwards-compatible single-key helper (targets the active provider).
+export function getApiKey() { return getConfig().apiKey; }
+export function setApiKey(key) { setModelConfig({ apiKey: key }); }
+
+// `/llm/v1/chat/completions` -> `{ origin: <page origin>, base: '/llm' }`, so a
+// probe follows the same proxy prefix the chat request uses.
+function splitEndpoint(baseUrl) {
+  const u = new URL(baseUrl, window.location.href);
+  const marker = u.pathname.indexOf('/v1/');
+  const base = marker >= 0 ? u.pathname.slice(0, marker) : u.pathname.replace(/\/+$/, '');
+  return { origin: u.origin, base };
+}
+
+// Probe the local endpoint behind the active config. Qwen/Basalt exposes
+// /health; Ollama and LM Studio expose /v1/models. A short timeout keeps the
+// settings panel responsive when nothing is running.
+export async function checkServerStatus({ baseUrl, provider, apiKey } = {}) {
+  const cfg = getConfig();
+  const url = baseUrl || cfg.baseUrl;
+  const id = provider || cfg.provider;
+  const key = apiKey !== undefined ? apiKey : cfg.apiKey;
+  if (!url) return { online: false, reason: 'no endpoint configured' };
+  const headers = key ? { Authorization: `Bearer ${key}` } : {};
+  try {
+    const { origin, base } = splitEndpoint(url);
+    if (id === 'qwen' || id === 'custom') {
+      const health = await fetch(`${origin}${base}/health`, { signal: AbortSignal.timeout(2500) });
+      if (health.ok) {
+        const data = await health.json().catch(() => ({}));
+        return { online: true, model: data.model, loaded: data.loaded, context: data.max_context ?? data.context ?? null };
+      }
+    }
+    const res = await fetch(`${origin}${base}/v1/models`, { headers, signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return { online: false, reason: `HTTP ${res.status}` };
+    const data = await res.json().catch(() => ({}));
+    return { online: true, models: (data.data || []).map(m => m.id) };
+  } catch (err) {
+    return { online: false, reason: err.name === 'TimeoutError' ? 'timed out' : 'unreachable' };
+  }
+}
+
 export async function detectLocalProvider() {
-  const endpoints = [
+  const probes = [
+    { id: 'qwen', url: 'http://127.0.0.1:8080/health' },
     { id: 'ollama', url: 'http://localhost:11434/v1/models' },
     { id: 'lmstudio', url: 'http://localhost:1234/v1/models' },
   ];
-  for (const ep of endpoints) {
+  for (const probe of probes) {
     try {
-      const res = await fetch(ep.url, { signal: AbortSignal.timeout(2000) });
-      if (res.ok) return ep.id;
+      const res = await fetch(probe.url, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return probe.id;
     } catch { /* endpoint not reachable */ }
   }
   return null;
 }
 
-export function setProvider(providerId) {
-  const provider = PROVIDERS[providerId];
-  if (!provider) throw new Error(`Unknown provider: ${providerId}`);
-  localStorage.setItem('at_ai_provider', providerId);
-  localStorage.setItem('at_ai_baseUrl', provider.baseUrl);
-  localStorage.setItem('at_ai_model', provider.model);
-  if (provider.apiKey) {
-    localStorage.setItem('at_ai_key', provider.apiKey);
+// Shared request body: local Qwen models think by default and a short
+// max_tokens would be consumed by the reasoning pass, leaving empty content.
+export function buildChatBody(config, { messages, temperature = 0.8, max_tokens = 600, stream = false } = {}) {
+  const body = { model: config.model, messages, temperature, max_tokens };
+  if (stream) body.stream = true;
+  if (config.noThinking) {
+    body.reasoning_effort = 'none';
+    body.chat_template_kwargs = { enable_thinking: false };
   }
+  return body;
 }
 
-export function getCurrentProvider() {
-  return localStorage.getItem('at_ai_provider') || 'deepseek';
+export function buildHeaders(config) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+  return headers;
 }
 
 // --- Cost tracking ---
@@ -94,7 +213,7 @@ function _saveUsage({ promptTokens, completionTokens, requests, modelCosts }) {
 export function estimateCost(model, promptTokens, completionTokens) {
   const modelKey = Object.keys(PRICING).find(k => model && model.includes(k));
   if (!modelKey) {
-    const isLocal = model && (model.includes('llama') || model.includes('local') || model.includes('mistral') || model.includes('phi'));
+    const isLocal = model && (model.includes('llama') || model.includes('local') || model.includes('mistral') || model.includes('phi') || model.includes('Qwen'));
     if (isLocal) return 0;
     return null;
   }
@@ -136,28 +255,34 @@ export function resetUsageStats() {
 }
 
 export async function apiCall(messages, { temperature = 0.8, max_tokens = 600 } = {}) {
-  const { apiKey, baseUrl, model } = getConfig();
+  const config = getConfig();
+  if (!config.apiKey) {
+    throw new Error(`No API key configured for ${PROVIDERS[config.provider]?.label || config.provider}. Add one in Settings.`);
+  }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60000);
+  const timeout = setTimeout(() => controller.abort(), 90000);
 
   try {
-    const res = await fetch(baseUrl, {
+    const res = await fetch(config.baseUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, temperature, max_tokens }),
+      headers: buildHeaders(config),
+      body: JSON.stringify(buildChatBody(config, { messages, temperature, max_tokens })),
       signal: controller.signal,
     });
     clearTimeout(timeout);
-    if (!res.ok) { const err = await res.text(); throw new Error(`API error ${res.status}: ${err}`); }
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`API error ${res.status}: ${err}`);
+    }
     const data = await res.json();
     const usage = data.usage;
     if (usage) {
-      trackUsage(usage.prompt_tokens || 0, usage.completion_tokens || 0, model);
+      trackUsage(usage.prompt_tokens || 0, usage.completion_tokens || 0, config.model);
     }
     return data.choices?.[0]?.message?.content || '';
   } catch (err) {
     clearTimeout(timeout);
-    if (err.name === 'AbortError') throw new Error('Request timed out after 60s');
+    if (err.name === 'AbortError') throw new Error('Request timed out after 90s', { cause: err });
     throw err;
   }
 }

@@ -1,6 +1,5 @@
 // Hexcrawl map: procedural hex map generation with POIs
 
-const TERRAIN_TYPES = ['forest', 'plains', 'hills', 'mountain', 'swamp', 'desert', 'coastal', 'river', 'lake', 'ruins'];
 const TERRAIN_COLORS = {
   forest: '#2d5a1e', plains: '#6b8e3a', hills: '#8a7d5e', mountain: '#6e6e6e',
   swamp: '#4a5d23', desert: '#d4b896', coastal: '#4a8fa8', river: '#3a7ca5',

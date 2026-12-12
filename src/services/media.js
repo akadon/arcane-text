@@ -431,7 +431,3 @@ export function createSpeechRecognizer() {
   return recognition;
 }
 
-// Voice activity levels for visual indicator
-export function getVoiceLevel(analyser) {
-  // if analyser node is provided, return RMS volume 0-1
-}

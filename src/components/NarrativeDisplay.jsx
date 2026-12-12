@@ -113,7 +113,6 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
   useEffect(() => {
     if (!state.loading) return;
     const msgs = LOADING_MESSAGES[state.sceneType] || LOADING_MESSAGES.default;
-    setMsgIdx(0);
     const timer = setInterval(() => setMsgIdx(i => (i + 1) % msgs.length), 1800);
     return () => clearInterval(timer);
   }, [state.loading, state.sceneType]);

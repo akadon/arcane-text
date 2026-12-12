@@ -13,7 +13,6 @@ import {
 export default function ShopPanel({ onClose }) {
   const { state, dispatch } = useGame();
   const [shop, setShop] = useState(null);
-  const [shopType, setShopType] = useState('');
   const [activeTab, setActiveTab] = useState('buy');
   const [selectedItem, setSelectedItem] = useState(null);
   const [transactionLog, setTransactionLog] = useState([]);
@@ -28,7 +27,6 @@ export default function ShopPanel({ onClose }) {
   const handleOpenShop = useCallback((type) => {
     const newShop = generateShop(state.currentLocation, type);
     setShop(newShop);
-    setShopType(type);
     setSelectedItem(null);
     addLog(`You enter ${newShop.typeName}. ${newShop.shopkeeper.name}: "${newShop.shopkeeper.opener}"`);
   }, [state.currentLocation, addLog]);
@@ -90,7 +88,6 @@ export default function ShopPanel({ onClose }) {
 
   const handleCloseShop = () => {
     setShop(null);
-    setShopType('');
     setSelectedItem(null);
   };
 

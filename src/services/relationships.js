@@ -83,7 +83,7 @@ export function detectFavorChange(actionText, npcName) {
  * Generate a proactive NPC reaction based on their relationship score.
  * Returns a message string or null (no reaction).
  */
-export function getProactiveReaction(npcName, relationship, location, turn) {
+export function getProactiveReaction(npcName, relationship, location) {
   const score = Math.round(relationship || 0);
 
   if (score >= 8 && Math.random() < 0.15) {
@@ -125,10 +125,10 @@ export function getProactiveReaction(npcName, relationship, location, turn) {
  * Check if any NPCs should react based on their relationship scores.
  * Returns array of reaction messages.
  */
-export function checkRelationshipReactions(npcMemory, currentLocation, turn) {
+export function checkRelationshipReactions(npcMemory, currentLocation) {
   const reactions = [];
   for (const [name, data] of Object.entries(npcMemory || {})) {
-    const reaction = getProactiveReaction(name, data.relationship, currentLocation, turn);
+    const reaction = getProactiveReaction(name, data.relationship, currentLocation);
     if (reaction) reactions.push(reaction);
   }
   return reactions;

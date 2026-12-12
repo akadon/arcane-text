@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { STORIES, RACES, CLASSES, BACKGROUNDS, getStories, getRaces, getClasses, getBackgrounds, saveCustomData } from '../data/gameData';
+import { STORIES, RACES, CLASSES, BACKGROUNDS, saveCustomData } from '../data/gameData';
 
 const TABS = ['Stories', 'Races', 'Classes', 'Backgrounds'];
 

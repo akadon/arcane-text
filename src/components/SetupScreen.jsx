@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import ScenarioEditor from './ScenarioEditor';
 import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
-import { getStories, getRaces, getClasses, getBackgrounds, saveCustomData, SEXES, STORIES, RACES, CLASSES, BACKGROUNDS } from '../data/gameData';
+import { getStories, getRaces, getClasses, getBackgrounds, SEXES } from '../data/gameData';
 
 function StoryCard({ story, selected, onSelect }) {
   return (
@@ -26,6 +26,8 @@ const STEPS = [
   { id: 'story', label: 'Story' },
 ];
 
+const STAT_NAMES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+
 export default function SetupScreen() {
   const { state, dispatch } = useGame();
   const [step, setStep] = useState('login');
@@ -41,14 +43,12 @@ export default function SetupScreen() {
   const [background, setBackground] = useState(() => getBackgrounds()[0]);
   const [selectedStory, setSelectedStory] = useState(() => getStories()[0]);
   const [difficulty, setDifficulty] = useState('Medium');
-  const [existingSaves, setExistingSaves] = useState([]);
   const [showEditor, setShowEditor] = useState(false);
   const [customTale, setCustomTale] = useState('');
   const [baseAlloc, setBaseAlloc] = useState({ str: 6, dex: 6, con: 6, int: 7, wis: 7, cha: 8 });
   const POINT_POOL = 40;
   const STAT_MIN = 5;
   const STAT_MAX = 18;
-  const statNames = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
   // Merge base + custom data
   const stories = useMemo(() => getStories(), []);
@@ -56,16 +56,15 @@ export default function SetupScreen() {
   const classes = useMemo(() => getClasses(), []);
   const backgrounds = useMemo(() => getBackgrounds(), []);
 
-  useEffect(() => {
+  const existingSaves = useMemo(() => {
     const key = `at_saves_${playerName.trim() || state.username || 'default'}`;
     try {
       const saves = JSON.parse(localStorage.getItem(key) || '{}');
-      const slots = Object.entries(saves)
+      return Object.entries(saves)
         .filter(([k]) => k.startsWith('slot_'))
         .map(([k, v]) => ({ slot: k.replace('slot_', ''), ...v }));
-      setExistingSaves(slots);
     } catch {
-      setExistingSaves([]);
+      return [];
     }
   }, [playerName, state.username]);
 
@@ -76,11 +75,11 @@ export default function SetupScreen() {
     if (!isPresetRace) return {};
     const r = races.find(r => r.name === race);
     return r?.stats || {};
-  }, [race, isPresetRace]);
+  }, [race, isPresetRace, races]);
 
   const computedStats = useMemo(() => {
     const result = {};
-    for (const k of statNames) {
+    for (const k of STAT_NAMES) {
       result[k] = (baseAlloc[k] || STAT_MIN) + (racialStats[k] || 0) + (cls.stats[k] || 0) + (background.stats[k] || 0);
     }
     return result;
@@ -98,9 +97,8 @@ export default function SetupScreen() {
 
     // Stat analysis
     const classStats = Object.entries(cls.stats).filter(([, v]) => v > 0).map(([k]) => k);
-    const sorted = statNames.map(k => ({ stat: k, base: baseAlloc[k] || STAT_MIN, final: computedStats[k] })).sort((a, b) => b.base - a.base);
+    const sorted = STAT_NAMES.map(k => ({ stat: k, base: baseAlloc[k] || STAT_MIN, final: computedStats[k] })).sort((a, b) => b.base - a.base);
     const highest = sorted[0];
-    const lowest = sorted[sorted.length - 1];
     const dumpedClass = classStats.find(k => (baseAlloc[k] || STAT_MIN) <= 6);
     const strongNonClass = sorted.find(s => !classStats.includes(s.stat) && s.base >= 14);
     const maxed = sorted.filter(s => s.final >= 18);
@@ -220,7 +218,7 @@ export default function SetupScreen() {
 
   const pointsSpent = useMemo(() => {
     let sum = 0;
-    for (const k of statNames) sum += baseAlloc[k] || STAT_MIN;
+    for (const k of STAT_NAMES) sum += baseAlloc[k] || STAT_MIN;
     return sum;
   }, [baseAlloc]);
 
@@ -341,7 +339,7 @@ export default function SetupScreen() {
 
   const renderStatPreview = (compact) => (
     <div className={`stat-preview-bar ${compact ? 'stat-preview-compact' : ''}`}>
-      {statNames.map(s => (
+      {STAT_NAMES.map(s => (
         <div key={s} className="stat-preview-item">
           <span className="stat-preview-name">{s.toUpperCase()}</span>
           <span className="stat-preview-val">{computedStats[s]}</span>
@@ -461,7 +459,7 @@ export default function SetupScreen() {
             </div>
 
             <div className="stat-grid">
-              {statNames.map(s => {
+              {STAT_NAMES.map(s => {
                 const base = baseAlloc[s] || STAT_MIN;
                 const bonusRace = racialStats[s] || 0;
                 const bonusClass = cls.stats[s] || 0;
@@ -601,7 +599,7 @@ export default function SetupScreen() {
                 <div className="confirm-row">
                   <span className="confirm-label">Stats</span>
                   <span className="confirm-stats">
-                    {statNames.map(s => `${s.toUpperCase()} ${computedStats[s]}`).join(' · ')}
+                    {STAT_NAMES.map(s => `${s.toUpperCase()} ${computedStats[s]}`).join(' · ')}
                   </span>
                 </div>
                 <div className="confirm-row"><span className="confirm-label">HP</span><span>{100 + hpBonus}</span></div>

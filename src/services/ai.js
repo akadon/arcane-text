@@ -1,4 +1,4 @@
-export { getApiKey, setApiKey, setModelConfig, hasApiKey, PROVIDERS, getAvailableProviders, detectLocalProvider, setProvider, getCurrentProvider, trackUsage, getUsageStats, resetUsageStats, estimateCost } from './ai-config';
+export { getApiKey, setApiKey, setModelConfig, hasApiKey, isConfigured, getConfig, PROVIDERS, getAvailableProviders, detectLocalProvider, checkServerStatus, setProvider, getCurrentProvider, trackUsage, getUsageStats, resetUsageStats, estimateCost, buildChatBody } from './ai-config';
 export { Dice, Oracle, getWildSurge, getFumbleResult, getBodyPartDamage } from './ai-dice';
 export { buildSystemPrompt, compressWorldState, compressStateForContext, summarizeHistory, buildMinimalPrompt, estimateTokenCount } from './ai-prompt';
 export { parseStateBlock, jsonToUpdates } from './ai-parser';

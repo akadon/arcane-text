@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useGame } from '../context/GameContext';
 
 const STEPS = [
   {
@@ -35,7 +34,6 @@ const STEPS = [
 ];
 
 export default function TutorialOverlay({ onClose }) {
-  const { state } = useGame();
   const [idx, setIdx] = useState(0);
   const step = STEPS[idx];
 

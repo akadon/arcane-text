@@ -1,6 +1,5 @@
 // Encounter builder — CR-balanced encounter generation, environmental clues, monster harvesting
 import { BESTIARY, getLootRarityForDifficulty } from './systems';
-import { Dice } from './ai';
 
 export const ENVIRONMENTS = {
   forest: {

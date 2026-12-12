@@ -1,10 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useGame } from '../context/GameContext';
 import { rollDiceAnimated, rollMultipleAnimated, isVoiceInputSupported, createSpeechRecognizer } from '../services/media';
 import SlashCommandPalette from './SlashCommandPalette';
 
-export default function CommandInput({ onCommand, onUndo, canUndo, onRegenerate, onEditRegenerate, hasLastAction, lastActionText, disabled, onStop, isLoading }) {
-  const { state } = useGame();
+export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, lastActionText, disabled, onStop, isLoading }) {
   const [input, setInput] = useState('');
   const [slashMode, setSlashMode] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -360,6 +358,16 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onRegenerate,
             title="Undo last turn (Ctrl+Z)"
           >
             ↩
+          </button>
+        )}
+        {lastActionText && !disabled && (
+          <button
+            className="voice-input-btn"
+            onClick={startEditAction}
+            title="Edit last action"
+            aria-label="Edit last action"
+          >
+            ✎
           </button>
         )}
         {voiceSupported && (

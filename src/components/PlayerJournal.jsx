@@ -21,13 +21,8 @@ function saveJournal(username, text) {
 export default function PlayerJournal({ onClose }) {
   const { state } = useGame();
   const [text, setText] = useState(() => loadJournal(state.username));
-  const [wordCount, setWordCount] = useState(0);
   const [saved, setSaved] = useState(true);
-
-  useEffect(() => {
-    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-    setWordCount(words);
-  }, [text]);
+  const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
 
   const handleChange = useCallback((e) => {
     setText(e.target.value);

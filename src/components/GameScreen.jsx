@@ -11,18 +11,16 @@ import PlayerJournal from './PlayerJournal';
 import TutorialOverlay from './TutorialOverlay';
 import HintPanel from './HintPanel';
 import OraclePanel from './OraclePanel';
-import { narrate, narrateStream, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
-import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, generateHints, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, computeInitialMorale, getMoraleBehavior, generateTrapForArea, getRandomPuzzle, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES, REACTION_TRIGGERS, TRAP_TYPES, formatCalendarDate } from '../services/systems';
-import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, getHitDie, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus, getWeaponMastery, SNEAK_ATTACK_DICE } from '../services/character-systems';
-import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, playerHelp, attemptFlee, executeMonsterTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, getCombatSummary, isPlayerTurn } from '../services/combat';
-import { generateShop, getBuyPrice, getSellPrice, hagglePrice, canAfford, formatShopList } from '../services/economy';
-import { compressStateForContext } from '../services/ai-prompt';
+import { narrate, narrateStreamWithRetry, generateItem, generateCodexEntries, Dice, Oracle, parseStateBlock, getWildSurge, getFumbleResult, getBodyPartDamage, backgroundGmCheck, resolveHiddenQuery, generateSessionSummary } from '../services/ai';
+import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
+import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus } from '../services/character-systems';
+import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
+import { generateShop, getBuyPrice, getSellPrice, canAfford } from '../services/economy';
 import { detectAcquiredItems, detectUsedItems, detectNpcMentions, detectLocationChange } from '../services/narrative-parser';
 import { detectFavorChange, checkRelationshipReactions, getRelationshipSummary } from '../services/relationships';
 import { buildEncounter, getEnvironmentalClue, getEnvironmentalHazard, harvestMonster } from '../services/encounters';
 import { generateHexMap, exploreHex, getPois } from '../services/hexcrawl';
 import { advanceAllFactions, generateFaction, getFactionNews } from '../services/factions';
-import { getUniqueNpcName, getRandomCulture } from '../services/names';
 import { Store } from '../services/storage';
 import { getStories } from '../data/gameData';
 
@@ -43,10 +41,7 @@ export default function GameScreen() {
   const [rollDetails, setRollDetails] = useState(null); // DC transparency display
   const combatCountRef = useRef(0);
   const dialogueCountRef = useRef(0);
-  const stealthCountRef = useRef(0);
-  const persuasionCountRef = useRef(0);
   const locationsDiscoveredRef = useRef(new Set());
-  const craftCountRef = useRef(0);
   const encounterNpcRef = useRef(new Set());
   const [combatState, setCombatState] = useState(null);
   const [shopPanel, setShopPanel] = useState(null);
@@ -87,7 +82,6 @@ export default function GameScreen() {
     saves.forEach(s => dispatch('ADD_SAVE_PROFICIENCY', s));
 
     // Hit dice
-    const hitDie = getHitDie(charClass);
     const conMod = Math.floor(((state.character.stats?.con || 10) - 10) / 2);
     const hp = getStartingHP(charClass, conMod);
     dispatch('SET_HIT_DICE', { current: 1, max: 1 });
@@ -116,9 +110,8 @@ export default function GameScreen() {
 
   // Initial narration
   useEffect(() => {
-    if (initialNarrationDone.current) return;
+    if (initialNarrationDone.current || !state.gameStarted) return;
     initialNarrationDone.current = true;
-    if (state.gameStarted) return;
     const startNarration = async () => {
       dispatch('SET_LOADING', true);
       try {
@@ -130,7 +123,7 @@ export default function GameScreen() {
         dispatch('ADD_NARRATION', { text: prose || text });
         applyStateUpdates(updates, state);
         parseNarrativeText(prose || text, state);
-      } catch (_err) {
+      } catch {
         dispatch('ADD_NARRATION', {
           text: `You awaken in a strange place. The air is thick with mystery and the scent of adventure. Before you lies a world waiting to be explored. What do you do?`,
         });
@@ -735,7 +728,7 @@ export default function GameScreen() {
         }
 
         // Proactive NPC reactions based on relationship scores
-        const reactions = checkRelationshipReactions(baseState.npcMemory, baseState.currentLocation, baseState.turn);
+        const reactions = checkRelationshipReactions(baseState.npcMemory, baseState.currentLocation);
         for (const reaction of reactions) {
           dispatch('ADD_SYSTEM', { text: reaction });
         }
@@ -1475,7 +1468,6 @@ export default function GameScreen() {
     regeneratingRef.current = false;
   }, [state, dispatch, executeAction, handleCommand]);
 
-  const hasLastAction = state.history.some(e => e.type === 'action');
 
   // Multi-turn undo (#11)
   const handleUndo = useCallback(() => {
@@ -1529,9 +1521,7 @@ export default function GameScreen() {
           onCommand={handleCommand}
           onUndo={handleUndo}
           canUndo={canUndo}
-          onRegenerate={handleRegenerate}
           onEditRegenerate={handleEditRegenerate}
-          hasLastAction={hasLastAction}
           lastActionText={lastActionRef.current}
           disabled={state.loading}
           onStop={handleStop}

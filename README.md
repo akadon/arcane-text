@@ -80,9 +80,21 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - Error boundary, 45s API timeout with AbortController
 - Code-split services: ai (6 modules), combat, economy, factions, hexcrawl, encounters, relationships, narrative parser
 
+## Local AI (Qwen4)
+
+The default Game Master is the local Qwen4 server — no API key, no cloud calls.
+
+1. Start the model: `G:\start-model.bat` (Basalt server on `127.0.0.1:8080`).
+2. Start the app: `npm install` then `npm run dev`.
+3. Open `http://localhost:5173`. The settings drawer (`☰`) shows the AI status; it should read **Online · Qwen4-35B-A3B · 512K ctx**.
+
+The dev and preview servers proxy `/llm/*` to `127.0.0.1:8080`, so the browser never hits CORS. Requests to the local model disable the reasoning pass — short game turns would otherwise spend their whole token budget thinking and return empty content.
+
+Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or any OpenAI-compatible endpoint) can be selected in the same settings panel, with per-provider endpoint, model, and API key.
+
 ## Tech Stack
 - React 19, Vite 8
-- DeepSeek Chat API (OpenAI-compatible), Ollama, LM Studio
+- Local Qwen4 (OpenAI-compatible), DeepSeek Chat API, Ollama, LM Studio
 - Plain CSS (custom properties, dark/light theming)
 - Web Speech API (TTS + STT)
 - Pollinations.ai (image generation)

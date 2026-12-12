@@ -428,6 +428,28 @@ html, body, #root {
 
 .settings-divider { height: 1px; background: var(--border); margin: 4px 0; }
 
+/* AI provider panel */
+.ai-provider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.ai-provider-grid .settings-opt { padding: 5px 6px; font-size: 12px; }
+.ai-status {
+  display: flex; align-items: center; gap: 6px; margin-top: 4px;
+  font-size: 11px; color: var(--text2); font-family: var(--mono-font);
+}
+.ai-status-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--text2);
+  flex-shrink: 0;
+}
+.ai-status.ok { color: var(--success, #6fbf73); }
+.ai-status.ok .ai-status-dot { background: var(--success, #6fbf73); }
+.ai-status.error { color: var(--danger); }
+.ai-status.error .ai-status-dot { background: var(--danger); }
+.ai-status.checking .ai-status-dot { background: var(--gold); animation: pulse 1s infinite; }
+.ai-field { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.ai-field > span { font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.6px; }
+.ai-field .setup-input { padding: 5px 8px; font-size: 11px; font-family: var(--mono-font); width: 100%; }
+.ai-hint { font-size: 10px; color: var(--text2); line-height: 1.5; }
+.ai-hint code { font-family: var(--mono-font); color: var(--gold); }
+
 .settings-shortcut {
   display: flex; justify-content: space-between; align-items: center;
   padding: 3px 0; font-size: var(--font-sm);

@@ -237,7 +237,7 @@ Review the narration. What state changes were missed? Are any player goals progr
 }
 
 // --- Resolve hidden query from background GM ---
-export async function resolveHiddenQuery(query, narrativeText, state) {
+export async function resolveHiddenQuery(query, narrativeText) {
   try {
     const text = await apiCall([
       {

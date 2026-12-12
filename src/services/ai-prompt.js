@@ -50,7 +50,7 @@ export function compressStateForContext(state, maxTokens = 2000) {
     codex, quests, inventory, conditions, spellSlots,
     knownSpells, companions, reputation, factions,
     flags, history, npcMemory, readyAction,
-    campaignArc, playerChoices,
+    campaignArc,
     character, combatState,
   } = state;
 
@@ -157,7 +157,6 @@ export function compressStateForContext(state, maxTokens = 2000) {
   if (recent.length > 0) {
     const histSummary = recent.map(h => `${h.type === 'action' ? '> ' : ''}${h.text.slice(0, 100)}`).join('\n');
     const lines = histSummary.split('\n');
-    let histText = 'Recent:\n';
     for (const line of lines) {
       if (!add(`  ${line}`)) break;
     }
@@ -273,7 +272,7 @@ export function buildSystemPrompt(story, character, state) {
     currentLocation = 'Unknown', reputation = {},
     companions = [], timeOfDay = 'morning',
     weather = 'clear', resources = {}, conditions = [],
-    progressTracks = [], factions = [], calendar = {},
+    factions = [], calendar = {},
     npcMemory = {}, spellSlots = {}, knownSpells = [],
     readyAction = null, downtimeActivities = [], moraleState = {},
     loreFragments = [], activeTraps = [],

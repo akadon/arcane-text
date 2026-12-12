@@ -868,7 +868,7 @@ export function getLairActions(monsterName) {
 // INITIATIVE / COMBAT ROUND SYSTEM
 // ═══════════════════════════════════════════════════════════════
 export function rollInitiative(participants, dexMods = {}) {
-  return participants.map((name, i) => ({
+  return participants.map((name) => ({
     name,
     roll: Math.floor(Math.random() * 20) + 1 + (dexMods[name] || 0),
     dexMod: dexMods[name] || 0,
@@ -1110,7 +1110,6 @@ export function getSafetyResponse(triggerType) {
 // SESSION RECAP / AUTO-AUDIT
 // ═══════════════════════════════════════════════════════════════
 export function generateSessionRecap(history, turn, currentLocation, quests, character, companions) {
-  const days = [];
   let currentDay = 1;
   for (const entry of history.slice(-50)) {
     if (entry.type === 'day_break') currentDay++;

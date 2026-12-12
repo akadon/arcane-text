@@ -6,7 +6,7 @@
 // combat.js tracks the numbers, the AI describes what those numbers mean in fiction.
 
 import { Dice, getFumbleResult, getBodyPartDamage } from './ai-dice';
-import { getProficiencyBonus, getSkillModifier, getWeaponMastery } from './character-systems';
+import { getProficiencyBonus, getWeaponMastery } from './character-systems';
 
 // ═══════════════════════════════════════════════════════════════
 // INTERNAL HELPERS
@@ -186,7 +186,6 @@ function opportunityAttack(attacker, state) {
     const parsed = parseAndRollDamage(attacker.damage);
     damage = parsed.total;
     if (d20Result === 20) {
-      const critParse = parseAndRollDamage(attacker.damage);
       damage = parsed.rolls.reduce((a, b) => a + b, 0) * 2 + parsed.modifier;
     }
   }
@@ -253,7 +252,6 @@ export function initCombat(party, enemies, context = {}) {
   }).sort((a, b) => b.initiative - a.initiative);
 
   const playerEntry = initiativeOrder.find(e => e.type === 'player');
-  const allyEntries = initiativeOrder.filter(e => e.type === 'ally');
 
   // Deep-clone enemies with runtime HP tracking
   const trackedEnemies = enemies.map(e => ({
@@ -327,14 +325,11 @@ export function nextTurn(state) {
   // Advance, skipping defeated/dead combatants
   const orderLength = state.initiativeOrder.length;
   let attempts = 0;
-  let skipCount = 0;
-
   do {
     state.turnIndex = (state.turnIndex + 1) % orderLength;
     attempts++;
     if (state.turnIndex === 0) {
       state.round++;
-      skipCount = 0; // Reset skip counter on new round
     }
 
     // Check if combatant is still active
@@ -348,7 +343,6 @@ export function nextTurn(state) {
     }
 
     if (current.isDown || current.hp <= 0) {
-      skipCount++;
       continue;
     }
     break;
@@ -913,11 +907,6 @@ export function executeMonsterTurn(state) {
     }
   }
 
-  // --- AI Priority 2: Use special ability if available ---
-  const hasBreathWeapon = enemy.abilities?.some(a =>
-    a.toLowerCase().includes('breath weapon') || a.toLowerCase().includes('mind blast') || a.toLowerCase().includes('eye ray')
-  );
-
   // --- AI Priority 3-6: Select target ---
   let targetEntry = null;
 
@@ -1253,7 +1242,6 @@ export function getCombatSummary(state) {
   }
 
   const current = getCurrentCombatant(state);
-  const playerEntry = state.initiativeOrder.find(e => e.type === 'player');
   const aliveEnemies = state.enemies.filter(e => !e.defeated);
   const defeatedEnemies = state.enemies.filter(e => e.defeated);
 

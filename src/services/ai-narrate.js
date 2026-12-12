@@ -1,4 +1,4 @@
-import { getConfig, apiCall } from './ai-config';
+import { getConfig, apiCall, buildChatBody, buildHeaders, PROVIDERS } from './ai-config';
 import { buildSystemPrompt } from './ai-prompt';
 
 // --- Sleep helper ---
@@ -50,25 +50,18 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
   let currentController = null;
   let aborted = false;
   let completed = false;
-  let bufferedChunks = [];
 
   const doAttempt = (attempt) => {
     if (aborted || completed) return;
 
-    bufferedChunks = [];
-
     const stream = narrateStream(state, action, {
       onChunk: (chunk, fullText) => {
         if (aborted || completed) return;
-        bufferedChunks.push(chunk);
+        onChunk?.(chunk, fullText);
       },
       onDone: (fullText) => {
         if (aborted || completed) return;
         completed = true;
-        // Replay buffered chunks so caller sees progressive output
-        for (const chunk of bufferedChunks) {
-          onChunk?.(chunk, '');
-        }
         onDone?.(fullText);
       },
       onError: async (err) => {
@@ -99,7 +92,8 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
 
 // --- narrateStream ---
 export function narrateStream(state, action, { onChunk, onDone, onError } = {}) {
-  const { apiKey, baseUrl, model } = getConfig();
+  const config = getConfig();
+  const { baseUrl } = config;
   const { story, character, history, turn, currentLocation, inventory,
     sceneType, difficulty, narrativeVerbosity, act, quests,
     companions, reputation, timeOfDay, weather,
@@ -117,16 +111,17 @@ export function narrateStream(state, action, { onChunk, onDone, onError } = {}) 
 
   const invList = inventory.map(i => `${i.name}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
 
-  const verbosityMap = { classic: 200, enhanced: 400, literary: 700 };
+  const verbosityMap = { classic: 350, enhanced: 800, literary: 1400 };
   const tempMap = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
 
   const systemPrompt = buildSystemPrompt(story, character, {
+    ...state,
     sceneType, difficulty, narrativeVerbosity, act, turn,
     currentLocation, companions: companions || [], reputation: reputation || {},
     timeOfDay: timeOfDay || 'morning', weather: weather || 'clear',
-    level: state.level, resources, conditions, progressTracks,
+    resources, conditions, progressTracks,
     factions: factions || [], calendar: calendar || {},
-    codex: state.codex, quests, flags, craftingMaterials: state.craftingMaterials,
+    quests, flags,
     npcMemory, spellSlots, knownSpells,
     readyAction, downtimeActivities, moraleState,
     loreFragments, activeTraps,
@@ -144,11 +139,14 @@ export function narrateStream(state, action, { onChunk, onDone, onError } = {}) 
   const promise = (async () => {
     let fullText = '';
     try {
+      if (!config.apiKey) {
+        throw new Error(`No API key configured for ${PROVIDERS[config.provider]?.label || config.provider}. Add one in Settings.`);
+      }
       const res = await fetch(baseUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model, stream: true,
+        headers: { ...buildHeaders(config), Accept: 'text/event-stream' },
+        body: JSON.stringify(buildChatBody(config, {
+          stream: true,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: `[TURN ${turn + 1}]
@@ -170,7 +168,7 @@ Respond as Game Master following all rules.` },
           ],
           temperature: tempMap[difficulty] || 0.8,
           max_tokens: verbosityMap[narrativeVerbosity] || 700,
-        }),
+        })),
         signal: controller.signal,
       });
 
@@ -249,16 +247,17 @@ export async function narrate(state, action) {
 
   const invList = inventory.map(i => `${i.name}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
 
-  const verbosityMap = { classic: 200, enhanced: 400, literary: 700 };
+  const verbosityMap = { classic: 350, enhanced: 800, literary: 1400 };
   const tempMap = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
 
   const systemPrompt = buildSystemPrompt(story, character, {
+    ...state,
     sceneType, difficulty, narrativeVerbosity, act, turn,
     currentLocation, companions: companions || [], reputation: reputation || {},
     timeOfDay: timeOfDay || 'morning', weather: weather || 'clear',
-    level: state.level, resources, conditions, progressTracks,
+    resources, conditions, progressTracks,
     factions: factions || [], calendar: calendar || {},
-    codex: state.codex, quests, flags, craftingMaterials: state.craftingMaterials,
+    quests, flags,
     npcMemory, spellSlots, knownSpells,
     readyAction, downtimeActivities, moraleState,
     loreFragments, activeTraps,
