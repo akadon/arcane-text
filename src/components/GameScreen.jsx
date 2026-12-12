@@ -21,6 +21,7 @@ import { castSpell, canCastSpell, getSpell } from '../services/spellbook';
 import { activeCurses, curseForCheck, resolveDawnCurses, resolveRestCurses, resolveKillCurses, canUnequipItem } from '../services/curses';
 import { setAmbient } from '../services/ambient';
 import { effectiveCharacter, effectiveStats, skillBonus, saveBonus, damageResistances } from '../services/equipment';
+import { CONTENT_COUNTS, getContentLibrary, getRandomPlace } from '../services/content';
 import { rollLoot, getLootRarityForDifficulty, checkRestSafety, getRandomEncounter, computePassivePerception, getWeatherEffects, ACHIEVEMENTS, checkHoliday, getCraftableRecipes, getSpellSlotsForLevel, getSpellsForClass, getRandomVoice, checkMoraleBreak, generateTrapForArea, generateIllustrationPrompt, SOCIAL_MOVES, DOWNTIME_ACTIVITIES } from '../services/systems';
 import { CLASS_SKILLS, CLASS_SAVES, getStartingHP, RACE_SENSES, RACE_LANGUAGES, getProficiencyBonus } from '../services/character-systems';
 import { initCombat, playerAttack, playerDefend, playerDodge, playerDisengage, playerDash, attemptFlee, executeMonsterTurn, nextTurn, checkCombatEnd, getCombatRewards, formatCombatStatus, isPlayerTurn } from '../services/combat';
@@ -1407,6 +1408,41 @@ export default function GameScreen() {
 
     if (handleDiceCommand(cmd)) return;
     if (handleItemCommand(cmd)) return;
+    if (cmdLower === 'content' || cmdLower.startsWith('content ')) {
+      const parts = cmd.split(/\s+/);
+      if (parts.length === 1) {
+        dispatch('ADD_SYSTEM', { text: `📚 Content library: ${CONTENT_COUNTS.places} places, ${CONTENT_COUNTS.items} items, ${CONTENT_COUNTS.curses} curses, ${CONTENT_COUNTS.stories} stories.\nUsage: content [places|items|curses|stories] [search]. All entries are partial templates with placeholders for the AI to fill.` });
+        return;
+      }
+      const category = (parts[1] || 'places').toLowerCase();
+      const query = parts.slice(2).join(' ');
+      if (!['places', 'items', 'curses', 'stories'].includes(category)) {
+        dispatch('ADD_SYSTEM', { text: `Content library: ${CONTENT_COUNTS.places} places, ${CONTENT_COUNTS.items} items, ${CONTENT_COUNTS.curses} curses, ${CONTENT_COUNTS.stories} stories. Usage: content [places|items|curses|stories] [search].` });
+        return;
+      }
+      const results = getContentLibrary(category, query);
+      const sample = [...results].sort(() => Math.random() - 0.5).slice(0, query ? 6 : 4);
+      const lines = sample.map(entry => {
+        const name = entry.name || entry.title;
+        const source = category === 'curses' && entry.aiPrompt ? entry.aiPrompt : (entry.description || entry.aiPrompt || '');
+        const description = String(source).replace(/\s+/g, ' ').slice(0, 150);
+        return `${name}${description ? ` — ${description}` : ''}`;
+      });
+      dispatch('ADD_SYSTEM', {
+        text: `📚 Content library · ${category}: ${results.length}/${CONTENT_COUNTS[category]} ${query ? `matching "${query}"` : 'available'}${lines.length ? `\n${lines.join('\n')}` : ''}\nUse /place to visit a generated place.`,
+      });
+      return;
+    }
+    if (cmdLower === 'place' || cmdLower.startsWith('place ')) {
+      const filter = cmd.slice(5).trim().toLowerCase();
+      const place = getRandomPlace(filter ? { environment: filter } : {});
+      dispatch('ADD_CODEX', { category: 'locations', entry: { name: place.name, description: place.description } });
+      dispatch('SET_LOCATION', place.name);
+      dispatch('ADD_SYSTEM', { text: `You travel to ${place.name}.` });
+      dispatch('ADD_ACTION', { text: `travel to ${place.name}` });
+      await executeAction(place.aiPrompt, state, { skipStateUpdates: true });
+      return;
+    }
     if (cmdLower === 'loot') { handleLootCommand('roll loot'); return; }
     if (cmdLower === 'remove curse') {
       const curse = activeCurses(state)[0];
@@ -2378,6 +2414,8 @@ function HelpModal({ onClose }) {
               <tr><td><kbd>craft [name]</kbd></td><td>Craft an item from materials</td></tr>
               <tr><td><kbd>hint</kbd></td><td>Get hints when stuck</td></tr>
               <tr><td><kbd>rest / make camp</kbd></td><td>Rest and recover</td></tr>
+              <tr><td><kbd>content [places|items|curses|stories]</kbd></td><td>Browse the partial content library</td></tr>
+              <tr><td><kbd>place [environment]</kbd></td><td>Generate and visit a new place</td></tr>
             </tbody>
           </table>
 
@@ -2386,6 +2424,7 @@ function HelpModal({ onClose }) {
             <tbody>
               <tr><td><kbd>C</kbd></td><td>Character sheet</td></tr>
               <tr><td><kbd>I</kbd></td><td>Inventory</td></tr>
+              <tr><td><kbd>B</kbd></td><td>Spellbook</td></tr>
               <tr><td><kbd>Q</kbd></td><td>Quest log</td></tr>
               <tr><td><kbd>L</kbd></td><td>Codex / Lore</td></tr>
             </tbody>
@@ -2395,6 +2434,8 @@ function HelpModal({ onClose }) {
           <table className="help-table">
             <tbody>
               <tr><td><kbd>M</kbd></td><td>World Map</td></tr>
+              <tr><td><kbd>D</kbd></td><td>Dice tray</td></tr>
+              <tr><td><kbd>🏕</kbd></td><td>Rest & recovery</td></tr>
               <tr><td><kbd>J</kbd></td><td>Journal / History</td></tr>
               <tr><td><kbd>Ctrl+S</kbd></td><td>Save / Load</td></tr>
               <tr><td><kbd>Ctrl+A</kbd></td><td>Achievements</td></tr>

@@ -2334,3 +2334,8 @@ kbd {
 .rest-actions button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; }
 .rest-actions small { font-size: 10px; opacity: 0.75; }
 .rest-hint { margin: 0; color: var(--text2); font-size: 11px; text-align: center; line-height: 1.4; }
+.story-controls { display: flex; gap: 8px; margin: 10px 0 6px; }
+.story-search { flex: 1; }
+.story-page-meta { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; margin-bottom: 6px; }
+.story-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--text2); font-size: 11px; }
+.story-pager span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

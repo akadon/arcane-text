@@ -105,7 +105,8 @@ export function curseLinesForPrompt(state) {
   if (curses.length === 0) return [];
   return curses.map(c => {
     if (!c.revealed) return `${c.name}: hidden curse (${c.warning || 'an uneasy feeling'}). Foreshadow it; do not state its mechanics.`;
-    return `${c.name} (${ABILITY_NAMES[c.effect?.ability] || 'curse'}): ${c.description || c.effect?.kind}`;
+    const seed = c.aiPrompt ? ` Lore seed (fill placeholders): ${c.aiPrompt}` : '';
+    return `${c.name} (${ABILITY_NAMES[c.effect?.ability] || 'curse'}): ${c.description || c.effect?.kind}${seed}`;
   });
 }
 

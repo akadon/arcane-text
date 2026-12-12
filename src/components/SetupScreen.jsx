@@ -46,6 +46,8 @@ export default function SetupScreen() {
   const [difficulty, setDifficulty] = useState('Medium');
   const [showEditor, setShowEditor] = useState(false);
   const [customTale, setCustomTale] = useState('');
+  const [storyQuery, setStoryQuery] = useState('');
+  const [storyPage, setStoryPage] = useState(0);
   const [baseAlloc, setBaseAlloc] = useState({ str: 6, dex: 6, con: 6, int: 7, wis: 7, cha: 8 });
   const POINT_POOL = 40;
   const STAT_MIN = 5;
@@ -53,6 +55,16 @@ export default function SetupScreen() {
 
   // Merge base + custom data
   const stories = useMemo(() => getStories(), []);
+  const filteredStories = useMemo(() => {
+    const q = storyQuery.trim().toLowerCase();
+    if (!q) return stories;
+    return stories.filter(story =>
+      `${story.title} ${story.genre || ''} ${story.description || ''} ${(story.tags || []).join(' ')}`.toLowerCase().includes(q)
+    );
+  }, [stories, storyQuery]);
+  const storyPageSize = 12;
+  const storyPageCount = Math.max(1, Math.ceil(filteredStories.length / storyPageSize));
+  const visibleStories = filteredStories.slice(storyPage * storyPageSize, (storyPage + 1) * storyPageSize);
   const races = useMemo(() => getRaces(), []);
   const classes = useMemo(() => getClasses(), []);
   const backgrounds = useMemo(() => getBackgrounds(), []);
@@ -582,8 +594,31 @@ export default function SetupScreen() {
               </div>
             </div>
 
+            <div className="story-controls">
+              <input
+                className="setup-input story-search"
+                type="text"
+                value={storyQuery}
+                onChange={e => { setStoryQuery(e.target.value); setStoryPage(0); }}
+                placeholder={`Search ${stories.length} stories by title, genre or tag...`}
+                aria-label="Search stories"
+              />
+              <button
+                className="btn-ghost"
+                onClick={() => {
+                  const pool = filteredStories.length > 0 ? filteredStories : stories;
+                  setSelectedStory(pool[Math.floor(Math.random() * pool.length)]);
+                }}
+              >
+                Surprise Me
+              </button>
+            </div>
+            <div className="story-page-meta">
+              <span>{filteredStories.length} of {stories.length} stories</span>
+              <span>Page {storyPage + 1}/{storyPageCount}</span>
+            </div>
             <div className="story-grid">
-              {stories.map(s => (
+              {visibleStories.map(s => (
                 <StoryCard
                   key={s.id}
                   story={s}
@@ -591,6 +626,11 @@ export default function SetupScreen() {
                   onSelect={setSelectedStory}
                 />
               ))}
+            </div>
+            <div className="story-pager">
+              <button className="btn-tiny" disabled={storyPage === 0} onClick={() => setStoryPage(p => Math.max(0, p - 1))}>Previous</button>
+              <span>{selectedStory.title}</span>
+              <button className="btn-tiny" disabled={storyPage >= storyPageCount - 1} onClick={() => setStoryPage(p => Math.min(storyPageCount - 1, p + 1))}>Next</button>
             </div>
 
             <div className="confirm-section">

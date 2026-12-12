@@ -59,6 +59,8 @@ const ALL_COMMANDS = {
     { cmd: '/harvest [monster]', desc: 'Harvest parts from a defeated monster', hint: '' },
     { cmd: '/mood [type]', desc: 'Set narrative mood: epic, grim, lighthearted, tense, mysterious, heroic', hint: '' },
     { cmd: '/currency [name]', desc: 'Rename currency for your setting', hint: '' },
+    { cmd: '/place [environment]', desc: 'Generate and visit a new place', hint: '' },
+    { cmd: '/content [places|items|curses|stories]', desc: 'Browse the content library', hint: '' },
     { cmd: '/shop', desc: 'Browse a local shop', hint: '' },
     { cmd: '/buy [item]', desc: 'Buy an item from the shop', hint: '' },
     { cmd: '/sell [item]', desc: 'Sell an item from your inventory', hint: '' },

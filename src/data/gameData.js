@@ -1,3 +1,5 @@
+import { STORY_CATALOG } from '../services/content/stories';
+
 export const STORIES = [
   {
     id: 'kiara',
@@ -236,7 +238,7 @@ function loadCustom(key) {
 }
 
 export function getStories() {
-  return [...STORIES, ...loadCustom('at_custom_stories')];
+  return [...STORIES, ...STORY_CATALOG, ...loadCustom('at_custom_stories')];
 }
 export function getRaces() {
   return [...RACES, ...loadCustom('at_custom_races')];

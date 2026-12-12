@@ -1,4 +1,6 @@
 import { rollExpression } from './dice-engine';
+import { CURSE_CATALOG } from './content/curses';
+import { ITEM_CATALOG } from './content/items';
 
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'very rare', 'legendary'];
 
@@ -128,51 +130,6 @@ const MINOR_EFFECTS = [
   { id: 'voice', name: 'Whispering', description: 'Whispers useful warnings; +1 to passive Perception.', kind: 'skill', skill: 'perception', value: 1, minRarity: 'uncommon', types: ['ring', 'amulet', 'trinket'] },
 ];
 
-const CURSES = [
-  {
-    id: 'bloodthirst', name: 'Bloodthirst',
-    description: 'When you drop a foe, the item demands another kill.',
-    warning: 'It is warm to the touch and smells faintly of old blood.',
-    effect: { kind: 'kill_save', ability: 'wis', dc: 12, dice: '2d6', damageType: 'psychic' },
-  },
-  {
-    id: 'binding', name: 'Binding',
-    description: 'Once worn, the item cannot be removed until the curse is broken.',
-    warning: 'The clasp tightens like a fist when you touch it.',
-    effect: { kind: 'binding' },
-  },
-  {
-    id: 'greed', name: 'Greed',
-    description: 'At each dawn, the item takes its tithe in gold.',
-    warning: 'A coin-sized stain that never polishes out.',
-    effect: { kind: 'dawn_gold', dice: '1d10' },
-  },
-  {
-    id: 'nightmare', name: 'Nightmare',
-    description: 'Rest never comes easily; a failed save leaves you exhausted.',
-    warning: 'You dream of drowning whenever you sleep near it.',
-    effect: { kind: 'rest_save', ability: 'wis', dc: 13, condition: 'exhausted' },
-  },
-  {
-    id: 'frailty', name: 'Frailty',
-    description: 'The item drinks a measure of your defenses.',
-    warning: 'Your skin feels thinner when it is near.',
-    effect: { kind: 'ac', value: -1 },
-  },
-  {
-    id: 'whispers', name: 'Whispers',
-    description: 'A voice murmurs doubt; your Wisdom checks are made at disadvantage.',
-    warning: 'A voice you cannot quite hear speaks when the room is quiet.',
-    effect: { kind: 'disadvantage', ability: 'wis' },
-  },
-  {
-    id: 'drain', name: 'Life Drain',
-    description: 'At each dawn, the item drinks a little of your life.',
-    warning: 'A vein-like pattern pulses beneath the surface.',
-    effect: { kind: 'dawn_damage', dice: '1d6', damageType: 'necrotic' },
-  },
-];
-
 const THEME_MAP = {
   fire: ['fire'], ice: ['ice', 'water'], storm: ['storm'], shadow: ['death', 'void'],
   death: ['death'], radiant: ['radiant'], fey: ['fey'], nature: ['nature'], valor: ['valor'],
@@ -271,7 +228,7 @@ function primaryAffix(item, baseType, rarity, prefix) {
 function CURSE_RARITIES(rarity, roll) {
   const chanceValue = RARITIES[rarity]?.curseChance ?? 0.1;
   if (roll >= chanceValue) return null;
-  return pick(CURSES);
+  return pick(CURSE_CATALOG);
 }
 
 export function generateItem({
@@ -286,11 +243,16 @@ export function generateItem({
     ? PREFIXES.filter(p => matchesTheme(p, theme))
     : PREFIXES);
   const suffix = chance(0.45) ? pick(SUFFIXES) : '';
-  const itemName = name || `${prefix.word} ${base.name}${suffix ? ` ${suffix}` : ''}`;
+  const catalogOptions = ITEM_CATALOG.filter(entry => entry.baseType === baseType);
+  const catalogPick = !name && catalogOptions.length > 0 && chance(0.4) ? pick(catalogOptions) : null;
+  const itemName = name || catalogPick?.name || `${prefix.word} ${base.name}${suffix ? ` ${suffix}` : ''}`;
 
   const item = {
     id: `item_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     name: itemName,
+    catalogId: catalogPick?.id || null,
+    aiPrompt: catalogPick?.aiPrompt || '',
+    contentTags: catalogPick?.tags || [],
     type: baseType === 'weapon' ? 'weapon' : baseType === 'armor' || baseType === 'shield' ? 'armor' : baseType === 'potion' || baseType === 'scroll' ? 'consumable' : 'misc',
     category: baseType,
     slot: TYPE_SLOTS[baseType] || 'none',
@@ -342,7 +304,7 @@ export function generateItem({
   const makeCursed = cursed === true || (cursed !== false && chance(RARITIES[resolvedRarity]?.curseChance ?? 0.1));
   if (makeCursed) {
     const curse = CURSE_RARITIES(resolvedRarity, 0);
-    const curseDef = curse || pick(CURSES);
+    const curseDef = curse || pick(CURSE_CATALOG);
     item.curse = { ...curseDef, revealed: false, removed: false };
     item.warning = curseDef.warning;
     item.tags.push('cursed');
@@ -426,7 +388,8 @@ export function itemEffectsForPrompt(state) {
   const active = equipment.filter(item => itemIsActive(item, state));
   const lines = active.map(item => {
     const effects = (item.effects || []).map(e => e.description).join(' ');
-    return `${item.name}${item.attackBonus ? ` (+${item.attackBonus} attack)` : ''}${item.acBonus ? ` (+${item.acBonus} AC)` : ''}${effects ? `: ${effects}` : ''}`;
+    const lore = item.aiPrompt ? ` Lore seed (fill placeholders): ${item.aiPrompt}` : '';
+    return `${item.name}${item.attackBonus ? ` (+${item.attackBonus} attack)` : ''}${item.acBonus ? ` (+${item.acBonus} AC)` : ''}${effects ? `: ${effects}` : ''}${lore}`;
   });
   const attuned = (state.attunedItems || []).length;
   return { lines, attuned, maxAttuned: 3 };

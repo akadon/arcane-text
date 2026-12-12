@@ -35,6 +35,14 @@ AI-driven text adventure engine in the browser. You are the protagonist; an LLM 
 - **Conditions** — D&D standard conditions with duration tracking
 - **CR-balanced encounter builder** — Generate balanced encounters by environment (forest, dungeon, cave, mountain, swamp, desert, urban, coastal, ruins)
 
+### Content Library
+- **120 places** across 20 environments (town, city, temple, forest, dungeon, cave, mountain, swamp, desert, coast, ruins, tavern, market, graveyard, tower, mine, island, fey, fortress, underworld)
+- **240 items** across weapons, armor, shields, rings, amulets, cloaks, boots, gloves, belts, helms, wands, staves, potions, scrolls and trinkets — including cursed, holy, potion and armor variants
+- **300 curses** across 20 families and 15 themes, including slavery/ownership, feminization, feral, partial transformation and pet/companion archetypes, plus obedience, beast marks, mirrors, vows, hunger, nightmares, greed, whispers, shadows and blooms
+- **500 stories** across 25 genres and 20 premises; the setup story picker searches and paginates them and offers **Surprise Me**
+- **Partial by design** — entries keep open placeholders (`{owner}`, `{secret}`, `{master}`, `{form}`, `{faction}`, etc.) so the AI fills the details on the fly instead of dumping fixed lore
+- **Chat access** — `/content places|items|curses|stories [search]` samples the library; `/place [environment]` generates a place, adds it to the codex and asks the AI to narrate it
+
 ### World Systems
 - **Hexcrawl map** — Procedural hex map generation (10x8), terrain types with distinct colors, exploration fog of war, POIs with icons and names, directional travel with random encounters
 - **Faction strategy AI** — 7 archetypes (Kingdom, Cult, Thieves Guild, Mercenary Company, Academic Order, Druidic Circle, Noble House) with GOAP-based goal/action planning, independent resource management, territory control, daily news feed
@@ -169,6 +177,8 @@ Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or any OpenAI-
 | `attune [item]` / `unattune [item]` | Manage attunement |
 | `remove curse` | Break a curse via spell slot or a 50 gp temple rite |
 | `shop` | Browse shops in the current location |
+| `content [places/items/curses/stories] [search]` | Browse the partial content library |
+| `place [environment]` | Generate and visit a random place |
 | `lore` | View discovered lore fragments |
 | `downtime [activity]` | Start a downtime activity |
 | `persuade [target]` | Social combat |

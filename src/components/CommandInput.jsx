@@ -274,7 +274,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       return;
     }
 
-    const argCommands = ['/encounter [env]', '/harvest [monster]', '/mood [type]', '/currency [name]', '/explore [dir]', '/buy [item]', '/sell [item]'];
+    const argCommands = ['/encounter [env]', '/harvest [monster]', '/mood [type]', '/currency [name]', '/explore [dir]', '/buy [item]', '/sell [item]', '/content [places|items|curses|stories]', '/place [environment]'];
     if (argCommands.includes(cmd)) {
       setInput(cmd.split(' ')[0].replace('/', '') + ' ');
       setSlashMode(false);
