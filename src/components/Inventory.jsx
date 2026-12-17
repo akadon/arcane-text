@@ -3,6 +3,7 @@ import { useGame } from '../context/GameContext';
 import { getCraftableRecipes } from '../services/systems';
 import { identifyItem, itemAppearanceSummary } from '../services/item-generator';
 import { canUnequipItem } from '../services/curses';
+import { forgeAffixOnItem, getEligibleForgeAffixes, salvageShardYield } from '../services/salvage-forge';
 
 function createCraftedItem(recipe) {
   return {
@@ -118,6 +119,28 @@ export default function Inventory() {
   };
 
   const craftableRecipes = getCraftableRecipes(materials);
+  const shards = state.shards || { iron: 0, arcane: 0, hex: 0, nanite: 0 };
+
+  const handleSalvage = (item) => {
+    if (item.equipped || item.identified === false) return;
+    const yieldInfo = salvageShardYield(item);
+    dispatch('REMOVE_ITEM', item.id);
+    dispatch('ADJUST_SHARDS', { type: yieldInfo.shardType, delta: yieldInfo.count });
+    dispatch('ADD_SYSTEM', { text: `Salvaged ${item.name} → +${yieldInfo.count} ${yieldInfo.shardType} shard${yieldInfo.count > 1 ? 's' : ''}.` });
+  };
+
+  const handleForgeAffix = (item, affixId) => {
+    const res = forgeAffixOnItem(item, affixId, shards, resources.gold || 0);
+    if (!res.ok) {
+      dispatch('SET_TOAST', res.reason);
+      setTimeout(() => dispatch('SET_TOAST', null), 2200);
+      return;
+    }
+    dispatch('ADJUST_SHARDS', { type: res.affix.shardType, delta: -res.affix.shardCost });
+    dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -res.affix.goldFee });
+    dispatch('UPDATE_ITEM', res.updatedItem);
+    dispatch('ADD_SYSTEM', { text: `Forged ${res.updatedItem.name} (${res.affix.bonus})!` });
+  };
 
   return (
     <div className="inventory-panel">
@@ -126,8 +149,15 @@ export default function Inventory() {
         <div className="inv-res-item" title="Torches"><span>🔥</span><span>{resources.torches || 0}</span></div>
         <div className="inv-res-item" title="Ammo"><span>🏹</span><span>{resources.ammo || 0}</span></div>
         <div className="inv-res-item" title="Gold"><span>💰</span><span>{resources.gold || 0}</span></div>
-        <div className="inv-res-item" title="Components"><span>🧪</span><span>{resources.components || 0}</span></div>
+        <div className="inv-res-item" title="Helios Credits"><span>⚡</span><span>{state.credits || 0} cr</span></div>
         <div className="inv-res-item" title="Attuned items"><span>🔮</span><span>{attunedCount}/3</span></div>
+      </div>
+
+      <div className="inv-shards-bar" title="Deterministic Forge Shards from salvaging gear">
+        <span>⚒ {shards.iron || 0}</span>
+        <span>✨ {shards.arcane || 0}</span>
+        <span>🦊 {shards.hex || 0}</span>
+        <span>⚡ {shards.nanite || 0}</span>
       </div>
 
       {materials.length > 0 && (
@@ -186,6 +216,9 @@ export default function Inventory() {
           const isExpanded = expanded === item.id;
           const canUse = item.type === 'consumable' || item.charges || (item.spells && item.spells.length > 0) || item.effects?.some(e => e.kind === 'healing');
           const unidentified = item.identified === false;
+          const eligibleAffixes = !unidentified
+            ? getEligibleForgeAffixes(item, shards, resources.gold || 0)
+            : [];
           return (
             <div
               key={item.id}
@@ -209,7 +242,12 @@ export default function Inventory() {
                   <div className="inv-item-desc">{item.description}</div>
                   {item.stats && (
                     <div className="inv-item-stats">
-                      {item.damageDie && <span>⚔ {item.damageDie} {item.damageType}</span>}
+                      {item.damageDie && (
+                        <span>
+                          ⚔ {item.damageDie} {item.damageType}
+                          {item.forgedAffixes && item.stats.damage > 0 ? ` (⚔${item.stats.damage})` : ''}
+                        </span>
+                      )}
                       {item.stats.damage > 0 && !item.damageDie && <span>⚔ {item.stats.damage}</span>}
                       {item.stats.armor > 0 && <span>🛡 {item.stats.armor}</span>}
                       {item.stats.healing > 0 && <span>❤ {item.stats.healing}</span>}
@@ -236,6 +274,18 @@ export default function Inventory() {
                 )}
                 {unidentified && <span className="inv-unknown-note">Properties unknown</span>}
                 {canUse && <button className="btn-tiny" onClick={() => handleUse(item)}>Use</button>}
+                {!unidentified && !equipped && item.type !== 'quest' && (
+                  <button className="btn-tiny" onClick={() => handleSalvage(item)} title="Dismantle into Forge Shards">Salvage</button>
+                )}
+                {eligibleAffixes.length > 0 && (
+                  <button
+                    className="btn-tiny"
+                    onClick={() => handleForgeAffix(item, eligibleAffixes[0].id)}
+                    title={`Reforge with ${eligibleAffixes[0].name} (${eligibleAffixes[0].bonus}, ${eligibleAffixes[0].shardCost} ${eligibleAffixes[0].shardType}${eligibleAffixes[0].goldFee ? `, ${eligibleAffixes[0].goldFee} gp` : ''}) — expand item for all ${eligibleAffixes.length} affixes`}
+                  >
+                    Forge
+                  </button>
+                )}
                 <button className="btn-tiny danger" onClick={() => handleDrop(item)}>Drop</button>
               </div>
 
@@ -245,6 +295,24 @@ export default function Inventory() {
                     <div className="inv-appearance">
                       <span className="inv-detail-label">Appearance</span>
                       <span>{itemAppearanceSummary(item) || 'A nondescript container. Its contents and purpose are unknown.'}</span>
+                    </div>
+                  )}
+                  {!unidentified && eligibleAffixes.length > 0 && (
+                    <div className="inv-effects">
+                      <span className="inv-detail-label">Deterministic Forge Affixes</span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                        {eligibleAffixes.map((affix) => (
+                          <button
+                            key={affix.id}
+                            type="button"
+                            className="btn-tiny"
+                            onClick={() => handleForgeAffix(item, affix.id)}
+                            title={`${affix.kind}: ${affix.bonus}`}
+                          >
+                            {affix.name} ({affix.bonus} · {affix.shardCost} {affix.shardType}{affix.goldFee ? ` + ${affix.goldFee} gp` : ''})
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                   {!unidentified && (item.effects || []).length > 0 && (

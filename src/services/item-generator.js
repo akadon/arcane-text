@@ -1,6 +1,7 @@
 import { rollExpression } from './dice-engine';
 import { CURSE_CATALOG } from './content/curses';
 import { ITEM_CATALOG } from './content/items';
+import { applyActiveModPacks } from './mod-loader';
 
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'very rare', 'legendary'];
 
@@ -12,8 +13,8 @@ export const RARITIES = {
   legendary: { label: 'Legendary', value: 200000, weight: 2, affixes: 3, curseChance: 0.3, attuneChance: 1 },
 };
 
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
-const chance = (p) => Math.random() < p;
+const pick = (list, random = Math.random) => list[Math.floor(random() * list.length)];
+const chance = (p, random = Math.random) => random() < p;
 
 const BASES = {
   weapon: [
@@ -102,12 +103,12 @@ const APPEARANCE_COLORS = ['amber', 'pale green', 'clear', 'black', 'silver', 'r
 const APPEARANCE_SMELLS = ['sharp and chemical', 'faintly sweet', 'metallic', 'of old leather', 'of dust and incense', 'of wet stone'];
 const APPEARANCE_MARKS = ['a hairline crack in the seal', 'a faded maker’s mark', 'a scratched-out sigil', 'a scrap of blank label', 'a knot of old twine', 'a smear of dark wax'];
 
-function buildAppearance(baseType) {
+function buildAppearance(baseType, random = Math.random) {
   const containers = CONTAINERS[baseType] || CONTAINERS.trinket;
-  const container = pick(containers);
-  const color = pick(APPEARANCE_COLORS);
-  const smell = pick(APPEARANCE_SMELLS);
-  const marks = pick(APPEARANCE_MARKS);
+  const container = pick(containers, random);
+  const color = pick(APPEARANCE_COLORS, random);
+  const smell = pick(APPEARANCE_SMELLS, random);
+  const marks = pick(APPEARANCE_MARKS, random);
   const isLiquid = baseType === 'potion';
   const summary = `${container}${isLiquid ? ` holding a ${color} liquid` : ` with a ${color} finish`}, ${smell}; ${marks}`;
   return { container, color, smell, marks, summary };
@@ -208,10 +209,10 @@ export function rarityRank(rarity) {
   return RARITY_ORDER.indexOf(String(rarity || 'common').toLowerCase().replace('epic', 'very rare'));
 }
 
-export function rollRarity(level = 1) {
+export function rollRarity(level = 1, random = Math.random) {
   const band = RARITY_WEIGHTS_BY_LEVEL.find(b => level <= b.max) || RARITY_WEIGHTS_BY_LEVEL[3];
   const total = Object.values(band.weights).reduce((a, b) => a + b, 0);
-  let roll = Math.random() * total;
+  let roll = random() * total;
   for (const [rarity, weight] of Object.entries(band.weights)) {
     roll -= weight;
     if (roll <= 0) return rarity;
@@ -219,11 +220,11 @@ export function rollRarity(level = 1) {
   return 'common';
 }
 
-function normalizeType(type) {
-  if (!type || type === 'any') return pick(['weapon', 'armor', 'ring', 'amulet', 'cloak', 'boots', 'gloves', 'belt', 'helm', 'wand', 'staff', 'potion', 'scroll', 'trinket']);
+function normalizeType(type, random = Math.random) {
+  if (!type || type === 'any') return pick(['weapon', 'armor', 'ring', 'amulet', 'cloak', 'boots', 'gloves', 'belt', 'helm', 'wand', 'staff', 'potion', 'scroll', 'trinket'], random);
   const t = String(type).toLowerCase();
-  if (t === 'wondrous') return pick(['ring', 'amulet', 'cloak', 'boots', 'gloves', 'belt', 'helm', 'trinket']);
-  if (t === 'magic_item') return pick(['weapon', 'armor', 'ring', 'amulet', 'wand', 'staff', 'trinket']);
+  if (t === 'wondrous') return pick(['ring', 'amulet', 'cloak', 'boots', 'gloves', 'belt', 'helm', 'trinket'], random);
+  if (t === 'magic_item') return pick(['weapon', 'armor', 'ring', 'amulet', 'wand', 'staff', 'trinket'], random);
   return BASES[t] ? t : 'trinket';
 }
 
@@ -238,7 +239,7 @@ function eligibleEffects(baseType, rarity) {
   return MINOR_EFFECTS.filter(e => e.types.includes(baseType) && rarityRank(e.minRarity) <= rank);
 }
 
-function chooseAffixes(baseType, rarity) {
+function chooseAffixes(baseType, rarity, random = Math.random) {
   const count = RARITIES[rarity]?.affixes || 0;
   const pool = eligibleEffects(baseType, rarity);
   const chosen = [];
@@ -246,14 +247,14 @@ function chooseAffixes(baseType, rarity) {
   for (let i = 0; i < count && pool.length > 0; i++) {
     const candidates = pool.filter(e => !seen.has(e.id));
     if (candidates.length === 0) break;
-    const effect = pick(candidates);
+    const effect = pick(candidates, random);
     seen.add(effect.id);
     chosen.push(effect);
   }
   return chosen;
 }
 
-function primaryAffix(item, baseType, rarity, prefix) {
+function primaryAffix(item, baseType, rarity, prefix, random = Math.random) {
   const rank = rarityRank(rarity);
   if (baseType === 'weapon') {
     const bonus = rank >= 3 ? 3 : rank >= 2 ? 2 : rank >= 1 ? 1 : 0;
@@ -274,11 +275,11 @@ function primaryAffix(item, baseType, rarity, prefix) {
     item.effects.push({ id: 'healing', name: 'Healing Draught', description: `Restores ${healing} hit points when consumed.`, kind: 'healing', dice: healing });
     item.stats.healing = parseInt(healing.match(/\d+/g)?.pop() || '10', 10);
   } else if (baseType === 'scroll') {
-    const spell = pick(['identify', 'detect magic', 'remove curse', 'shield', 'cure wounds', 'misty step', 'fireball', 'counterspell']);
+    const spell = pick(['identify', 'detect magic', 'remove curse', 'shield', 'cure wounds', 'misty step', 'fireball', 'counterspell'], random);
     item.spells.push({ name: spell.replace(/\b\w/g, c => c.toUpperCase()), charges: 1, level: rank >= 3 ? 3 : rank >= 2 ? 2 : 1 });
     item.effects.push({ id: 'scroll_spell', name: 'Inscribed Spell', description: `Casts ${spell} when read; the scroll is consumed.`, kind: 'scroll', spell });
   } else if (baseType === 'wand' || baseType === 'staff') {
-    const spell = pick(['Magic Missile', 'Burning Hands', 'Cure Wounds', 'Shield', 'Misty Step', 'Fireball', 'Lightning Bolt', 'Detect Magic']);
+    const spell = pick(['Magic Missile', 'Burning Hands', 'Cure Wounds', 'Shield', 'Misty Step', 'Fireball', 'Lightning Bolt', 'Detect Magic'], random);
     const max = rank >= 4 ? 7 : rank >= 3 ? 5 : 3;
     item.charges = { max, used: 0, recharge: 'dawn' };
     item.spells.push({ name: spell, charges: max, level: rank >= 3 ? 3 : rank >= 2 ? 2 : 1 });
@@ -286,30 +287,33 @@ function primaryAffix(item, baseType, rarity, prefix) {
   }
 }
 
-function CURSE_RARITIES(rarity, roll) {
+function CURSE_RARITIES(rarity, roll, random = Math.random) {
   const chanceValue = RARITIES[rarity]?.curseChance ?? 0.1;
   if (roll >= chanceValue) return null;
-  return pick(CURSE_CATALOG);
+  const catalog = applyActiveModPacks({ curses: CURSE_CATALOG }).curses;
+  return pick(catalog.length > 0 ? catalog : CURSE_CATALOG, random);
 }
 
 export function generateItem({
-  rarity, type = 'any', theme, cursed, level = 1, name, identified = false,
+  rarity, type = 'any', theme, cursed, level = 1, name, identified = false, random = Math.random,
 } = {}) {
   const resolvedRarity = RARITY_ORDER.includes(String(rarity || '').toLowerCase())
     ? String(rarity).toLowerCase()
-    : rollRarity(level);
-  const baseType = normalizeType(type);
-  const base = pick(BASES[baseType]);
-  const prefix = pick(PREFIXES.filter(p => matchesTheme(p, theme)).length
-    ? PREFIXES.filter(p => matchesTheme(p, theme))
-    : PREFIXES);
-  const suffix = chance(0.45) ? pick(SUFFIXES) : '';
+    : rollRarity(level, random);
+  const baseType = normalizeType(type, random);
+  const base = pick(BASES[baseType], random);
+  const themedPrefixes = PREFIXES.filter(p => matchesTheme(p, theme));
+  const prefix = pick(themedPrefixes.length ? themedPrefixes : PREFIXES, random);
+  const suffix = chance(0.45, random) ? pick(SUFFIXES, random) : '';
   const catalogOptions = ITEM_CATALOG.filter(entry => entry.baseType === baseType);
-  const catalogPick = !name && catalogOptions.length > 0 && chance(0.4) ? pick(catalogOptions) : null;
+  const catalogPick = !name && catalogOptions.length > 0 && chance(0.4, random) ? pick(catalogOptions, random) : null;
   const itemName = name || catalogPick?.name || `${prefix.word} ${base.name}${suffix ? ` ${suffix}` : ''}`;
+  const itemId = random !== Math.random
+    ? `item_${Math.floor(random() * 0x7fffffff).toString(36)}_${Math.floor(random() * 0x7fffffff).toString(36)}`
+    : `item_${Date.now().toString(36)}_${random().toString(36).slice(2, 7)}`;
 
   const item = {
-    id: `item_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    id: itemId,
     name: itemName,
     catalogId: catalogPick?.id || null,
     aiPrompt: catalogPick?.aiPrompt || '',
@@ -333,7 +337,7 @@ export function generateItem({
     charges: null,
     curse: null,
     warning: '',
-    appearance: buildAppearance(baseType),
+    appearance: buildAppearance(baseType, random),
     history: '',
     creator: '',
     value: 0,
@@ -348,11 +352,11 @@ export function generateItem({
     item.stats.damage = parseInt(base.damageDie.split('d')[1] || '4', 10);
   }
   if (base.armor) item.stats.armor = base.armor;
-  if (base.charged) item.requiresAttunement = chance(RARITIES[resolvedRarity]?.attuneChance ?? 0.5);
-  if (base.attune) item.requiresAttunement = chance(RARITIES[resolvedRarity]?.attuneChance ?? 0.5) || rarityRank(resolvedRarity) >= 2;
+  if (base.charged) item.requiresAttunement = chance(RARITIES[resolvedRarity]?.attuneChance ?? 0.5, random);
+  if (base.attune) item.requiresAttunement = chance(RARITIES[resolvedRarity]?.attuneChance ?? 0.5, random) || rarityRank(resolvedRarity) >= 2;
 
-  primaryAffix(item, baseType, resolvedRarity, prefix);
-  for (const effect of chooseAffixes(baseType, resolvedRarity)) {
+  primaryAffix(item, baseType, resolvedRarity, prefix, random);
+  for (const effect of chooseAffixes(baseType, resolvedRarity, random)) {
     if (item.effects.some(e => e.id === effect.id)) continue;
     item.effects.push({ ...effect });
     if (effect.kind === 'ac') item.acBonus = (item.acBonus || 0) + (effect.value || 0);
@@ -363,10 +367,11 @@ export function generateItem({
     if (effect.kind === 'utility') item.utility = effect.description;
   }
 
-  const makeCursed = cursed === true || (cursed !== false && chance(RARITIES[resolvedRarity]?.curseChance ?? 0.1));
+  const makeCursed = cursed === true || (cursed !== false && chance(RARITIES[resolvedRarity]?.curseChance ?? 0.1, random));
   if (makeCursed) {
-    const curse = CURSE_RARITIES(resolvedRarity, 0);
-    const curseDef = curse || pick(CURSE_CATALOG);
+    const curse = CURSE_RARITIES(resolvedRarity, 0, random);
+    const catalog = applyActiveModPacks({ curses: CURSE_CATALOG }).curses;
+    const curseDef = curse || pick(catalog.length > 0 ? catalog : CURSE_CATALOG, random);
     item.curse = { ...curseDef, revealed: false, removed: false };
     item.warning = curseDef.warning;
     item.tags.push('cursed');
@@ -374,9 +379,9 @@ export function generateItem({
   }
 
   const baseValue = RARITIES[resolvedRarity]?.value || 100;
-  item.value = Math.floor((item.value || 0) + baseValue * (0.75 + Math.random() * 0.5) + (base.value || 0));
-  item.creator = pick(['a forgotten smith', 'the Wardens of Thornwall', 'a drowned artificer', 'an exiled court wizard', 'the Moon Court', 'a nameless order', 'a dragon-hoard survivor']);
-  item.history = chance(0.5)
+  item.value = Math.floor((item.value || 0) + baseValue * (0.75 + random() * 0.5) + (base.value || 0));
+  item.creator = pick(['a forgotten smith', 'the Wardens of Thornwall', 'a drowned artificer', 'an exiled court wizard', 'the Moon Court', 'a nameless order', 'a dragon-hoard survivor'], random);
+  item.history = chance(0.5, random)
     ? `Forged by ${item.creator}; it passed through three owners and one war.`
     : `Recovered from a ruin where ${item.creator} once worked.`;
   item.description = buildDescription(item);
@@ -402,26 +407,26 @@ export function generateCursedItem(options = {}) {
   return generateItem({ ...options, cursed: true });
 }
 
-export function generateLoot({ level = 1, cr = 0, rarity, count = 1, theme, type } = {}) {
+export function generateLoot({ level = 1, cr = 0, rarity, count = 1, theme, type, random = Math.random } = {}) {
   const resolved = rarity && RARITY_ORDER.includes(String(rarity).toLowerCase())
     ? String(rarity).toLowerCase()
-    : rollRarity(level + Math.floor(cr / 2));
+    : rollRarity(level + Math.floor(cr / 2), random);
   const items = [];
-  const itemCount = count || (chance(0.55) ? 1 : 0);
+  const itemCount = count || (chance(0.55, random) ? 1 : 0);
   for (let i = 0; i < itemCount; i++) {
-    items.push(generateItem({ rarity: resolved, level, theme, type }));
+    items.push(generateItem({ rarity: resolved, level, theme, type, random }));
   }
-  if (!count && chance(0.3)) {
+  if (!count && chance(0.3, random)) {
     const lower = RARITY_ORDER[Math.max(0, rarityRank(resolved) - 1)];
-    items.push(generateItem({ rarity: lower, level, theme }));
+    items.push(generateItem({ rarity: lower, level, theme, random }));
   }
   const goldDice = resolved === 'legendary' ? '6d100' : resolved === 'very rare' ? '4d100' : resolved === 'rare' ? '2d100' : resolved === 'uncommon' ? '4d10' : '2d6';
-  return { gold: rollExpression(goldDice).total, items, rarity: resolved };
+  return { gold: rollExpression(goldDice, random).total, items, rarity: resolved };
 }
 
-export function generateShopMagic(level = 1, count = 3) {
+export function generateShopMagic(level = 1, count = 3, random = Math.random) {
   return Array.from({ length: count }, () => {
-    const item = generateItem({ rarity: rollRarity(Math.max(1, level - 2)), level, identified: true });
+    const item = generateItem({ rarity: rollRarity(Math.max(1, level - 2), random), level, identified: true, random });
     item.price = itemPrice(item);
     return item;
   });

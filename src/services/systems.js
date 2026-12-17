@@ -57,23 +57,26 @@ export const LOOT_TABLES = {
   },
 };
 
-export function rollLoot(rarity = 'common', count = 1) {
+export function rollLoot(rarity = 'common', count = 1, random = Math.random) {
   const table = LOOT_TABLES[rarity] || LOOT_TABLES.common;
   const items = [];
   for (let i = 0; i < count; i++) {
-    const item = table.items[Math.floor(Math.random() * table.items.length)];
-    const rolledGold = Math.floor(table.gold.min + Math.random() * (table.gold.max - table.gold.min));
+    const item = table.items[Math.floor(random() * table.items.length)];
+    const rolledGold = Math.floor(table.gold.min + random() * (table.gold.max - table.gold.min));
+    const itemId = random !== Math.random
+      ? `${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Math.floor(random() * 0x7fffffff).toString(36)}`
+      : item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_' + Date.now().toString(36) + random().toString(36).slice(2, 6);
     items.push({
       ...item,
-      id: item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      id: itemId,
       gold: rolledGold,
     });
   }
   return items;
 }
 
-export function getLootRarityForDifficulty(difficulty, crit = false) {
-  const roll = Dice.d100().result + (crit ? 30 : 0) + (difficulty === 'Hard' ? 10 : difficulty === 'Easy' ? -10 : 0);
+export function getLootRarityForDifficulty(difficulty, crit = false, random = Math.random) {
+  const roll = Dice.d100(random).result + (crit ? 30 : 0) + (difficulty === 'Hard' ? 10 : difficulty === 'Easy' ? -10 : 0);
   if (roll >= 95) return 'epic';
   if (roll >= 75) return 'rare';
   if (roll >= 40) return 'uncommon';
@@ -133,9 +136,9 @@ export const ENCOUNTER_TABLES = {
   ],
 };
 
-export function getRandomEncounter(biome = 'forest') {
+export function getRandomEncounter(biome = 'forest', random = Math.random) {
   const table = ENCOUNTER_TABLES[biome] || ENCOUNTER_TABLES.forest;
-  return table[Math.floor(Math.random() * table.length)];
+  return table[Math.floor(random() * table.length)];
 }
 
 // --- Crafting Recipes (#20) ---
@@ -186,7 +189,7 @@ export function createProgressTrack(name, type, max = 10) {
 }
 
 // --- Hint System (#7) ---
-export function generateHints(sceneState) {
+export function generateHints(sceneState, random = Math.random) {
   const { sceneType, currentLocation, quests, inventory, flags, companions } = sceneState;
   const hints = [];
 
@@ -230,9 +233,9 @@ export function generateHints(sceneState) {
   }
   tier3.push('If you are truly stuck, try changing locations or waiting for time to pass.');
 
-  hints.push({ tier: 1, text: tier1[Math.floor(Math.random() * tier1.length)] });
-  if (tier2.length > 0) hints.push({ tier: 2, text: tier2[Math.floor(Math.random() * tier2.length)] });
-  hints.push({ tier: 3, text: tier3[Math.floor(Math.random() * tier3.length)] });
+  hints.push({ tier: 1, text: tier1[Math.floor(random() * tier1.length)] });
+  if (tier2.length > 0) hints.push({ tier: 2, text: tier2[Math.floor(random() * tier2.length)] });
+  hints.push({ tier: 3, text: tier3[Math.floor(random() * tier3.length)] });
 
   return hints;
 }
@@ -542,13 +545,16 @@ export const TRAP_TYPES = {
   rolling_boulder: { name: 'Rolling Boulder', type: 'mechanical', dc: 14, clues: ['Worn grooves in the floor', 'Tripwire at ankle height', 'Distant rumbling when weight shifts'], effect: 'Boulder rolls down corridor, 4d6 damage, DEX save for half' },
 };
 
-export function generateTrapForArea(location, difficulty) {
+export function generateTrapForArea(location, difficulty, random = Math.random) {
   const types = Object.entries(TRAP_TYPES);
-  const idx = Math.floor(Math.random() * types.length);
+  const idx = Math.floor(random() * types.length);
   const [id, trap] = types[idx];
   const diffMod = { Easy: -2, Medium: 0, Hard: 2 };
+  const trapId = random !== Math.random
+    ? `${id}_${Math.floor(random() * 0x7fffffff).toString(36)}`
+    : `${id}_${Date.now().toString(36)}`;
   return {
-    id: `${id}_${Date.now().toString(36)}`,
+    id: trapId,
     name: trap.name,
     type: trap.type,
     dc: Math.max(8, Math.min(20, trap.dc + (diffMod[difficulty] || 0))),
@@ -673,12 +679,12 @@ export const STRUCTURED_PUZZLES = [
   },
 ];
 
-export function getPuzzle(id) {
-  return STRUCTURED_PUZZLES.find(p => p.id === id) || STRUCTURED_PUZZLES[Math.floor(Math.random() * STRUCTURED_PUZZLES.length)];
+export function getPuzzle(id, random = Math.random) {
+  return STRUCTURED_PUZZLES.find(p => p.id === id) || STRUCTURED_PUZZLES[Math.floor(random() * STRUCTURED_PUZZLES.length)];
 }
 
-export function getRandomPuzzle() {
-  return STRUCTURED_PUZZLES[Math.floor(Math.random() * STRUCTURED_PUZZLES.length)];
+export function getRandomPuzzle(random = Math.random) {
+  return STRUCTURED_PUZZLES[Math.floor(random() * STRUCTURED_PUZZLES.length)];
 }
 
 // --- Scene Illustration Prompts (#15) ---
@@ -748,6 +754,34 @@ export const BESTIARY = {
 	  young_shadow_dragon: { name: 'Young Shadow Dragon', cr: 13, hp: 178, ac: 18, stats: { str: 23, dex: 10, con: 21, int: 14, wis: 11, cha: 19 }, attacks: [{ name: 'Bite', hit: 10, damage: '2d10+6', type: 'piercing' }, { name: 'Claw (x2)', hit: 10, damage: '2d6+6', type: 'slashing' }, { name: 'Shadow Breath', hit: 0, damage: '12d8', type: 'necrotic' }], abilities: ['Shadow Breath: 30ft cone, 12d8 necrotic, DC 18 DEX half; kills create shadows', 'Living Shadow: In dim light/darkness, resistance to all except force/psychic/radiant', 'Sunlight Sensitivity: Disadvantage in bright light', 'Fly 80ft', 'Stealth Expertise: +8 in dim light or darkness'], legendary: [{ name: 'Detect', cost: 1, description: 'Perception check' }, { name: 'Shadow Shift', cost: 2, description: 'Teleport 60ft between areas of shadow' }], lair: [{ name: 'Lair Action: Shadow Meld', description: 'Merge with shadows, cannot be targeted until it emerges' }, { name: 'Lair Action: Grasping Shadows', description: 'DC 15 STR or restrained by shadow tendrils' }], loot: 'epic', biome: ['underdark', 'dungeon', 'mountain'] },
 	  death_knight: { name: 'Death Knight', cr: 17, hp: 180, ac: 20, stats: { str: 20, dex: 11, con: 20, int: 12, wis: 16, cha: 18 }, attacks: [{ name: 'Longsword (x3)', hit: 11, damage: '1d8+5', type: 'slashing' }], abilities: ['Hellfire Orb: 120ft, 20ft radius, 10d6 fire + 10d6 necrotic, DC 18 DEX half (1/day)', 'Marshal Undead: All undead allies in 60ft get +2 attack and +1d6 damage', 'Magic Resistance', 'Spellcasting: 3/day command, hold person, dispel magic; 1/day banishment, wall of fire', 'Immune: poison, exhaustion; Resist: necrotic, nonmagical B/P/S'], legendary: [{ name: 'Cantrip', cost: 1, description: 'Cast a cantrip' }, { name: 'Longsword', cost: 1, description: 'Make one longsword attack' }, { name: 'Marshal Attack', cost: 2, description: 'An undead ally in 30ft makes one attack' }], loot: 'epic', biome: ['dungeon', 'ruins'] },
 	  demilich: { name: 'Demilich', cr: 18, hp: 80, ac: 20, stats: { str: 1, dex: 20, con: 10, int: 20, wis: 17, cha: 20 }, attacks: [{ name: 'Soul Drain', hit: 0, damage: '10d8', type: 'necrotic' }], abilities: ['Soul Drain: 30ft, DC 19 CON or soul trapped in gem (death if all gems filled)', 'Howl: 30ft, DC 15 CON or frightened; fail by 5+ drop to 0 HP', 'Legendary Resistance: 3/day', 'Fly 30ft (hover)', 'Incorporeal: Resist nonmagical B/P/S; Immune: necrotic, poison, psychic, all conditions', 'Avoidance: Advantage vs area effects and spells', 'Turn Immunity'], legendary: [{ name: 'Cantrip', cost: 1, description: 'Cast a cantrip' }, { name: 'Energy Drain', cost: 1, description: 'Target loses highest-level spell slot' }, { name: 'Curse', cost: 2, description: 'DC 19 WIS or disadvantage on all rolls until end of next turn' }], lair: [{ name: 'Lair Action: Antimagic Field', description: '60ft antimagic field until next lair action' }, { name: 'Lair Action: Soul Wail', description: 'All non-undead 30ft DC 15 CON or 4d8 psychic + stunned 1 round' }], loot: 'epic', biome: ['dungeon', 'astral'] },
+  // Biome & Sci-Fi encounter extensions
+  dire_wolf: { name: 'Dire Wolf', cr: 1, hp: 37, ac: 14, stats: { str: 17, dex: 15, con: 15, int: 3, wis: 12, cha: 7 }, attacks: [{ name: 'Bite', hit: 5, damage: '2d6+3', type: 'piercing' }], abilities: ['Pack Tactics', 'Trip: DC 13 STR or prone'], loot: 'common', biome: ['forest', 'mountain'] },
+  treant: { name: 'Treant', cr: 9, hp: 138, ac: 16, stats: { str: 23, dex: 8, con: 21, int: 12, wis: 16, cha: 12 }, attacks: [{ name: 'Slam', hit: 10, damage: '3d6+6', type: 'bludgeoning' }], abilities: ['Animate Trees (1/day)', 'Vulnerable: fire'], loot: 'rare', biome: ['forest'] },
+  darkmantle: { name: 'Darkmantle', cr: 0.5, hp: 22, ac: 11, stats: { str: 16, dex: 12, con: 13, int: 2, wis: 10, cha: 5 }, attacks: [{ name: 'Crush', hit: 5, damage: '1d6+3', type: 'bludgeoning' }], abilities: ['Darkness Aura (1/day)'], loot: 'common', biome: ['cave', 'dungeon'] },
+  black_pudding: { name: 'Black Pudding', cr: 4, hp: 85, ac: 7, stats: { str: 16, dex: 5, con: 16, int: 1, wis: 6, cha: 1 }, attacks: [{ name: 'Pseudopod', hit: 5, damage: '1d6+3', type: 'acid' }], abilities: ['Corrosive Form', 'Split on slashing/lightning'], loot: 'uncommon', biome: ['cave', 'dungeon'] },
+  manticore: { name: 'Manticore', cr: 3, hp: 68, ac: 14, stats: { str: 17, dex: 16, con: 17, int: 7, wis: 12, cha: 8 }, attacks: [{ name: 'Tail Spike', hit: 5, damage: '1d8+3', type: 'piercing' }, { name: 'Claw', hit: 5, damage: '1d6+3', type: 'slashing' }], abilities: ['Fly 50ft', 'Tail Spike Volley'], loot: 'uncommon', biome: ['mountain'] },
+  black_dragon: { name: 'Young Black Dragon', cr: 7, hp: 127, ac: 18, stats: { str: 19, dex: 14, con: 17, int: 12, wis: 11, cha: 15 }, attacks: [{ name: 'Bite', hit: 7, damage: '2d10+4', type: 'piercing' }, { name: 'Acid Breath', hit: 0, damage: '11d8', type: 'acid' }], abilities: ['Acid Immunity', 'Amphibious', 'Fly 80ft'], loot: 'rare', biome: ['swamp'] },
+  hydra: { name: 'Hydra', cr: 8, hp: 172, ac: 15, stats: { str: 20, dex: 12, con: 20, int: 2, wis: 10, cha: 7 }, attacks: [{ name: 'Multi-Bite', hit: 8, damage: '1d10+5', type: 'piercing' }], abilities: ['Multiple Heads', 'Reactive Heads'], loot: 'rare', biome: ['swamp'] },
+  will_o_wisp: { name: "Will-o'-Wisp", cr: 2, hp: 22, ac: 19, stats: { str: 1, dex: 28, con: 10, int: 13, wis: 14, cha: 11 }, attacks: [{ name: 'Shock', hit: 4, damage: '2d8', type: 'lightning' }], abilities: ['Invisibility', 'Consume Life'], loot: 'uncommon', biome: ['swamp'] },
+  shambling_mound: { name: 'Shambling Mound', cr: 5, hp: 136, ac: 15, stats: { str: 18, dex: 8, con: 16, int: 5, wis: 10, cha: 5 }, attacks: [{ name: 'Slam', hit: 7, damage: '2d8+4', type: 'bludgeoning' }], abilities: ['Lightning Absorption', 'Engulf'], loot: 'rare', biome: ['swamp', 'forest'] },
+  green_hag: { name: 'Green Hag', cr: 3, hp: 82, ac: 17, stats: { str: 18, dex: 12, con: 16, int: 13, wis: 14, cha: 14 }, attacks: [{ name: 'Claws', hit: 6, damage: '2d8+4', type: 'slashing' }], abilities: ['Illusory Appearance', 'Mimicry'], loot: 'uncommon', biome: ['swamp', 'forest'] },
+  lizardfolk: { name: 'Lizardfolk Stalker', cr: 0.5, hp: 22, ac: 15, stats: { str: 15, dex: 10, con: 13, int: 7, wis: 12, cha: 7 }, attacks: [{ name: 'Bite', hit: 4, damage: '1d6+2', type: 'piercing' }], abilities: ['Hold Breath', 'Heavy Armor Scale'], loot: 'common', biome: ['swamp', 'coastal'] },
+  fire_elemental: { name: 'Fire Elemental', cr: 5, hp: 102, ac: 13, stats: { str: 10, dex: 17, con: 16, int: 6, wis: 10, cha: 7 }, attacks: [{ name: 'Touch', hit: 6, damage: '2d6+3', type: 'fire' }], abilities: ['Fire Form: Ignites targets', 'Immune: fire, poison'], loot: 'rare', biome: ['desert', 'mountain'] },
+  young_blue_dragon: { name: 'Young Blue Dragon', cr: 9, hp: 152, ac: 18, stats: { str: 21, dex: 10, con: 19, int: 14, wis: 13, cha: 17 }, attacks: [{ name: 'Bite', hit: 9, damage: '2d10+5', type: 'piercing' }, { name: 'Lightning Breath', hit: 0, damage: '10d10', type: 'lightning' }], abilities: ['Lightning Immunity', 'Burrow 20ft', 'Fly 80ft'], loot: 'epic', biome: ['desert'] },
+  mummy: { name: 'Mummy Guardian', cr: 3, hp: 58, ac: 11, stats: { str: 16, dex: 8, con: 15, int: 6, wis: 10, cha: 12 }, attacks: [{ name: 'Rotting Fist', hit: 5, damage: '2d6+3', type: 'bludgeoning' }], abilities: ['Mummy Rot: Curse blocks healing', 'Dreadful Glare'], loot: 'uncommon', biome: ['desert', 'ruins'] },
+  assassin: { name: 'Shadow Assassin', cr: 8, hp: 78, ac: 15, stats: { str: 11, dex: 16, con: 14, int: 13, wis: 11, cha: 10 }, attacks: [{ name: 'Shortsword', hit: 6, damage: '1d6+3', type: 'piercing' }], abilities: ['Assassinate', 'Sneak Attack 4d6'], loot: 'rare', biome: ['urban'] },
+  succubus: { name: 'Alluring Fiend', cr: 4, hp: 66, ac: 15, stats: { str: 8, dex: 17, con: 13, int: 15, wis: 12, cha: 20 }, attacks: [{ name: 'Claw', hit: 5, damage: '1d6+3', type: 'slashing' }], abilities: ['Charm (DC 15 WIS)', 'Draining Kiss', 'Shapechanger'], loot: 'rare', biome: ['urban', 'dungeon'] },
+  rakshasa: { name: 'Rakshasa Syndicate Envoy', cr: 13, hp: 110, ac: 16, stats: { str: 14, dex: 17, con: 18, int: 13, wis: 16, cha: 20 }, attacks: [{ name: 'Claw', hit: 7, damage: '2d6+2', type: 'slashing' }], abilities: ['Limited Magic Immunity', 'Innately Enchanted'], loot: 'epic', biome: ['urban'] },
+  vampire: { name: 'Crimson Vampire', cr: 13, hp: 144, ac: 16, stats: { str: 18, dex: 18, con: 18, int: 17, wis: 15, cha: 18 }, attacks: [{ name: 'Unarmed Strike', hit: 9, damage: '1d8+4', type: 'bludgeoning' }, { name: 'Bite', hit: 9, damage: '1d6+4', type: 'piercing' }], abilities: ['Regeneration', 'Shapechanger', 'Charm'], loot: 'epic', biome: ['urban', 'ruins'] },
+  young_bronze_dragon: { name: 'Young Bronze Dragon', cr: 8, hp: 142, ac: 18, stats: { str: 21, dex: 10, con: 19, int: 14, wis: 13, cha: 17 }, attacks: [{ name: 'Bite', hit: 8, damage: '2d10+5', type: 'piercing' }, { name: 'Lightning Breath', hit: 0, damage: '10d10', type: 'lightning' }], abilities: ['Amphibious', 'Repulsion Breath', 'Fly 80ft'], loot: 'rare', biome: ['coastal'] },
+  ghost_ship: { name: 'Specter Mariner', cr: 3, hp: 45, ac: 13, stats: { str: 10, dex: 16, con: 12, int: 10, wis: 12, cha: 14 }, attacks: [{ name: 'Spectral Sabre', hit: 5, damage: '2d6+3', type: 'necrotic' }], abilities: ['Incorporeal', 'Chilling Mist'], loot: 'rare', biome: ['coastal'] },
+  golem: { name: 'Clay Golem', cr: 9, hp: 133, ac: 14, stats: { str: 20, dex: 9, con: 18, int: 3, wis: 8, cha: 1 }, attacks: [{ name: 'Slam', hit: 8, damage: '2d10+5', type: 'bludgeoning' }], abilities: ['Acid Absorption', 'Haste', 'Immutable Form'], loot: 'rare', biome: ['ruins', 'dungeon'] },
+  stone_giant: { name: 'Stone Giant', cr: 7, hp: 126, ac: 17, stats: { str: 23, dex: 15, con: 20, int: 10, wis: 12, cha: 9 }, attacks: [{ name: 'Greatclub', hit: 9, damage: '3d8+6', type: 'bludgeoning' }, { name: 'Rock', hit: 9, damage: '4d10+6', type: 'bludgeoning' }], abilities: ['Stone Camouflage', 'Rock Catching'], loot: 'rare', biome: ['ruins', 'mountain'] },
+  chrome_stalker: { name: 'Chrome Stalker Unit', cr: 2, hp: 44, ac: 15, stats: { str: 14, dex: 18, con: 14, int: 10, wis: 12, cha: 6 }, attacks: [{ name: 'Vibroblade', hit: 6, damage: '2d6+3', type: 'slashing' }], abilities: ['Cloaking Lattice', 'Nanite Bloom Risk'], loot: 'uncommon', biome: ['scifi'] },
+  nanite_swarm: { name: 'Helios Nanite Swarm', cr: 1, hp: 28, ac: 13, stats: { str: 6, dex: 16, con: 12, int: 4, wis: 10, cha: 4 }, attacks: [{ name: 'Micro-Shear', hit: 5, damage: '2d4+2', type: 'lightning' }], abilities: ['Swarm', 'Infusion Exposure'], loot: 'common', biome: ['scifi'] },
+  rift_automaton: { name: 'Rift-Core Automaton', cr: 4, hp: 74, ac: 17, stats: { str: 18, dex: 12, con: 18, int: 8, wis: 10, cha: 5 }, attacks: [{ name: 'Plasma Fist', hit: 7, damage: '2d8+4', type: 'lightning' }], abilities: ['Shield Matrix', 'Overcharge Pulse'], loot: 'rare', biome: ['scifi'] },
+  cyber_hound: { name: 'Directorate Cyber-Hound', cr: 1, hp: 24, ac: 14, stats: { str: 14, dex: 16, con: 13, int: 6, wis: 14, cha: 6 }, attacks: [{ name: 'Arc Fang', hit: 5, damage: '1d8+3', type: 'piercing' }], abilities: ['Target Lock', 'Pack Pounce'], loot: 'common', biome: ['scifi'] },
+  arcology_warden: { name: 'Arcology Warden Exosuit', cr: 6, hp: 112, ac: 18, stats: { str: 19, dex: 14, con: 17, int: 14, wis: 12, cha: 11 }, attacks: [{ name: 'Shock Glaive', hit: 8, damage: '2d8+4', type: 'lightning' }], abilities: ['Tactical Barrier', 'Stun Baton (DC 14 CON)'], loot: 'rare', biome: ['scifi'] },
 };
 
 export function getMonster(name) {
@@ -758,10 +792,10 @@ export function getMonstersByBiome(biome, crMax = 30) {
   return Object.entries(BESTIARY).filter(([, m]) => m.biome.includes(biome) && m.cr <= crMax).map(([k]) => k);
 }
 
-export function getRandomMonster(biome = 'forest', crMax = 5) {
+export function getRandomMonster(biome = 'forest', crMax = 5, random = Math.random) {
   const pool = getMonstersByBiome(biome, crMax);
   if (!pool.length) return BESTIARY.goblin;
-  return BESTIARY[pool[Math.floor(Math.random() * pool.length)]];
+  return BESTIARY[pool[Math.floor(random() * pool.length)]];
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -876,10 +910,10 @@ export function getLairActions(monsterName) {
 // ═══════════════════════════════════════════════════════════════
 // INITIATIVE / COMBAT ROUND SYSTEM
 // ═══════════════════════════════════════════════════════════════
-export function rollInitiative(participants, dexMods = {}) {
+export function rollInitiative(participants, dexMods = {}, random = Math.random) {
   return participants.map((name) => ({
     name,
-    roll: Math.floor(Math.random() * 20) + 1 + (dexMods[name] || 0),
+    roll: Math.floor(random() * 20) + 1 + (dexMods[name] || 0),
     dexMod: dexMods[name] || 0,
   })).sort((a, b) => b.roll - a.roll);
 }
@@ -1008,10 +1042,10 @@ export function getRegionPrices(regionName) {
   return prices;
 }
 
-export function simulatePriceFluctuation(basePrice, daysElapsed) {
+export function simulatePriceFluctuation(basePrice, daysElapsed, random = Math.random) {
   const volatility = 0.15;
-  const drift = (Math.random() - 0.5) * volatility * Math.sqrt(daysElapsed);
-  const shock = (Math.random() < 0.05) ? (Math.random() - 0.5) * 0.5 : 0;
+  const drift = (random() - 0.5) * volatility * Math.sqrt(daysElapsed);
+  const shock = (random() < 0.05) ? (random() - 0.5) * 0.5 : 0;
   return Math.max(1, Math.floor(basePrice * (1 + drift + shock)));
 }
 
@@ -1030,9 +1064,9 @@ export const FACTION_ACTIONS = [
   { action: 'expand', description: 'Expand territory into neutral ground', aggressorBonus: 0, defenderPenalty: 0, expansionist: true },
 ];
 
-export function simulateFactionTurn(faction, allFactions) {
-  const action = FACTION_ACTIONS[Math.floor(Math.random() * FACTION_ACTIONS.length)];
-  const targetIdx = Math.floor(Math.random() * allFactions.length);
+export function simulateFactionTurn(faction, allFactions, random = Math.random) {
+  const action = FACTION_ACTIONS[Math.floor(random() * FACTION_ACTIONS.length)];
+  const targetIdx = Math.floor(random() * allFactions.length);
   const target = allFactions[targetIdx];
   return {
     faction: faction.name,

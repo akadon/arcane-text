@@ -1,4 +1,6 @@
 import { Dice } from './ai-dice';
+import { sanitizeStateDelta } from './schema-gate';
+import { splitDelimitedReply, STATE_DELIMITER } from './ai-adapters';
 
 const TAG_NAMES = [
   'NPC', 'VNPC', 'VENDOR', 'LOCATION', 'ITEM', 'QUEST', 'QUEST_UPDATE', 'BEAT', 'REPUTATION',
@@ -19,6 +21,13 @@ const TAG_RE = new RegExp(`[ \\t]*\\[(?:${TAG_NAMES.join('|')})\\][^\\n]*`, 'gi'
 // a half-written JSON block.
 export function stripNarrativeArtifacts(text) {
   let out = String(text || '');
+  out = out.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  const openThink = out.search(/<think>/i);
+  if (openThink >= 0) out = out.slice(0, openThink);
+  const delimIdx = out.indexOf(STATE_DELIMITER);
+  if (delimIdx >= 0) out = out.slice(0, delimIdx);
+  const partialDelim = out.search(/<<<ARCANE_STATE/i);
+  if (partialDelim >= 0) out = out.slice(0, partialDelim);
   out = out.replace(/```json[\s\S]*?```/gi, '');
   const openFence = out.search(/```json/i);
   if (openFence >= 0) out = out.slice(0, openFence);
@@ -321,15 +330,25 @@ function dedupeUpdates(updates) {
 // --- parseStateBlock ---
 export function parseStateBlock(text) {
   const source = String(text || '');
-  let prose = source;
+  const delimited = splitDelimitedReply(source);
+  let prose = delimited.prose;
   let updates = [];
   let truncated = false;
 
+  if (delimited.hasDelimiter && delimited.deltaRaw) {
+    const parsedDelta = parseLooseJson(delimited.deltaRaw);
+    if (parsedDelta) {
+      updates.push(...jsonToUpdates(sanitizeStateDelta(parsedDelta)));
+    } else {
+      truncated = true;
+    }
+  }
+
   // 1. A complete fenced JSON state block.
-  const fenced = source.match(/```json\s*([\s\S]*?)```/i);
+  const fenced = prose.match(/```json\s*([\s\S]*?)```/i);
   if (fenced) {
     try {
-      updates.push(...jsonToUpdates(JSON.parse(fenced[1])));
+      updates.push(...jsonToUpdates(sanitizeStateDelta(JSON.parse(fenced[1]))));
     } catch {
       truncated = true;
     }
@@ -337,12 +356,12 @@ export function parseStateBlock(text) {
   } else {
     // 1b. A fence that never closed: the reply hit the token cap. Salvage the
     // JSON object if its final brace made it, and never show the raw block.
-    const openFence = source.search(/```json/i);
+    const openFence = prose.search(/```json/i);
     if (openFence >= 0) {
       truncated = true;
-      const raw = source.slice(openFence).replace(/^```json\s*/i, '');
+      const raw = prose.slice(openFence).replace(/^```json\s*/i, '');
       const loose = parseLooseJson(raw);
-      if (loose) updates.push(...jsonToUpdates(loose));
+      if (loose) updates.push(...jsonToUpdates(sanitizeStateDelta(loose)));
       prose = prose.slice(0, openFence);
     }
   }
@@ -369,10 +388,10 @@ export function parseStateBlock(text) {
 
   // 4. A trailing, unfenced JSON object that looks like state.
   if (updates.length === 0) {
-    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|choices|characterForm|quests|npcs|items|xp|beat|flags|condition|resource)"[\s\S]*\})\s*$/i);
+    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|mood|narrativeMood|choices|characterForm|quests|npcs|items|xp|beat|flags|condition|resource|loot|enemyDamage|rumors|clock|strain|sparkDelta|dreadDelta|grudge|imageTags)"[\s\S]*\})\s*$/i);
     if (tail) {
       try {
-        updates.push(...jsonToUpdates(JSON.parse(tail[1])));
+        updates.push(...jsonToUpdates(sanitizeStateDelta(JSON.parse(tail[1]))));
         prose = prose.slice(0, tail.index);
       } catch { /* not JSON after all */ }
     }
@@ -393,11 +412,13 @@ export function jsonToUpdates(json) {
   if (json.weather) updates.push({ type: 'WEATHER', value: json.weather });
   if (json.timeOfDay) updates.push({ type: 'TIME', value: json.timeOfDay });
   if (json.sceneType) updates.push({ type: 'SCENE_TYPE', value: json.sceneType });
+  if (json.mood || json.narrativeMood) updates.push({ type: 'MOOD', value: json.mood || json.narrativeMood });
   if (json.act) {
     const actNum = parseInt(json.act, 10);
     if (actNum >= 1 && actNum <= 3) updates.push({ type: 'ACT', value: actNum });
   }
   if (Array.isArray(json.choices)) updates.push({ type: 'CHOICES', choices: json.choices });
+  if (json.imageTags) updates.push({ type: 'IMAGE_TAGS', value: json.imageTags });
   if (json.characterForm) updates.push({ type: 'CHARACTER_FORM', form: json.characterForm, description: json.characterAppearance || '' });
   if (json.dayBreak) updates.push({ type: 'DAY_BREAK' });
   if (json.endGame) updates.push({ type: 'END_GAME' });
@@ -417,6 +438,13 @@ export function jsonToUpdates(json) {
   if (json.clock?.id) {
     updates.push({ type: 'CLOCK_TICK', id: json.clock.id, delta: Number(json.clock.delta) || 1 });
   }
+  if (json.strain?.track) {
+    updates.push({ type: 'STRAIN', track: json.strain.track, delta: json.strain.delta || 1, reason: json.strain.reason || '' });
+  }
+  if (json.sparkDelta) updates.push({ type: 'SPARK_DELTA', delta: json.sparkDelta });
+  if (json.dreadDelta) updates.push({ type: 'DREAD_DELTA', delta: json.dreadDelta });
+  if (json.grudge?.name) updates.push({ type: 'GRUDGE', ...json.grudge });
+  if (typeof json.gold === 'number' && json.gold !== 0) updates.push({ type: 'RESOURCE', name: 'gold', delta: json.gold });
 
   if (Array.isArray(json.flags)) {
     json.flags.forEach(f => updates.push({ type: 'FLAG', key: f.key, value: f.value }));

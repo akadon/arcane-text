@@ -3,10 +3,28 @@ import hashlib
 import os
 import sys
 import time
-import urllib.error
 import urllib.request
 
-FILES = [
+# Primary Uncensored Furry D&D Image Stack (Illustrious / NoobAI EPS v1.1 + SDXL FP16 Fix VAE)
+PRIMARY_FILES = [
+    (
+        "novaFurryXL_ilV180A.safetensors",
+        "https://huggingface.co/IbarakiDouji/Nova-Furry-XL/resolve/main/novaFurryXL_ilV180A.safetensors",
+        6939104724,
+        "models/checkpoints",
+        "56d4db7a9e925a53ce7ca32cb14107a8cc3e967b70df0da23a27351cdb68157f",
+    ),
+    (
+        "sdxl_vae.safetensors",
+        "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/main/sdxl_vae.safetensors",
+        334641162,
+        "models/vae",
+        "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1",
+    ),
+]
+
+# Legacy fallback stack (only downloaded if --include-ideogram is explicitly passed)
+LEGACY_IDEOGRAM_FILES = [
     (
         "Ideogram-4.6-dev-Q4_K_M.gguf",
         "https://huggingface.co/Abiray/Ideogram-4.6-dev-GGUF/resolve/main/Ideogram-4.6-dev-Q4_K_M.gguf",
@@ -56,6 +74,9 @@ def download(url, path, total, expected):
                 return
             print(f"[download] checksum mismatch, removing {path}", flush=True)
             os.remove(path)
+        elif current > total:
+            print(f"[download] oversized file ({current} > {total}), resetting {path}", flush=True)
+            os.remove(path)
         else:
             print(f"[download] partial {human(current)} / {human(total)}, resuming", flush=True)
         current = os.path.getsize(path) if os.path.exists(path) else 0
@@ -65,7 +86,7 @@ def download(url, path, total, expected):
     attempts = 0
     while attempts < 40:
         attempts += 1
-        headers = {"User-Agent": "arcane-text-setup/1.0"}
+        headers = {"User-Agent": "arcane-text-setup/2.0"}
         if current:
             headers["Range"] = f"bytes={current}-"
         mode = "ab" if current else "wb"
@@ -125,8 +146,22 @@ def download(url, path, total, expected):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--comfy", default=r"C:\ComfyUI")
+    parser.add_argument("--include-ideogram", action="store_true", help="Also download legacy Ideogram 4.6 Dev weights")
+    parser.add_argument("--prune-ideogram", action="store_true", help="Delete legacy Ideogram 4.6 Dev weights (~15.8 GB)")
     args = parser.parse_args()
-    for name, url, total, folder, expected in FILES:
+
+    if args.prune_ideogram:
+        for name, _, _, folder, _ in LEGACY_IDEOGRAM_FILES:
+            p = os.path.join(args.comfy, folder, name)
+            if os.path.exists(p):
+                os.remove(p)
+                print(f"[prune] removed legacy {p}", flush=True)
+
+    queue = list(PRIMARY_FILES)
+    if args.include_ideogram:
+        queue.extend(LEGACY_IDEOGRAM_FILES)
+
+    for name, url, total, folder, expected in queue:
         path = os.path.join(args.comfy, folder, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         download(url, path, total, expected)

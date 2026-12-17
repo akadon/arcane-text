@@ -1,10 +1,22 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, lazy, Suspense } from 'react';
 import { useGame } from './context/GameContext';
 import TopBar from './components/TopBar';
 import SetupScreen from './components/SetupScreen';
-import GameScreen from './components/GameScreen';
-import SettingsDrawer from './components/SettingsDrawer';
 import ContentGate from './components/ContentGate';
+
+const GameScreen = lazy(() => import('./components/GameScreen'));
+const SettingsDrawer = lazy(() => import('./components/SettingsDrawer'));
+
+function readReadingPrefs() {
+  try {
+    return {
+      width: localStorage.getItem('at_read_width') || '65',
+      fontFace: localStorage.getItem('at_read_font') || 'serif',
+    };
+  } catch {
+    return { width: '65', fontFace: 'serif' };
+  }
+}
 
 export default function App() {
   const { state, dispatch } = useGame();
@@ -12,11 +24,20 @@ export default function App() {
   const [adultAccepted, setAdultAccepted] = useState(() => {
     try { return sessionStorage.getItem('at_age_ack') === '1'; } catch { return false; }
   });
+  const [readingPrefs, setReadingPrefs] = useState(() => readReadingPrefs());
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
     document.documentElement.setAttribute('data-font', state.fontSize);
-  }, [state.theme, state.fontSize]);
+    document.documentElement.setAttribute('data-width', readingPrefs.width);
+    document.documentElement.setAttribute('data-font-face', readingPrefs.fontFace);
+  }, [state.theme, state.fontSize, readingPrefs.width, readingPrefs.fontFace]);
+
+  useEffect(() => {
+    const sync = () => setReadingPrefs(readReadingPrefs());
+    window.addEventListener('arcane-reading-prefs', sync);
+    return () => window.removeEventListener('arcane-reading-prefs', sync);
+  }, []);
 
   const handleExport = useCallback(() => {
     const html = `<!DOCTYPE html>
@@ -43,13 +64,19 @@ ${state.history.map(e => e.type === 'action' ? `<div class="action">&gt; ${e.tex
   return (
     <div className="app">
       <TopBar onOpenSettings={() => setSettingsOpen(true)} />
-      {state.screen === 'setup' ? <SetupScreen /> : <GameScreen />}
+      {state.screen === 'setup' ? <SetupScreen /> : (
+        <Suspense fallback={<div className="loading-screen">Entering Aurelia Crossing…</div>}>
+          <GameScreen />
+        </Suspense>
+      )}
       {settingsOpen && (
-        <SettingsDrawer
-          onClose={() => setSettingsOpen(false)}
-          onSave={() => dispatch('SET_MODAL', 'save')}
-          onExport={handleExport}
-        />
+        <Suspense fallback={null}>
+          <SettingsDrawer
+            onClose={() => setSettingsOpen(false)}
+            onSave={() => dispatch('SET_MODAL', 'save')}
+            onExport={handleExport}
+          />
+        </Suspense>
       )}
       {!adultAccepted && (
         <ContentGate onAccept={() => {

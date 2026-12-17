@@ -1,10 +1,11 @@
-import { getConfig } from './ai-config';
+import { getCachedServerService, getConfig, setCachedServerService } from './ai-config';
 
 const AUTO_UNLOAD_KEY = 'at_auto_unload';
 
 function endpoint(path) {
   const { baseUrl } = getConfig();
-  const url = new URL(baseUrl, window.location.href);
+  const originBase = (typeof window !== 'undefined' && window.location?.href) || 'http://localhost';
+  const url = new URL(baseUrl, originBase);
   const marker = url.pathname.indexOf('/v1/');
   const base = marker >= 0 ? url.pathname.slice(0, marker) : url.pathname.replace(/\/+$/, '');
   return `${url.origin}${base}${path}`;
@@ -71,16 +72,60 @@ export function preloadModel() {
   return loadInFlight;
 }
 
+let kvSlotsSupported = null;
+
+export function supportsKvSlotPersistence() {
+  return kvSlotsSupported !== false && getCachedServerService() !== 'basalt' && supportsModelControl();
+}
+
+export async function saveKvSlot(filename = 'arcane_active.bin') {
+  if (!supportsKvSlotPersistence()) return { ok: false, skipped: true };
+  try {
+    const res = await fetch(endpoint('/slots/0?action=save'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      kvSlotsSupported = false;
+      return { ok: false, skipped: true };
+    }
+    if (!res.ok) return { ok: false, httpStatus: res.status };
+    kvSlotsSupported = true;
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function restoreKvSlot(filename = 'arcane_active.bin') {
+  if (!supportsKvSlotPersistence()) return { ok: false, skipped: true };
+  try {
+    const res = await fetch(endpoint('/slots/0?action=restore'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      kvSlotsSupported = false;
+      return { ok: false, skipped: true };
+    }
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function getModelLoaded() {
   if (!supportsModelControl()) return null;
   try {
-    const { baseUrl } = getConfig();
-    const url = new URL(baseUrl, window.location.href);
-    const marker = url.pathname.indexOf('/v1/');
-    const base = marker >= 0 ? url.pathname.slice(0, marker) : url.pathname.replace(/\/+$/, '');
-    const res = await fetch(`${url.origin}${base}/health`, { signal: AbortSignal.timeout(2500) });
+    const res = await fetch(endpoint('/health'), { signal: AbortSignal.timeout(2500) });
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
+    if (data.service) setCachedServerService(data.service);
+    if (data.service === 'basalt') kvSlotsSupported = false;
     if (typeof data.loaded === 'boolean') {
       if (!loadInFlight || data.loaded) cachedLoaded = data.loaded;
       return data.loaded;

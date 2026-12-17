@@ -166,12 +166,12 @@ export const PLACES = ENVIRONMENTS.flatMap((environment, environmentIndex) =>
   })
 );
 
-export function getRandomPlace({ environment, type } = {}) {
+export function getRandomPlace({ environment, type } = {}, random = Math.random) {
   let pool = PLACES;
   if (environment) pool = pool.filter(place => place.environment === String(environment).toLowerCase());
   if (type) pool = pool.filter(place => place.type.toLowerCase().includes(String(type).toLowerCase()));
   if (pool.length === 0) pool = PLACES;
-  return pool[Math.floor(Math.random() * pool.length)];
+  return pool[Math.floor(random() * pool.length)];
 }
 
 export function searchPlaces(query = '') {

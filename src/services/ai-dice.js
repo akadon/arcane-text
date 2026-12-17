@@ -1,11 +1,11 @@
 export const Dice = {
-  roll(sides = 20) { return { sides, result: Math.floor(Math.random() * sides) + 1 }; },
-  d20() { return this.roll(20); },
-  d6() { return this.roll(6); },
-  d8() { return this.roll(8); },
-  d10() { return this.roll(10); },
-  d12() { return this.roll(12); },
-  d100() { return this.roll(100); },
+  roll(sides = 20, random = Math.random) { return { sides, result: Math.floor(random() * sides) + 1 }; },
+  d20(random = Math.random) { return this.roll(20, random); },
+  d6(random = Math.random) { return this.roll(6, random); },
+  d8(random = Math.random) { return this.roll(8, random); },
+  d10(random = Math.random) { return this.roll(10, random); },
+  d12(random = Math.random) { return this.roll(12, random); },
+  d100(random = Math.random) { return this.roll(100, random); },
   consume() {
     const c = sessionStorage.getItem('at_pending_roll');
     if (c) { sessionStorage.removeItem('at_pending_roll'); return JSON.parse(c); }
@@ -27,12 +27,12 @@ function formatOracleAnswer(answer, twist) {
 
 // --- Oracle system (#8) ---
 export const Oracle = {
-  ask(likelihood = 'even') {
+  ask(likelihood = 'even', random = Math.random) {
     const mods = { 'certain': 15, 'very likely': 10, 'likely': 5, 'even': 0, 'unlikely': -5, 'very unlikely': -10, 'impossible': -15 };
     const mod = mods[likelihood] || 0;
-    const d20Result = Dice.d20().result;
+    const d20Result = Dice.d20(random).result;
     const roll = d20Result + mod;
-    const twistDie = Dice.d20().result;
+    const twistDie = Dice.d20(random).result;
     const twist = d20Result === 20 || d20Result === 1 || twistDie === 1 || twistDie === 20;
     let answer;
     if (roll >= 16) answer = 'yes_and';
@@ -92,8 +92,8 @@ export function getFumbleResult(roll) {
   return FUMBLE_TABLE.find(f => roll >= f.range[0] && roll <= f.range[1])?.text || FUMBLE_TABLE[0].text;
 }
 
-export function getWildSurge() {
-  const idx = Math.floor(Math.random() * WILD_SURGE_TABLE.length);
+export function getWildSurge(random = Math.random) {
+  const idx = Math.floor(random() * WILD_SURGE_TABLE.length);
   return WILD_SURGE_TABLE[idx];
 }
 
@@ -107,7 +107,7 @@ const BODY_PARTS = [
   { part: 'left leg', effect: 'unsteady — dexterity saves at disadvantage for one turn' },
 ];
 
-export function getBodyPartDamage() {
-  const idx = Math.floor(Math.random() * BODY_PARTS.length);
+export function getBodyPartDamage(random = Math.random) {
+  const idx = Math.floor(random() * BODY_PARTS.length);
   return BODY_PARTS[idx];
 }

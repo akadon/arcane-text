@@ -167,6 +167,12 @@ export const LANGUAGES = [
 ];
 
 export const RACE_LANGUAGES = {
+  Kitsune: ['Common', 'Sylvan'],
+  Wolfkin: ['Common', 'Sylvan'],
+  Felinid: ['Common', 'Elvish'],
+  Drakkin: ['Common', 'Draconic'],
+  Stagkin: ['Common', 'Sylvan'],
+  Aven: ['Common', 'Auran'],
   Human: ['Common'],
   Elf: ['Common', 'Elvish'],
   Dwarf: ['Common', 'Dwarvish'],
@@ -177,6 +183,12 @@ export const RACE_LANGUAGES = {
 
 // --- Senses ---
 export const RACE_SENSES = {
+  Kitsune: { darkvision: 60, special: 'Foxfire & Keen Ears: advantage resisting illusions' },
+  Wolfkin: { darkvision: 60, special: 'Keen Scent: +2 Perception & Survival tracking' },
+  Felinid: { darkvision: 60, special: 'Nightstalker Reflexes: soft silent stride' },
+  Drakkin: { darkvision: 60, special: 'Scaled Hide & Ember Breath Resistance' },
+  Stagkin: { darkvision: 30, special: 'Forest Lore & Sylvan Empathy' },
+  Aven: { darkvision: 30, special: 'Eagle-Eye Perception at long range' },
   Human: { darkvision: 0, special: null },
   Elf: { darkvision: 60, special: 'Keen Senses: proficiency in Perception' },
   Dwarf: { darkvision: 60, special: 'Stonecunning: +2 on History checks related to stonework' },

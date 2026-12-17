@@ -30,31 +30,34 @@ const NAMES = {
 
 const CULTURES = Object.keys(NAMES);
 
-export function getRandomName(culture, sex) {
+export function getRandomName(culture, sex, random = Math.random) {
   const pool = NAMES[culture] || NAMES.northern;
   const names = sex === 'female' ? pool.female : pool.male;
-  return names[Math.floor(Math.random() * names.length)];
+  return names[Math.floor(random() * names.length)];
 }
 
 // Track used names to avoid repetition
 const usedNames = new Set();
 
-export function getUniqueNpcName(culture, sex) {
+export function getUniqueNpcName(culture, sex, random = Math.random) {
   const pool = NAMES[culture] || NAMES.northern;
   const names = sex === 'female' ? pool.female : pool.male;
+  if (random !== Math.random) {
+    return names[Math.floor(random() * names.length)];
+  }
   const available = names.filter(n => !usedNames.has(n));
   if (available.length === 0) {
     // Reset tracking if all names used
     usedNames.clear();
-    return names[Math.floor(Math.random() * names.length)];
+    return names[Math.floor(random() * names.length)];
   }
-  const name = available[Math.floor(Math.random() * available.length)];
+  const name = available[Math.floor(random() * available.length)];
   usedNames.add(name);
   return name;
 }
 
-export function getRandomCulture() {
-  return CULTURES[Math.floor(Math.random() * CULTURES.length)];
+export function getRandomCulture(random = Math.random) {
+  return CULTURES[Math.floor(random() * CULTURES.length)];
 }
 
 const RACE_TO_CULTURE = {
@@ -70,15 +73,15 @@ const RACE_TO_CULTURE = {
   gnome: 'eastern',
 };
 
-export function generateName(raceOrCulture = '', sex = '') {
+export function generateName(raceOrCulture = '', sex = '', random = Math.random) {
   const key = String(raceOrCulture || '').toLowerCase().trim();
   const culture = NAMES[key]
     ? key
-    : (RACE_TO_CULTURE[key] || getRandomCulture());
+    : (RACE_TO_CULTURE[key] || getRandomCulture(random));
   const gender = sex
     ? String(sex).toLowerCase()
-    : (Math.random() < 0.5 ? 'female' : 'male');
-  return getUniqueNpcName(culture, gender);
+    : (random() < 0.5 ? 'female' : 'male');
+  return getUniqueNpcName(culture, gender, random);
 }
 
 export function resetNameTracker() {
@@ -86,12 +89,18 @@ export function resetNameTracker() {
 }
 
 // Full NPC name with optional title and surname
-export function getFullNpcName(culture, sex) {
-  const firstName = getUniqueNpcName(culture, sex);
+export function getFullNpcName(culture, sex, random = Math.random) {
+  let resolvedSex = sex;
+  let resolvedRandom = random;
+  if (typeof sex === 'function') {
+    resolvedRandom = sex;
+    resolvedSex = resolvedRandom() < 0.5 ? 'female' : 'male';
+  }
+  const firstName = getUniqueNpcName(culture, resolvedSex, resolvedRandom);
   const pool = NAMES[culture] || NAMES.northern;
   // Pick a different name as surname
-  const otherNames = sex === 'female' ? pool.male : pool.female;
-  const surname = otherNames[Math.floor(Math.random() * otherNames.length)];
+  const otherNames = resolvedSex === 'female' ? pool.male : pool.female;
+  const surname = otherNames[Math.floor(resolvedRandom() * otherNames.length)];
 
   const titles = {
     northern: ['the Brave', 'the Strong', 'Ironforge', 'Stonefist', 'Frostbeard', 'Stormborn'],
@@ -103,7 +112,7 @@ export function getFullNpcName(culture, sex) {
   };
 
   const cultureTitles = titles[culture] || titles.northern;
-  const title = Math.random() < 0.3 ? ` ${cultureTitles[Math.floor(Math.random() * cultureTitles.length)]}` : '';
+  const title = resolvedRandom() < 0.3 ? ` ${cultureTitles[Math.floor(resolvedRandom() * cultureTitles.length)]}` : '';
 
   return { firstName, fullName: `${firstName}${title}`, surname, culture };
 }

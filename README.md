@@ -1,6 +1,6 @@
 # Arcane Text
 
-AI-driven open-world text adventure RPG in the browser. You play freely in one persistent, random-chance realm while a local Qwen4 LLM (or any OpenAI-compatible model) serves as your Game Master and ComfyUI Ideogram 4.6 renders character portraits and scene art.
+AI-driven uncensored open-world text adventure RPG in the browser. You play freely in one persistent, random-chance realm while local **Qwen4-35B-A3B-Heretic** (or any OpenAI-compatible model) serves as your Game Master and **ComfyUI Nova Furry XL (Illustrious v18.0 A)** renders character portraits and scene art.
 
 ## Living Open World
 
@@ -20,7 +20,7 @@ AI-driven open-world text adventure RPG in the browser. You play freely in one p
 
 ## Character Forge & D&D 5e Rules
 
-- **Single-Screen Character Forge** — 1-click **Randomize Wanderer**, custom race text input, `6` core races, `6` classes, `8` backgrounds, difficulty selector, starter `Healing Draught`, and collapsible point-buy stats (`62`-point pool, `8–16` base stats with smart class `Recommend`) and backstory.
+- **Single-Screen Character Forge** — 1-click **Randomize Wanderer**, custom race text input, `12` playable races (`Kitsune`, `Wolfkin`, `Felinid`, `Drakkin`, `Stagkin`, `Aven`, plus `Human`, `Elf`, `Dwarf`, `Half-Elf`, `Tiefling`, `Orc`), `6` classes, `8` backgrounds, difficulty selector, starter `Healing Draught`, and collapsible point-buy stats (`62`-point pool, `8–16` base stats with smart class `Recommend`) and backstory.
 - **Character Customizer** — Add custom races, classes, and backgrounds or import/export JSON from the title screen.
 - **Full D&D 5e Core Mechanics** — Engine-owned d20 skill checks (`18` skills + `6` saves), proficiency bonus, hit dice, armor-base AC with DEX caps & `+2` shields, conditions, curses (`Remove Curse` spell or 50 gp temple rite), 3-item attunement cap, unidentified loot protection, Spellbook with slots & concentration, Death Saves, Short/Long Rest recovery, Crafting buttons in Pack, and `15` Achievements.
 - **Anti-Loop 1–3 Action Choices** — Every turn presents 3 forward-moving paths with live skill modifier/disadvantage odds and `1–3` hotkeys while rejecting passive stalls (`"look around"`, `"wait"`) and multi-turn repeats.
@@ -31,8 +31,9 @@ AI-driven open-world text adventure RPG in the browser. You play freely in one p
   - **Left Sidebar (`MmoSidebar`)** — Clickable portrait (with `18+` framing, transformation label, and automatic repaint indicator), HP/XP bars, wallet & low-supply warnings, **Quick Use** consumables, `4` drawer triggers (`Hero`, `Pack`, `Chronicle`, `Camp`), `Shop` / `Save` utilities, and active World Clock pulse card.
   - **Center Chronicle (`NarrativeDisplay` + `ActionChoices` + `CommandInput`)** — Multi-paragraph narration with dialogue highlighting, clickable item/NPC/location references, scene art preview banner, combat banner, 3 forward choice cards, undo/edit-regenerate/voice input, and slash command palette (`/`).
   - **Right Atlas (`ContextMap`)** — Pan/zoom Fog-of-War SVG Atlas with environment-aware backdrops (`world`, `town`, `cave`, and cyan neon `scifi` Arcology), rumored `?` pins, active `⏳` World Clock badges, connected-route chips, and 1-click travel.
-- **Unified 4-Tab Drawer (`C / I / Q / R`)** — Consolidates `Hero` (Character Sheet & Spellbook), `Pack` (Inventory & one-click Crafting), `Chronicle` (World Clocks, Quests, Codex & private Notes), and `Camp` (Rest, Save, Oracle, and Regional Factions).
-- **Dark & Light Themes** — Toggleable from the top bar alongside Font Size (`Small / Medium / Large`), Narrative Detail (`Brief / Standard / Rich`), Difficulty, Mood, Ambient WebAudio (`rain`, `campfire`, `dungeon`, `forest`, `tavern`), and HTML Chronicle Export.
+- **Unified 4-Tab Drawer (`C / I / Q / R`)** — Consolidates `Hero` (Character Sheet & Spellbook), `Pack` (Inventory, **Salvage-to-Shards**, & Deterministic **Prefix/Suffix Forging**), `Chronicle` (World Clocks, Quests, Timeline Branches, Vows, Codex & private Notes), and `Camp` (Safe Haven Rest, Save, Guild Rank Progress, Companion Gambits, Aspirational Milestones, & 4-in-6 Regional Factions with Pact Rituals).
+- **Diegetic Hub Boards & Fate Tension** — Open **Aurelia Bronze Guild Board**, **Vespera Night Ledger**, or **Helios-9 Directorate Terminal** (`gp ↔ cr` currency exchange, bounties, and **SimAdventurer** recruitment), manage **Spark / Dread / Devil's Bargains** on choices, track **Escalation Die / Next Intent / 4-Track Strain Fallout** in combat, and inspect **4-Stage Transformation Build Trees & Morph Timeline** in Portrait View.
+- **Persistence v8, AI & Ecosystem** — Seeded `mulberry32` deterministic world generation, IndexedDB (`arcane_text_v8`) WebP media deduplication & `.arcane.zip` bundles, JSON-patch Undo/Redo (`Ctrl+Z` / `Ctrl+Y`) & Timeline Forking, 4-Tier KV-cache prompt prefix + Visibility-Tagged memory isolation + zero-VRAM hybrid RAG + Anti-Slop prose hygiene, TopBar **Engine Health Pill**, **Auto** biome ambient audio + optional CPU **Kokoro/Piper TTS**, **SillyTavern CCv3/CCv2 PNG Cards**, RimWorld-style **JSON Def Patch Packs**, printable **Book HTML**, and WCAG 2.2 AA typography controls (`56ch`/`65ch`/`74ch`, Atkinson Hyperlegible / Dyslexic font).
 
 ### Keyboard Shortcuts
 | Key | Action |
@@ -45,8 +46,8 @@ AI-driven open-world text adventure RPG in the browser. You play freely in one p
 | `M` | Expand Living World Atlas |
 | `W` | AI Workspace (inspect system prompt, token count, NPC memory, rules) |
 | `Ctrl+O` | Oracle of Fate (yes/no likelihood dice) |
-| `Ctrl+S` | Manual Save / Load (8 slots + autosave, v7 schema with v0–v6 auto-migration) |
-| `Ctrl+Z` | Undo last turn (restores open-world Atlas, combat, and clocks) |
+| `Ctrl+S` | Manual Save / Load (8 slots + autosave, v8 IndexedDB + localStorage schema with v0–v7 auto-migration) |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo turn |
 | `Ctrl+A` | Achievements |
 | `Ctrl+H` | Hints panel |
 | `?` | Shortcuts & guide |
@@ -58,11 +59,11 @@ AI-driven open-world text adventure RPG in the browser. You play freely in one p
    ```text
    npm install
    ```
-2. **Start local Qwen4 Game Master** (`127.0.0.1:8080`, proxied at `/llm/*`):
+2. **Start local Qwen4-Heretic Game Master** (`127.0.0.1:8080`, proxied at `/llm/*` — supports `Uncensored Furry RP` zero-think and `Deep GM Reasoning` low-think presets):
    ```text
    npm run qwen
    ```
-3. **Optional — Install & start local Ideogram 4.6 Dev via ComfyUI** (`127.0.0.1:8188`, proxied at `/comfy/*`):
+3. **Optional — Install & start local Nova Furry XL (`IL v18.0 A`) via ComfyUI** (`127.0.0.1:8188`, proxied at `/comfy/*`):
    ```text
    npm run setup:comfy
    npm run comfy
@@ -72,15 +73,19 @@ AI-driven open-world text adventure RPG in the browser. You play freely in one p
    npm run dev
    ```
 
-The app keeps **one GPU model resident at a time**: Qwen automatically unloads after idle timeouts or before ComfyUI renders an image, and warms back up once artwork finishes. Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or custom OpenAI-compatible URLs) can be selected in Settings (`☰`).
+The app keeps **one GPU model resident at a time**: Qwen4-Heretic automatically unloads after idle timeouts or before ComfyUI renders with **Nova Furry XL**, and warms back up once artwork finishes. Settings (`☰`) exposes **Qwen4-Heretic Fine-Tuning** (`Uncensored Furry RP` / `Deep GM Reasoning` / `Brisk` + Temp slider) and **ComfyUI Fine-Tuning** (Checkpoint picker, optional LoRA slot, CFG `3.5–5.5`, Steps `24–36`, `18+ Uncensored` visual mode, or legacy Ideogram toggle). Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or custom OpenAI-compatible URLs) can also be selected in Settings (`☰`).
 
 ## Development & Test Commands
 
 ```text
-npm run lint         # ESLint across the entire repo
-npm run verify       # 28 core engine, reducer, open-world, migration, and parser checks
-npm run test:model   # Qwen load dedupe, cache, 409 conflict, and unload lifecycle tests
-npm run build        # Production Vite bundle check
-npm run mock-llm     # Lightweight local OpenAI mock server on 127.0.0.1:8080
-npm run test:ui      # Playwright end-to-end HUD test (expects running dev server)
+npm run lint            # ESLint across the entire repo (0 errors, 0 warnings)
+npm run verify          # 52 core engine, determinism, KV-prefix, visibility-gate, Nova Furry XL & Qwen4 checks
+npm run verify:boost    # 19 boost regression checks (economy, undo, seeded replay, zip, UI contracts)
+npm run verify:deep     # 20 fuzz/integration checks (schema, parser, migrations, visibility, RAG, combat)
+npm run verify:modules  # Vite SSR load check for all source modules (import/export compatibility)
+npm test                # Runs all verification suites, model lifecycle tests, and the browser UI smoke test
+npm run test:model      # Qwen load dedupe, cache, 409 conflict, and unload lifecycle tests
+npm run build           # Production Vite bundle check
+npm run mock-llm        # Lightweight local OpenAI mock server on 127.0.0.1:8080
+npm run test:ui         # Playwright end-to-end desktop (1440px) & mobile (390px) test (expects running dev server)
 ```

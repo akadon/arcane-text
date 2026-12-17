@@ -595,3 +595,402 @@
 [data-theme="light"] .combat-quick-btn {
   background: rgba(255,250,245,0.85);
 }
+
+/* === v2 Evolution UI: Fate Tension, Combat Telemetry, Morph Timeline, Hub Board & A11y === */
+.skip-to-chronicle {
+  position: absolute;
+  left: -9999px;
+  top: 4px;
+  z-index: 200;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: #111;
+  font-weight: 700;
+  text-decoration: none;
+}
+.skip-to-chronicle:focus { left: 12px; }
+
+.topbar-health-wrap { position: relative; display: flex; align-items: center; }
+.topbar-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.04);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.topbar-health-pill .health-dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; }
+.topbar-health-pill.ready .health-dot { background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,0.7); }
+.topbar-health-pill.partial .health-dot { background: #f59e0b; box-shadow: 0 0 6px rgba(245,158,11,0.65); }
+.topbar-health-pill.offline .health-dot { background: #ef4444; }
+.topbar-health-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 120;
+  min-width: 220px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-gold);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/* Reading typography preferences (WCAG 2.2 AA) */
+[data-width="56"] .narrative-display > div,
+[data-width="56"] .narrative-entry { max-width: 56ch; margin-left: auto; margin-right: auto; }
+[data-width="65"] .narrative-display > div,
+[data-width="65"] .narrative-entry { max-width: 65ch; margin-left: auto; margin-right: auto; }
+[data-width="74"] .narrative-display > div,
+[data-width="74"] .narrative-entry { max-width: 74ch; margin-left: auto; margin-right: auto; }
+
+[data-font-face="sans"] .narrative-p,
+[data-font-face="sans"] .narrative-entry {
+  font-family: 'Atkinson Hyperlegible', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.01em;
+}
+[data-font-face="dyslexic"] .narrative-p,
+[data-font-face="dyslexic"] .narrative-entry {
+  font-family: 'OpenDyslexic', 'Comic Sans MS', Verdana, sans-serif;
+  letter-spacing: 0.03em;
+  line-height: 1.8;
+}
+
+button:focus-visible,
+[role="button"]:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+/* Fate Tension (Spark / Dread / Devil's Bargain) */
+.action-fate-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fate-spark-pill,
+.fate-dread-pill,
+.fate-bargain-toggle {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.04);
+  color: var(--text-dim);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.fate-spark-pill.ready {
+  border-color: rgba(232,185,49,0.55);
+  color: var(--gold-bright);
+  background: rgba(232,185,49,0.12);
+  cursor: pointer;
+}
+.fate-dread-pill { border-color: rgba(239,68,68,0.35); color: #fca5a5; }
+.fate-bargain-toggle { cursor: pointer; }
+.fate-bargain-toggle.armed {
+  border-color: rgba(168,85,247,0.65);
+  background: rgba(168,85,247,0.18);
+  color: #e9d5ff;
+}
+.action-choice-stakes {
+  font-size: 0.65rem;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+
+/* Combat Telemetry (Escalation Die, Enemy Intent, Strain Strip) */
+.combat-escalation-badge,
+.combat-escalation-die,
+.combat-intent-chip,
+.combat-intent-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.combat-escalation-badge,
+.combat-escalation-die {
+  background: rgba(245,158,11,0.18);
+  border: 1px solid rgba(245,158,11,0.45);
+  color: var(--gold-bright);
+}
+.combat-intent-chip,
+.combat-intent-badge {
+  background: rgba(239,68,68,0.16);
+  border: 1px solid rgba(239,68,68,0.4);
+  color: #fecaca;
+}
+.combat-strain-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255,255,255,0.08);
+  font-size: 0.68rem;
+  color: var(--text-dim);
+}
+.combat-fallout-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(239,68,68,0.2);
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+/* Morph Timeline & Boon/Flaw Card in PortraitModal */
+.morph-tree-card,
+.morph-build-card {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(168,85,247,0.09);
+  border: 1px solid rgba(168,85,247,0.28);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.morph-tree-head,
+.morph-build-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.morph-boon { color: #86efac; }
+.morph-flaw { color: #fca5a5; }
+.morph-tree-actions,
+.morph-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.morph-timeline,
+.morph-timeline-section { margin-top: 12px; }
+.morph-timeline-label { display: block; font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+.morph-timeline-strip { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0; }
+.morph-timeline-card {
+  flex: 0 0 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border);
+  font-size: 0.66rem;
+  text-align: center;
+}
+.morph-timeline-card img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; }
+.morph-timeline-placeholder {
+  width: 72px;
+  height: 72px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(168,85,247,0.14);
+  color: var(--gold-bright);
+  font-size: 1.1rem;
+}
+
+/* Hub Board Modal & Economy */
+.hub-board-modal { max-width: 620px; width: 94vw; }
+.hub-board-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
+.hub-rank-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(232,185,49,0.1);
+  border: 1px solid var(--border-gold);
+  font-size: 0.8rem;
+}
+.hub-exchange-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(34,211,238,0.08);
+  border: 1px solid rgba(34,211,238,0.28);
+  font-size: 0.78rem;
+}
+.hub-exchange-actions { display: flex; gap: 6px; }
+.hub-section-title { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); margin: 2px 0; }
+.hub-list,
+.hub-contracts,
+.hub-sims { display: flex; flex-direction: column; gap: 8px; }
+.hub-card,
+.hub-contract-card,
+.hub-sim-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.hub-contract-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-contract-head span,
+.hub-sim-deed,
+.hub-card p { margin: 2px 0 0; font-size: 0.72rem; color: var(--text-dim); }
+.hub-rank-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(232,185,49,0.16);
+  color: var(--gold-bright);
+  font-size: 0.65rem;
+}
+
+/* Atlas Zone State, White Checks, Pointcrawl Routes & Narrative Fork / Passive Aside */
+.map-zone-status,
+.map-white-checks { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.map-zone-pill,
+.map-zone-badge,
+.map-check-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  background: rgba(34,211,238,0.1);
+  border: 1px solid rgba(34,211,238,0.28);
+  color: var(--text);
+}
+.map-check-pill,
+.map-pin-whitecheck {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  background: rgba(245,158,11,0.14);
+  border: 1px solid rgba(245,158,11,0.35);
+  color: var(--gold-bright);
+  margin: 4px 0;
+}
+.map-pin-travel-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.map-pin-travel-alt {
+  border-color: rgba(245,158,11,0.45);
+  color: var(--gold-bright);
+}
+.map-sim-dot {
+  fill: #38bdf8;
+  stroke: #0f172a;
+  stroke-width: 1px;
+  opacity: 0.85;
+}
+.narrative-passive-aside {
+  margin: 6px 0 2px;
+  padding: 5px 10px;
+  border-left: 2px solid #34d399;
+  background: rgba(52,211,153,0.08);
+  font-size: 0.78rem;
+  color: #a7f3d0;
+  border-radius: 0 6px 6px 0;
+}
+.narrative-fork-btn {
+  opacity: 0.65;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.narrative-fork-btn:hover { opacity: 1; border-color: var(--border-gold); color: var(--gold-bright); }
+.narrative-load-earlier { display: block; margin: 4px auto 10px; }
+
+/* Salvage & Forge + ContextViewer Telemetry */
+.inv-shards-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+}
+.inv-salvage-btn { color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+.inv-forge-btn { color: #93c5fd; border-color: rgba(59,130,246,0.4); }
+.context-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.context-telemetry-pill {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.context-telemetry-pill span { color: var(--text-dim); font-size: 0.66rem; }
+
+/* Mobile WCAG >= 44px touch targets & Light Theme overrides */
+@media (max-width: 760px) {
+  .action-choice,
+  .mmo-story-btn,
+  .topbar-btn,
+  .topbar-hamburger,
+  .cmd-btn,
+  .undo-mini-btn,
+  .voice-input-btn,
+  .btn-submit,
+  .btn-stop,
+  .map-route-chip,
+  .btn-tiny {
+    min-height: 44px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .undo-mini-btn,
+  .voice-input-btn,
+  .topbar-btn,
+  .topbar-hamburger {
+    min-width: 44px;
+  }
+}
+
+[data-theme="light"] .narrative-passive-aside {
+  background: rgba(16,185,129,0.1);
+  color: #065f46;
+}
+[data-theme="light"] .fate-dread-pill { color: #991b1b; }
+[data-theme="light"] .fate-spark-pill.ready { color: #92400e; }
+[data-theme="light"] .fate-bargain-toggle.armed { color: #581c87; }
+[data-theme="light"] .hub-card,
+[data-theme="light"] .hub-contract-card,
+[data-theme="light"] .hub-sim-row,
+[data-theme="light"] .morph-timeline-card,
+[data-theme="light"] .inv-shards-bar,
+[data-theme="light"] .context-telemetry-pill {
+  background: rgba(255,252,244,0.78);
+}

@@ -200,13 +200,13 @@ export const CURSE_CATALOG = FAMILIES.flatMap((family, familyIndex) =>
   })
 );
 
-export function getRandomCurse({ theme, tag, severity } = {}) {
+export function getRandomCurse({ theme, tag, severity } = {}, random = Math.random) {
   let pool = CURSE_CATALOG;
   if (theme) pool = pool.filter(curse => curse.theme === String(theme).toLowerCase());
   if (tag) pool = pool.filter(curse => curse.tags.includes(String(tag).toLowerCase()));
   if (severity) pool = pool.filter(curse => curse.severity === Number(severity));
   if (pool.length === 0) pool = CURSE_CATALOG;
-  return pool[Math.floor(Math.random() * pool.length)];
+  return pool[Math.floor(random() * pool.length)];
 }
 
 export function searchCurses(query = '') {

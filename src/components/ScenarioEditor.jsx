@@ -1,7 +1,10 @@
 import { useState, useMemo } from 'react';
 import { RACES, CLASSES, BACKGROUNDS, saveCustomData } from '../data/gameData';
+import { useGame } from '../context/GameContext';
+import { loadModPacks, saveModPacks, validateModPack } from '../services/mod-loader';
+import { readCharacterCardPng, cardToSimAdventurer } from '../services/card-interop';
 
-const TABS = ['Races', 'Classes', 'Backgrounds'];
+const TABS = ['Races', 'Classes', 'Backgrounds', 'Mods & Cards'];
 
 function loadEntries(type) {
   try { return JSON.parse(localStorage.getItem(`at_custom_${type}`)) || []; }
@@ -9,12 +12,15 @@ function loadEntries(type) {
 }
 
 export default function ScenarioEditor({ onClose }) {
+  const { state, dispatch } = useGame();
   const [tab, setTab] = useState('Races');
   const [entries, setEntries] = useState(() => ({
     races: loadEntries('races'),
     classes: loadEntries('classes'),
     backgrounds: loadEntries('backgrounds'),
   }));
+  const [modPacks, setModPacks] = useState(() => loadModPacks());
+  const [modNotice, setModNotice] = useState('');
   const [editing, setEditing] = useState(null); // { type, index, data }
 
   const typeKey = tab.toLowerCase();
@@ -107,13 +113,105 @@ export default function ScenarioEditor({ onClose }) {
         <div className="editor-tabs">
           {TABS.map(t => (
             <button key={t} className={`editor-tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
-              {t} ({baseEntries.length}+{customEntries.length})
+              {t === 'Mods & Cards' ? `Mods & Cards (${modPacks.length})` : `${t} (${baseEntries.length}+${customEntries.length})`}
             </button>
           ))}
         </div>
 
         <div className="editor-body">
-          <div className="editor-list">
+          {tab === 'Mods & Cards' ? (
+            <div className="editor-list">
+              <div className="editor-section-label">
+                Declarative JSON Def Patch Packs
+                <label className="btn-tiny" style={{ cursor: 'pointer' }}>
+                  + Import Pack
+                  <input
+                    type="file"
+                    accept=".json"
+                    style={{ display: 'none' }}
+                    onChange={async (ev) => {
+                      const file = ev.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const raw = JSON.parse(await file.text());
+                        const check = validateModPack(raw);
+                        if (!check.ok) { setModNotice(check.errors[0] || 'Invalid patch pack'); return; }
+                        const next = [...modPacks.filter(p => p.id !== check.pack.id), check.pack];
+                        setModPacks(next);
+                        saveModPacks(next);
+                        setModNotice(`Loaded mod pack "${check.pack.name}" (${check.pack.patches.length} patches)`);
+                      } catch {
+                        setModNotice('Failed to parse mod JSON file.');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              {modNotice && <div className="editor-empty" style={{ color: '#22c55e' }}>{modNotice}</div>}
+              {modPacks.length === 0 && <div className="editor-empty">No JSON Def patch packs active yet.</div>}
+              {modPacks.map(pack => (
+                <div key={pack.id} className="editor-entry custom">
+                  <span className="editor-entry-name">{pack.name} ({pack.patches?.length || 0} patches · v{pack.version})</span>
+                  <div className="editor-entry-actions">
+                    <button
+                      className="btn-tiny"
+                      onClick={() => {
+                        const next = modPacks.map(p => (p.id === pack.id ? { ...p, enabled: p.enabled === false } : p));
+                        setModPacks(next);
+                        saveModPacks(next);
+                      }}
+                    >
+                      {pack.enabled === false ? 'Enable' : 'Disable'}
+                    </button>
+                    <button
+                      className="btn-tiny danger"
+                      onClick={() => {
+                        const next = modPacks.filter(p => p.id !== pack.id);
+                        setModPacks(next);
+                        saveModPacks(next);
+                      }}
+                    >
+                      Del
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              <div className="editor-section-label" style={{ marginTop: 14 }}>
+                SillyTavern CCv3 / CCv2 PNG Character Import
+                <label className="btn-tiny" style={{ cursor: 'pointer' }}>
+                  + Import PNG Card
+                  <input
+                    type="file"
+                    accept=".png"
+                    style={{ display: 'none' }}
+                    onChange={async (ev) => {
+                      const file = ev.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const buf = new Uint8Array(await file.arrayBuffer());
+                        const card = readCharacterCardPng(buf);
+                        if (!card) { setModNotice('No ccv3 or chara metadata chunk found in PNG.'); return; }
+                        const sim = cardToSimAdventurer(card);
+                        if (state.gameStarted) {
+                          dispatch('SET_SIM_ADVENTURERS', [...(state.simAdventurers || []), sim]);
+                        }
+                        try {
+                          const saved = JSON.parse(localStorage.getItem('at_card_sims') || '[]');
+                          localStorage.setItem('at_card_sims', JSON.stringify([...saved.filter(x => x.name !== sim.name), sim].slice(-12)));
+                        } catch { /* ignore */ }
+                        setModNotice(`Imported "${sim.name}" into Aurelia Crossing Guild roster!`);
+                      } catch {
+                        setModNotice('Could not read PNG card metadata.');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="editor-empty">Drop any SillyTavern Character Card PNG to add that wanderer directly to your SimAdventurer guild pool.</div>
+            </div>
+          ) : (
+            <div className="editor-list">
             <div className="editor-section-label">Built-in</div>
             {baseEntries.map((entry, i) => (
               <div key={i} className="editor-entry builtin">
@@ -138,7 +236,8 @@ export default function ScenarioEditor({ onClose }) {
                 </div>
               </div>
             ))}
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="editor-footer">

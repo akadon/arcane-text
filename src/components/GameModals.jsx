@@ -2,7 +2,20 @@ import { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
 import { ACHIEVEMENTS } from '../services/systems';
+import { getActiveTransformationSummary, getNextStageInTree } from '../services/transformations';
+import { randomSpeciesCoat } from '../services/media';
 import ContextMap from './ContextMap';
+import { useMediaSrc } from '../hooks/useMediaSrc';
+
+function MorphTimelineCard({ entry }) {
+  const resolvedUrl = useMediaSrc(entry);
+  return (
+    <div className="morph-timeline-card" title={`${entry.form} · Turn ${entry.turn}`}>
+      {resolvedUrl ? <img src={resolvedUrl} alt={entry.form} /> : <div className="morph-timeline-placeholder">✦</div>}
+      <span>{entry.form}</span>
+    </div>
+  );
+}
 
 export function SaveLoadModal({ onSave, onLoad, onClose }) {
   const { state } = useGame();
@@ -137,6 +150,31 @@ export function AchievementsModal({ onClose }) {
   );
 }
 
+function GalleryCard({ img, index, onRemove }) {
+  const src = useMediaSrc(img);
+  return (
+    <figure className="gallery-card">
+      {src ? <img src={src} alt={img.description || 'Scene illustration'} loading="lazy" /> : <div className="gallery-empty">Loading art…</div>}
+      <figcaption className="gallery-caption">
+        <div className="gallery-meta">
+          <strong>{img.location || 'Scene'}</strong>
+          <span>Turn {img.turn || '?'}</span>
+        </div>
+        {img.description && <p>{img.description}</p>}
+        <div className="gallery-actions">
+          {src && <a className="btn-tiny" href={src} download={`scene_t${img.turn || index}.${img.mediaHash ? 'webp' : 'png'}`}>Save</a>}
+          <button
+            className="btn-tiny danger"
+            onClick={onRemove}
+          >
+            Remove
+          </button>
+        </div>
+      </figcaption>
+    </figure>
+  );
+}
+
 export function GalleryModal({ onClose, onPaintScene }) {
   const { state, dispatch } = useGame();
   const images = [...(state.sceneIllustrations || [])].reverse();
@@ -158,25 +196,12 @@ export function GalleryModal({ onClose, onPaintScene }) {
         ) : (
           <div className="gallery-grid">
             {images.map((img, i) => (
-              <figure key={img.id || i} className="gallery-card">
-                <img src={img.url} alt={img.description || 'Scene illustration'} loading="lazy" />
-                <figcaption className="gallery-caption">
-                  <div className="gallery-meta">
-                    <strong>{img.location || 'Scene'}</strong>
-                    <span>Turn {img.turn || '?'}</span>
-                  </div>
-                  {img.description && <p>{img.description}</p>}
-                  <div className="gallery-actions">
-                    <a className="btn-tiny" href={img.url} download={`scene_t${img.turn || i}.png`}>Save</a>
-                    <button
-                      className="btn-tiny danger"
-                      onClick={() => dispatch('REMOVE_SCENE_ILLUSTRATION', img.id || img.url)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </figcaption>
-              </figure>
+              <GalleryCard
+                key={img.id || i}
+                img={img}
+                index={i}
+                onRemove={() => dispatch('REMOVE_SCENE_ILLUSTRATION', img.id || img.url)}
+              />
             ))}
           </div>
         )}
@@ -186,9 +211,66 @@ export function GalleryModal({ onClose, onPaintScene }) {
 }
 
 export function PortraitModal({ onClose, onRepaint }) {
-  const { state } = useGame();
+  const { state, dispatch } = useGame();
   const char = state.character || {};
-  const portrait = state.characterPortrait?.url;
+  const [identityDraft, setIdentityDraft] = useState(() => char.portraitIdentity || '');
+  const portrait = useMediaSrc(state.characterPortrait);
+  const activeTransform = getActiveTransformationSummary(char);
+  const timeline = state.portraitHistory || [];
+  const nextStage = activeTransform ? getNextStageInTree(activeTransform.treeId, activeTransform.stage) : null;
+  const isStabilized = Boolean(activeTransform && Number(state.flags?.[`stabilized_${activeTransform.treeId}`] || 0) >= activeTransform.stage);
+
+  const purgeForm = () => {
+    const cost = 50;
+    if ((state.resources?.gold || 0) < cost) {
+      dispatch('SET_TOAST', 'Need 50 gp to purge transformation');
+      setTimeout(() => dispatch('SET_TOAST', null), 2200);
+      return;
+    }
+    dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -cost });
+    dispatch('UPDATE_CHARACTER_FORM', { form: '', description: '' });
+    dispatch('UPDATE_CHARACTER_FORM_TAGS', []);
+    if (activeTransform) {
+      dispatch('SET_FLAG', { key: `stabilized_${activeTransform.treeId}`, value: 0 });
+    }
+    dispatch('ADD_SYSTEM', { text: `Purification Rite (50 gp): ${char.form || 'Your form'} clears, restoring your baseline shape.` });
+  };
+
+  const stabilizeForm = () => {
+    if (!activeTransform || isStabilized) return;
+    dispatch('SET_FLAG', { key: `stabilized_${activeTransform.treeId}`, value: activeTransform.stage });
+    dispatch('ADD_EPIPHANY', { name: `Stabilized: ${activeTransform.form}`, note: activeTransform.boon });
+    dispatch('ADD_SYSTEM', { text: `Form Stabilized: ${activeTransform.form} — ${activeTransform.boon}` });
+    dispatch('SET_TOAST', `Stabilized ${activeTransform.form}`);
+    setTimeout(() => dispatch('SET_TOAST', null), 2200);
+  };
+
+  const catalyzeForm = () => {
+    if (!activeTransform || !nextStage) return;
+    const arcaneCount = state.shards?.arcane || 0;
+    const hexCount = state.shards?.hex || 0;
+    const goldCount = state.resources?.gold || 0;
+    let costText;
+    if (arcaneCount >= 1) {
+      dispatch('ADJUST_SHARDS', { type: 'arcane', delta: -1 });
+      costText = '1 Arcane Shard';
+    } else if (hexCount >= 1) {
+      dispatch('ADJUST_SHARDS', { type: 'hex', delta: -1 });
+      costText = '1 Hex Shard';
+    } else if (goldCount >= 35) {
+      dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -35 });
+      costText = '35 gp';
+    } else {
+      dispatch('SET_TOAST', 'Need 1 Arcane/Hex Shard or 35 gp to catalyze stage');
+      setTimeout(() => dispatch('SET_TOAST', null), 2200);
+      return;
+    }
+    dispatch('UPDATE_CHARACTER_FORM', { form: nextStage.form, description: `${nextStage.form} — ${nextStage.boon}` });
+    dispatch('UPDATE_CHARACTER_FORM_TAGS', activeTransform.tags || []);
+    dispatch('ADD_SYSTEM', { text: `Morph Catalyzed (${costText}): You ascend to Stage ${nextStage.stage} — ${nextStage.form} (${nextStage.boon}).` });
+    dispatch('SET_TOAST', `Evolved into ${nextStage.form}`);
+    setTimeout(() => dispatch('SET_TOAST', null), 2400);
+  };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -210,6 +292,67 @@ export function PortraitModal({ onClose, onRepaint }) {
             <div><strong>Identity:</strong> {[char.sex, char.race, char.class].filter(Boolean).join(' · ')} (Lv {state.level || 1})</div>
             {char.form && <div><strong>Current Form:</strong> {char.form}</div>}
             {char.formDescription && <div><strong>Appearance:</strong> {char.formDescription}</div>}
+            <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                className="setup-input"
+                style={{ flex: 1, minWidth: 160 }}
+                value={identityDraft}
+                onChange={e => setIdentityDraft(e.target.value)}
+                placeholder="Coat, scales, markings, eyes, physique..."
+                aria-label="Character coat and appearance anchor"
+              />
+              <button
+                type="button"
+                className="btn-tiny"
+                onClick={() => setIdentityDraft(randomSpeciesCoat(char.form || char.race))}
+                title="Roll matching species coat & markings"
+              >
+                🎲 Look
+              </button>
+              <button
+                type="button"
+                className="btn-tiny"
+                onClick={() => {
+                  const trimmed = identityDraft.trim();
+                  if (!trimmed) return;
+                  dispatch('UPDATE_CHARACTER', { portraitIdentity: trimmed });
+                  onRepaint?.();
+                }}
+              >
+                Save &amp; Repaint
+              </button>
+            </div>
+            {activeTransform && (
+              <div className="morph-build-card">
+                <div className="morph-build-head">
+                  <strong>{activeTransform.treeName}</strong>
+                  <span>Stage {activeTransform.stage}/{activeTransform.maxStage}{isStabilized ? ' · ✓ Stabilized' : ''}</span>
+                </div>
+                <div className="morph-boon">+ Boon: {activeTransform.boon}</div>
+                <div className="morph-flaw">− Flaw: {activeTransform.flaw}</div>
+                <div className="morph-actions">
+                  <button type="button" className="btn-tiny" disabled={isStabilized} onClick={stabilizeForm}>
+                    {isStabilized ? '✓ Form Stabilized' : 'Stabilize Form'}
+                  </button>
+                  {nextStage && (
+                    <button type="button" className="btn-tiny" onClick={catalyzeForm} title={`Evolve into ${nextStage.form}`}>
+                      Catalyze → {nextStage.form}
+                    </button>
+                  )}
+                  <button type="button" className="btn-tiny danger" onClick={purgeForm}>Purge Form (50 gp)</button>
+                </div>
+              </div>
+            )}
+            {timeline.length > 0 && (
+              <div className="morph-timeline morph-timeline-section">
+                <span className="morph-timeline-label">Morph Timeline ({timeline.length})</span>
+                <div className="morph-timeline-strip">
+                  {timeline.map(entry => (
+                    <MorphTimelineCard key={entry.id} entry={entry} />
+                  ))}
+                </div>
+              </div>
+            )}
             {char.description && <p className="portrait-modal-backstory">{char.description}</p>}
           </div>
         </div>

@@ -83,39 +83,39 @@ export function detectFavorChange(actionText, npcName) {
  * Generate a proactive NPC reaction based on their relationship score.
  * Returns a message string or null (no reaction).
  */
-export function getProactiveReaction(npcName, relationship, location) {
+export function getProactiveReaction(npcName, relationship, location, random = Math.random) {
   const score = Math.round(relationship || 0);
 
-  if (score >= 8 && Math.random() < 0.15) {
+  if (score >= 8 && random() < 0.15) {
     const reactions = [
       `${npcName} waves warmly as they spot you in ${location}.`,
       `${npcName} rushes over, eager to share news with a trusted friend.`,
       `${npcName} approaches with a warm smile. "I was hoping to see you!"`,
       `${npcName} motions you over. "I have something for you, my friend."`,
     ];
-    return reactions[Math.floor(Math.random() * reactions.length)];
+    return reactions[Math.floor(random() * reactions.length)];
   }
-  if (score >= 5 && Math.random() < 0.10) {
+  if (score >= 5 && random() < 0.10) {
     const reactions = [
       `${npcName} greets you with a friendly nod.`,
       `${npcName} waves. "Good to see you again."`,
     ];
-    return reactions[Math.floor(Math.random() * reactions.length)];
+    return reactions[Math.floor(random() * reactions.length)];
   }
-  if (score <= -7 && Math.random() < 0.12) {
+  if (score <= -7 && random() < 0.12) {
     const reactions = [
       `${npcName} glares at you from across ${location}, hand moving toward a weapon.`,
       `${npcName} spits on the ground as you pass. The tension is palpable.`,
       `${npcName} turns their back the moment they see you.`,
     ];
-    return reactions[Math.floor(Math.random() * reactions.length)];
+    return reactions[Math.floor(random() * reactions.length)];
   }
-  if (score <= -4 && Math.random() < 0.08) {
+  if (score <= -4 && random() < 0.08) {
     const reactions = [
       `${npcName} crosses their arms and looks away.`,
       `${npcName} mutters something under their breath as you pass.`,
     ];
-    return reactions[Math.floor(Math.random() * reactions.length)];
+    return reactions[Math.floor(random() * reactions.length)];
   }
 
   return null;
@@ -125,10 +125,10 @@ export function getProactiveReaction(npcName, relationship, location) {
  * Check if any NPCs should react based on their relationship scores.
  * Returns array of reaction messages.
  */
-export function checkRelationshipReactions(npcMemory, currentLocation) {
+export function checkRelationshipReactions(npcMemory, currentLocation, random = Math.random) {
   const reactions = [];
   for (const [name, data] of Object.entries(npcMemory || {})) {
-    const reaction = getProactiveReaction(name, data.relationship, currentLocation);
+    const reaction = getProactiveReaction(name, data.relationship, currentLocation, random);
     if (reaction) reactions.push(reaction);
   }
   return reactions;

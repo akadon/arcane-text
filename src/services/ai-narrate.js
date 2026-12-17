@@ -1,8 +1,7 @@
 import { getConfig, apiCall, buildChatBody, buildHeaders, PROVIDERS } from './ai-config';
+import { getProviderCapabilities } from './ai-adapters';
 import { buildSystemPrompt } from './ai-prompt';
-import { itemPromptLabel } from './item-generator';
 import { analyzeStoryMomentum } from './action-choices';
-import { buildChronicleMemory } from './chronicle-memory';
 
 // --- Sleep helper ---
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -154,7 +153,7 @@ const DIFFICULTY_TEMPS = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
 
 function buildTurnPrompt(state, action, { check, spellCast, directorEvent } = {}) {
   const {
-    story, character, history, turn, currentLocation, inventory,
+    story, character, history, turn, currentLocation,
     sceneType, difficulty, narrativeVerbosity, act, quests,
     companions, reputation, timeOfDay, weather,
     resources, conditions, progressTracks, factions, calendar,
@@ -163,18 +162,14 @@ function buildTurnPrompt(state, action, { check, spellCast, directorEvent } = {}
     loreFragments, activeTraps,
     campaignArc, playerChoices,
     establishedRules, npcVoices,
-    socialCombat, combat, combatState, equipment, armorClass, playerGoals, sessionRecap, storyShift,
+    socialCombat, combat, combatState, playerGoals, sessionRecap, storyShift,
   } = state;
 
-  const recentHistory = historyWithinBudget(history);
+  const caps = getProviderCapabilities(getConfig().provider);
+  const historyBudget = Math.max(2400, Math.min(7200, Math.round((caps.maxContextBudget || 5200) * 1.1)));
+  const recentHistory = historyWithinBudget(history, historyBudget);
   const momentum = analyzeStoryMomentum(state);
-  const canonMemory = buildChronicleMemory(state);
 
-  const invList = (inventory || []).map(i => `${itemPromptLabel(i)}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
-  const equippedList = Object.entries(equipment || {})
-    .filter(([, item]) => item)
-    .map(([slot, item]) => `${itemPromptLabel(item)} [${slot}]`)
-    .join(', ') || 'nothing';
   const activeCombat = combat?.active ? combat : combatState;
   const combatLine = activeCombat
     ? `Round ${activeCombat.round || 1}; you ${activeCombat.playerHp ?? character.hp}/${activeCombat.playerMaxHp ?? character.maxHp} HP; enemies: ${(activeCombat.enemies || []).filter(e => !e.defeated && e.hp > 0).map(e => `${e.name} ${e.hp}/${e.maxHp} HP AC ${e.ac}`).join(', ') || 'none'}${activeCombat.threatTrait ? `; active threat: ${activeCombat.threatTrait.name} (${activeCombat.threatStage || 0}/${activeCombat.threatTrait.stages?.length || 3})` : ''}.`
@@ -183,6 +178,7 @@ function buildTurnPrompt(state, action, { check, spellCast, directorEvent } = {}
 
   const systemPrompt = buildSystemPrompt(story, character, {
     ...state,
+    _actionQuery: action,
     sceneType, difficulty, narrativeVerbosity, act, turn,
     currentLocation, companions: companions || [], reputation: reputation || {},
     timeOfDay: timeOfDay || 'morning', weather: weather || 'clear',
@@ -198,7 +194,6 @@ function buildTurnPrompt(state, action, { check, spellCast, directorEvent } = {}
   });
 
   const sceneFrame = flags?.scene_frame ? `\nScene frame requested by player: "${flags.scene_frame}". Honor this tone.` : '';
-  const playerBackground = character.description ? `\nThe player's backstory: ${character.description}. Weave elements of this into the world where natural.` : '';
   const momentumHint = [
     momentum.activeLead ? `Active story lead: ${momentum.activeLead}.` : '',
     momentum.stalled ? `STAGNATION WARNING (${momentum.stagnationTurns} turns stalled): Advance the plot decisively this turn and transition or escalate.` : '',
@@ -211,18 +206,11 @@ function buildTurnPrompt(state, action, { check, spellCast, directorEvent } = {}
 
   const userContent = `[TURN ${turn + 1}]
 Location: ${currentLocation}. Time: ${timeOfDay || 'morning'}. Weather: ${weather || 'clear'}.
-Inventory: ${invList}.
-Equipped: ${equippedList}. AC: ${armorClass ?? 10}.
 Combat: ${combatLine}
 Player goals: ${goalsLine}${sessionRecap ? `\nSession recap: ${sessionRecap}` : ''}${storyShift ? `\nChronicle shift: ${storyShift.text || storyShift.kind}` : ''}
-Active quests: ${(quests?.active || []).map(q => q.title).join(', ') || 'none'}.
-Resources: Rations ${resources?.rations || 0}, Torches ${resources?.torches || 0}, Gold ${resources?.gold || 0}, Ammo ${resources?.ammo || 0}.
-Conditions: ${(conditions || []).map(c => c.name).join(', ') || 'none'}.
-Spell slots: ${spellSlots ? Object.entries(spellSlots).filter(([, s]) => s.max > 0).map(([k, s]) => `${k}:${s.max - s.used}/${s.max}`).join(' ') : 'none'}.
-Prepared spells: ${(knownSpells || []).filter(s => s.prepared).map(s => s.name).join(', ') || 'none'}.
 ${readyAction ? `Ready: ${readyAction.action} when ${readyAction.trigger}. ` : ''}${socialCombat ? `In social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}]. ` : ''}
-${playerBackground}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}${directorLine}
-${canonMemory ? `Canon memory:\n${canonMemory}\n` : ''}${momentumHint ? `${momentumHint}\n` : ''}Recent history:
+${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}${directorLine}
+${momentumHint ? `${momentumHint}\n` : ''}Recent history:
 ${recentHistory || 'Game just started.'}
 
 Player action: ${action}
@@ -246,7 +234,7 @@ export function narrateStream(state, action, { onChunk, onDone, onError, check, 
   const { messages, temperature, max_tokens } = buildTurnPrompt(state, action, { check, spellCast, directorEvent });
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 90000);
+  const timeout = setTimeout(() => controller.abort(), 180000);
 
   const promise = (async () => {
     let fullText = '';

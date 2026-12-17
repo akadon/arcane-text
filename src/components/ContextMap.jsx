@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { generateHexMap, getTerrainColor } from '../services/hexcrawl';
-import { emptyWorldGraph, getConnectedLocations, inferEnvironment, projectGraphToViewport } from '../services/world-graph';
+import { emptyWorldGraph, getConnectedLocations, getPointcrawlRoutes, inferEnvironment, projectGraphToViewport } from '../services/world-graph';
 
 const TIME_ICONS = { morning: '🌅', afternoon: '☀', evening: '🌆', night: '🌙' };
 const WEATHER_ICONS = { clear: '☀', rain: '🌧', storm: '⛈', fog: '🌫', snow: '❄', overcast: '☁' };
@@ -140,10 +140,13 @@ export default function ContextMap({ expanded = false }) {
     setZoom(z => Math.max(0.6, Math.min(2, +(z + delta).toFixed(2))));
   };
 
-  const travelToNode = (nodeName) => {
+  const travelToNode = (nodeName, routeChoice = null) => {
     if (!nodeName || nodeName === location || state.loading) return;
     setSelectedName(null);
-    window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: `travel to ${nodeName}` } }));
+    const cmd = routeChoice?.id === 'wild_trail' || routeChoice?.id === 'under_conduit'
+      ? `travel to ${nodeName} via the backcountry trail`
+      : `travel to ${nodeName}`;
+    window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: cmd } }));
   };
 
   return (
@@ -306,9 +309,19 @@ export default function ContextMap({ expanded = false }) {
                   key={node.name}
                   className={`map-node-pin ${isSelected ? 'selected' : ''} ${isAdjacent ? 'adjacent' : ''} ${isRumored ? 'rumored' : ''} ${isScifi ? 'scifi' : ''}`}
                   transform={`translate(${node.px} ${node.py})`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${node.name}${isRumored ? ' (Rumored)' : ''}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelectedName(prev => (prev === node.name ? null : node.name));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSelectedName(prev => (prev === node.name ? null : node.name));
+                    }
                   }}
                 >
                   <circle r={isSelected ? 11 : 8} className="map-node-circle" />
@@ -325,13 +338,45 @@ export default function ContextMap({ expanded = false }) {
             })}
           </g>
 
+          {/* Subtle roaming SimAdventurer dots */}
+          {(state.simAdventurers || []).length > 0 && (
+            <g className="map-sim-markers">
+              {(state.simAdventurers || []).filter(s => !s.recruited).slice(0, 6).map((sim, sIdx) => {
+                const targetPos = sim.location === location
+                  ? { px: playerX, py: playerY }
+                  : projected.nodes.find(n => n.name === sim.location);
+                if (!targetPos) return null;
+                return (
+                  <circle
+                    key={sim.id || sim.name}
+                    cx={targetPos.px + 10 + (sIdx % 3) * 4}
+                    cy={targetPos.py + 8}
+                    r="2.8"
+                    className="map-sim-dot"
+                  >
+                    <title>{`${sim.name} (${sim.rank} ${sim.class}) — ${sim.lastDeed || 'exploring'}`}</title>
+                  </circle>
+                );
+              })}
+            </g>
+          )}
+
           {/* Static gold player marker */}
           <g
             className="context-map-player"
-            aria-label="Your position"
+            role="button"
+            tabIndex={0}
+            aria-label={`Your position: ${location}`}
             onClick={(e) => {
               e.stopPropagation();
               setSelectedName(prev => (prev === location ? null : location));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                setSelectedName(prev => (prev === location ? null : location));
+              }
             }}
           >
             <circle cx={playerX} cy={playerY} r="13" className="map-player-ring" />
@@ -359,6 +404,9 @@ export default function ContextMap({ expanded = false }) {
               {selectedNode.subtitle && <span>{selectedNode.subtitle}</span>}
               {selectedNode.faction && <span>⚑ {selectedNode.faction}</span>}
               <span>Danger {'☠'.repeat(Math.max(1, Math.min(5, selectedNode.danger || 1)))}</span>
+              {state.zoneStates?.[selectedNode.name] && (
+                <span className="map-zone-badge">{String(state.zoneStates[selectedNode.name]).replace(/_/g, ' ')}</span>
+              )}
             </div>
             {selectedNode.summary && <p className="map-pin-summary">{selectedNode.summary}</p>}
             {clocksAtSelected.length > 0 && (
@@ -368,6 +416,29 @@ export default function ContextMap({ expanded = false }) {
                 ))}
               </div>
             )}
+            {Object.values(state.whiteChecks || {}).filter(w => w.location === selectedNode.name && !w.cleared).map(w => (
+              <div key={w.id} className="map-pin-whitecheck">
+                <span>🔁 {w.label || w.skill || 'Unresolved Check'} (DC {w.dc}{w.clue ? ` · ${w.clue}` : ''})</span>
+                {selectedNode.name === location && (
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    disabled={state.loading}
+                    onClick={() => {
+                      setSelectedName(null);
+                      window.dispatchEvent(new CustomEvent('arcane-command', {
+                        detail: {
+                          command: `attempt ${w.label || w.skill || 'the missed check'} again`,
+                          retryWhiteCheck: w,
+                        },
+                      }));
+                    }}
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            ))}
             {npcsAtSelected.length > 0 && (
               <div className="map-pin-npcs">Seen here: {npcsAtSelected.join(', ')}</div>
             )}
@@ -382,14 +453,20 @@ export default function ContextMap({ expanded = false }) {
               </div>
             )}
             {selectedNode.name !== location && (
-              <button
-                type="button"
-                className="btn-tiny map-pin-travel"
-                disabled={state.loading}
-                onClick={() => travelToNode(selectedNode.name)}
-              >
-                Travel to {selectedNode.name}
-              </button>
+              <div className="map-pin-travel-row">
+                {getPointcrawlRoutes(graph, location, selectedNode.name).slice(0, 2).map((rt, rIdx) => (
+                  <button
+                    key={rt.id}
+                    type="button"
+                    className={`btn-tiny ${rIdx === 0 ? 'map-pin-travel' : 'map-pin-travel-alt'}`}
+                    disabled={state.loading}
+                    onClick={() => travelToNode(selectedNode.name, rt)}
+                    title={rt.note}
+                  >
+                    {rIdx === 0 ? `Travel to ${selectedNode.name}` : `Free Trail (${rt.risk} risk)`}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}

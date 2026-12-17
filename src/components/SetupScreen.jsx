@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import ScenarioEditor from './ScenarioEditor';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
 import { getStories, getRaces, getClasses, getBackgrounds, SEXES } from '../data/gameData';
 import { getStartingHP } from '../services/character-systems';
 import { getModelLoaded, preloadModel, supportsModelControl } from '../services/model-control';
 import { generateName } from '../services/names';
+import { randomSpeciesCoat } from '../services/media';
+
+const ScenarioEditor = lazy(() => import('./ScenarioEditor'));
 
 const STAT_NAMES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const STAT_LABELS = {
@@ -52,11 +54,12 @@ export default function SetupScreen() {
   const { state, dispatch } = useGame();
   const [step, setStep] = useState('login');
   const [playerName, setPlayerName] = useState(state.username || '');
+  const [customDataRev, setCustomDataRev] = useState(0);
   const preloadStartedRef = useRef(false);
 
-  const races = useMemo(() => getRaces(), []);
-  const classes = useMemo(() => getClasses(), []);
-  const backgrounds = useMemo(() => getBackgrounds(), []);
+  const races = useMemo(() => { void customDataRev; return getRaces(); }, [customDataRev]);
+  const classes = useMemo(() => { void customDataRev; return getClasses(); }, [customDataRev]);
+  const backgrounds = useMemo(() => { void customDataRev; return getBackgrounds(); }, [customDataRev]);
 
   const [charName, setCharName] = useState('');
   const [sex, setSex] = useState('female');
@@ -64,6 +67,7 @@ export default function SetupScreen() {
   const [customRace, setCustomRace] = useState('');
   const [cls, setCls] = useState(() => classes[0]);
   const [background, setBackground] = useState(() => backgrounds[0]);
+  const [appearance, setAppearance] = useState('');
   const [difficulty, setDifficulty] = useState('Medium');
   const [showEditor, setShowEditor] = useState(false);
   const [customTale, setCustomTale] = useState('');
@@ -156,6 +160,7 @@ export default function SetupScreen() {
     setBackground(nextBg);
     setSex(nextSex.id);
     setCharName(generateName(nextRace.id || 'human'));
+    setAppearance(randomSpeciesCoat(nextRace.name));
     setBaseAlloc(recommendedAllocFor(nextClass));
     setStatsTouched(false);
     setCustomTale('');
@@ -206,6 +211,7 @@ export default function SetupScreen() {
         class: cls?.name || 'Warrior',
         background: background?.name || 'Mysterious Past',
         description: desc,
+        portraitIdentity: appearance.trim() || randomSpeciesCoat(effectiveRace),
         hp: startingHp,
         maxHp: startingHp,
         stats: { ...computedStats },
@@ -227,7 +233,7 @@ export default function SetupScreen() {
           <h1 className="setup-title">Arcane Text</h1>
           <p className="setup-subtitle">Living Open-World Text RPG</p>
           <p className="content-gate-small setup-adult-note">
-            18+ adult fantasy sandbox. One persistent open world anchored in Aurelia Crossing—roam freely into wilds, dungeons, fey courts, or distant sci-fi arcologies.
+            18+ uncensored furry &amp; dark-fantasy RPG sandbox. Play kitsune, wolfkin, drakkin, or humans in Aurelia Crossing—free-roam into hexed woods, dungeons, fey courts, or Helios-9 Arcology.
           </p>
         </div>
 
@@ -284,7 +290,11 @@ export default function SetupScreen() {
             ⚙ Customize races, classes &amp; backgrounds
           </button>
 
-          {showEditor && <ScenarioEditor onClose={() => setShowEditor(false)} />}
+          {showEditor && (
+            <Suspense fallback={null}>
+              <ScenarioEditor onClose={() => { setShowEditor(false); setCustomDataRev(r => r + 1); }} />
+            </Suspense>
+          )}
         </div>
       </div>
     );
@@ -374,6 +384,24 @@ export default function SetupScreen() {
             onChange={e => setCustomRace(e.target.value)}
             placeholder="Or type any custom race (Foxkin, Dragonborn, Synth, Goblin...)"
           />
+          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+            <input
+              className="setup-input"
+              style={{ flex: 1 }}
+              type="text"
+              value={appearance}
+              onChange={e => setAppearance(e.target.value)}
+              placeholder={`Coat / scales / markings / build (e.g. ${randomSpeciesCoat(effectiveRace, () => 0.1)})`}
+            />
+            <button
+              type="button"
+              className="btn-tiny"
+              onClick={() => setAppearance(randomSpeciesCoat(effectiveRace))}
+              title="Generate matching species coat, eyes & physique for Nova Furry XL consistency"
+            >
+              🎲 Look
+            </button>
+          </div>
         </div>
 
         <div className="forge-section">

@@ -1,4 +1,5 @@
 import { useGame } from '../context/GameContext';
+import { getEnemyNextIntent } from '../services/tactical-open';
 
 export default function CombatBanner({ onAction, disabled }) {
   const { state } = useGame();
@@ -9,13 +10,19 @@ export default function CombatBanner({ onAction, disabled }) {
   const trait = combat.threatTrait;
   const stage = combat.threatStage || 0;
   const maxStage = trait?.stages?.length || 0;
+  const round = combat.round || 1;
+  const escalation = Math.min(6, combat.escalation ?? Math.max(0, round - 1));
+  const strain = state.strain || { body: 0, mind: 0, hex: 0, standing: 0 };
 
   return (
     <div className="combat-banner" role="region" aria-label="Active encounter">
       <div className="combat-banner-top">
         <div className="combat-banner-title">
           <span className="combat-banner-dot" />
-          <strong>Active Encounter · Round {combat.round || 1}</strong>
+          <strong>Active Encounter · Round {round}</strong>
+          <span className="combat-escalation-die" title="13th Age Escalation Die: adds directly to attacks and grows each round">
+            🎲 Escalation +{escalation}
+          </span>
           <small>Open &amp; creative — fight, trick, bargain, or play with the threat</small>
         </div>
         {trait && maxStage > 0 && (
@@ -35,6 +42,7 @@ export default function CombatBanner({ onAction, disabled }) {
         <div className="combat-banner-foes">
           {activeEnemies.map((enemy) => {
             const pct = Math.max(0, Math.min(100, (enemy.hp / Math.max(1, enemy.maxHp)) * 100));
+            const nextIntent = enemy.nextIntentObj || getEnemyNextIntent(enemy, round, trait);
             return (
               <div key={enemy.id || enemy.name} className="combat-foe-chip">
                 <div className="combat-foe-head">
@@ -42,12 +50,24 @@ export default function CombatBanner({ onAction, disabled }) {
                   <span>HP {enemy.hp}/{enemy.maxHp} · AC {enemy.ac || 12}</span>
                 </div>
                 <div className="combat-foe-bar"><i style={{ width: `${pct}%` }} /></div>
-                {enemy.intent && <small className="combat-foe-intent">{enemy.intent}</small>}
+                <div className="combat-foe-intent-row">
+                  <span className="combat-intent-badge">
+                    {nextIntent.icon} Next: {nextIntent.label}{nextIntent.dc ? ` (DC ${nextIntent.dc})` : ''}
+                  </span>
+                </div>
               </div>
             );
           })}
         </div>
       )}
+
+      <div className="combat-strain-strip">
+        <span>Strain</span>
+        <small>Body {strain.body}/6</small>
+        <small>Mind {strain.mind}/6</small>
+        <small>Hex {strain.hex}/6</small>
+        <small>Standing {strain.standing}/6</small>
+      </div>
 
       <div className="combat-banner-quick">
         <button type="button" className="combat-quick-btn" disabled={disabled} onClick={() => onAction('strike the foe directly')}>

@@ -25,9 +25,14 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Local AI traffic is live state, never a cached asset — a stale /health
-  // response would report the model Online after it had stopped.
-  if (url.pathname.startsWith('/llm') || url.pathname.startsWith('/v1/') || url.pathname === '/health') return;
+  // Local AI & image generation traffic is live state, never a cached asset.
+  if (
+    url.pathname.startsWith('/llm')
+    || url.pathname.startsWith('/comfy')
+    || url.pathname.startsWith('/img')
+    || url.pathname.startsWith('/v1/')
+    || url.pathname === '/health'
+  ) return;
 
   // Navigations stay fresh so a rebuilt app is picked up on the next load.
   if (req.mode === 'navigate') {

@@ -47,17 +47,22 @@ export const ENVIRONMENTS = {
     clues: ['faded murals depicting a catastrophe', 'shattered guardian statues', 'an inscription in a dead language', 'fresh torches in an ancient hall', 'the sound of ghostly chanting'],
     hazards: ['collapsing archway', 'ancient curse', 'magical ward', 'crumbling staircase'],
   },
+  scifi: {
+    monsters: ['chrome_stalker', 'nanite_swarm', 'rift_automaton', 'cyber_hound', 'arcology_warden'],
+    clues: ['flickering holo-warning runes', 'a puddle of iridescent coolant', 'boot-print scuffs beside a security seal', 'a cracked datashard still humming'],
+    hazards: ['arcing conduit', 'nanite fog vent', 'laser perimeter grid', 'depressurizing airlock'],
+  },
 };
 
 // Environmental clue generation
-export function getEnvironmentalClue(environment) {
+export function getEnvironmentalClue(environment, random = Math.random) {
   const env = ENVIRONMENTS[environment] || ENVIRONMENTS.forest;
-  return env.clues[Math.floor(Math.random() * env.clues.length)];
+  return env.clues[Math.floor(random() * env.clues.length)];
 }
 
-export function getEnvironmentalHazard(environment) {
+export function getEnvironmentalHazard(environment, random = Math.random) {
   const env = ENVIRONMENTS[environment] || ENVIRONMENTS.forest;
-  return env.hazards[Math.floor(Math.random() * env.hazards.length)];
+  return env.hazards[Math.floor(random() * env.hazards.length)];
 }
 
 export function getEnvironmentMonsters(environment) {
@@ -66,9 +71,9 @@ export function getEnvironmentMonsters(environment) {
 }
 
 // CR-balanced encounter builder
-export function buildEncounter(partyLevel, environment, partySize = 1) {
+export function buildEncounter(partyLevel, environment, partySize = 1, random = Math.random) {
   const env = ENVIRONMENTS[environment] || ENVIRONMENTS.forest;
-  const difficulty = getLootRarityForDifficulty('Medium');
+  const difficulty = getLootRarityForDifficulty('Medium', false, random);
 
   // Calculate encounter budget
   const xpThresholds = {
@@ -99,7 +104,7 @@ export function buildEncounter(partyLevel, environment, partySize = 1) {
     const candidates = available.filter(m => (m.cr * 100) <= remainingBudget);
     if (candidates.length === 0) break;
 
-    const monster = candidates[Math.floor(Math.random() * candidates.length)];
+    const monster = candidates[Math.floor(random() * candidates.length)];
     const monsterData = BESTIARY[monster.key] || monster;
     const attack = monsterData?.attacks?.[0];
     enemies.push({
@@ -122,8 +127,8 @@ export function buildEncounter(partyLevel, environment, partySize = 1) {
   return {
     enemies,
     environment,
-    clues: [getEnvironmentalClue(environment), getEnvironmentalClue(environment)],
-    hazard: Math.random() < 0.3 ? getEnvironmentalHazard(environment) : null,
+    clues: [getEnvironmentalClue(environment, random), getEnvironmentalClue(environment, random)],
+    hazard: random() < 0.3 ? getEnvironmentalHazard(environment, random) : null,
     difficulty,
     totalCr: enemies.reduce((sum, e) => sum + e.cr, 0),
     budgetUsed: budget - remainingBudget,
@@ -142,13 +147,16 @@ export const MONSTER_PARTS = {
   default: [{ name: 'Monster Parts', type: 'misc', uses: ['alchemy'] }],
 };
 
-export function harvestMonster(monsterName) {
+export function harvestMonster(monsterName, random = Math.random) {
   const parts = MONSTER_PARTS[monsterName] || MONSTER_PARTS.default;
   const harvested = [];
   for (const part of parts) {
-    if (Math.random() < 0.6) {
+    if (random() < 0.6) {
+      const partId = random !== Math.random
+        ? `${part.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Math.floor(random() * 0x7fffffff).toString(36)}`
+        : `${part.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now().toString(36)}`;
       harvested.push({
-        id: `${part.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now().toString(36)}`,
+        id: partId,
         ...part,
       });
     }

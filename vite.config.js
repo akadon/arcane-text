@@ -50,6 +50,22 @@ const imageProxy = {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { ...llmProxy, ...comfyProxy, ...imageProxy } },
+  server: {
+    proxy: { ...llmProxy, ...comfyProxy, ...imageProxy },
+    // To enable encrypted mobile/tablet couch play over Tailscale Serve (`tailscale serve 5173`),
+    // add your exact MagicDNS hostname below, e.g. allowedHosts: ['my-pc.tailnet.ts.net'].
+  },
   preview: { proxy: { ...llmProxy, ...comfyProxy, ...imageProxy } },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) return 'vendor-react';
+          if (id.includes('/src/services/content/')) return 'world-content';
+          if (id.includes('/src/data/')) return 'core-catalogs';
+          if (id.includes('/src/engine/') || id.includes('/src/services/')) return 'arcane-engine';
+        },
+      },
+    },
+  },
 })

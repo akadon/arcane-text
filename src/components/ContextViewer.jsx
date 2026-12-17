@@ -59,6 +59,20 @@ export default function ContextViewer({ onClose }) {
         <div className="context-content">
           {activeTab === 'context' && (
             <div className="context-preview">
+              <div className="context-telemetry-grid">
+                <div className="context-telemetry-pill">
+                  <span>Prose Hygiene</span>
+                  <strong>{(state.slopStats?.totalHits || 0) === 0 ? '✓ Clean' : `${state.slopStats.totalHits} clichés`} ({state.slopStats?.turnsScanned || 0}t)</strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>Visibility Gate</span>
+                  <strong>{(state.curses || []).filter(c => !c.revealed).length} hidden curse(s) stripped</strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>Causal Graph</span>
+                  <strong>{(state.causalEvents || []).length} events · {(state.factions || []).length} factions</strong>
+                </div>
+              </div>
               <details>
                 <summary className="context-section-title">System Prompt ({contextData.estimatedTokens} est. tokens)</summary>
                 <pre className="context-pre">{contextData.systemPrompt.slice(0, 2000)}{contextData.systemPrompt.length > 2000 ? '\n\n... (truncated)' : ''}</pre>

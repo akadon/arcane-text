@@ -126,7 +126,7 @@ export async function generateLocationDescription(locationName, context) {
 export async function generateItem(state, narrative) {
   try {
     const text = await apiCall([
-      { role: 'system', content: 'You are an item generator for a text adventure. Return ONE item as JSON: {"id":"unique-item-id","name":"Item Name","type":"weapon|armor|consumable|quest|misc","slot":"mainhand|offhand|head|chest|ring|none","stats":{"damage":0,"armor":0,"healing":0},"description":"short description","rarity":"common|uncommon|rare|epic"}' },
+      { role: 'system', content: 'You are an item generator for a text adventure. Return ONE item as JSON: {"id":"unique-item-id","name":"Item Name","type":"weapon|armor|consumable|quest|misc","slot":"mainhand|offhand|head|chest|ring|none","stats":{"damage":0,"armor":0,"healing":0},"description":"short description","rarity":"common|uncommon|rare|very rare"}' },
       { role: 'user', content: `Generate an item based on this narrative: "${narrative.slice(0, 300)}". Character: ${state.character.name}, ${state.character.race}. Use a fresh unique id.` },
     ], { temperature: 0.9, max_tokens: 200 });
     const json = extractJson(text, '{', '}');

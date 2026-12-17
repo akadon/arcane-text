@@ -1,5 +1,48 @@
 import { getConnectedLocations } from './world-graph';
 import { itemPromptLabel } from './item-generator';
+import { retrieveRelevantMemories } from './rag-index';
+
+export function isVisibilityAllowed(tag = 'public') {
+  return tag === 'public' || tag === 'player_known';
+}
+
+export function getNpcVisibilityTag(state = {}, name = '') {
+  if (!name) return 'public';
+  const needle = String(name).trim().toLowerCase();
+  const visEntry = Object.entries(state.visibilityTags?.npcs || {})
+    .find(([k]) => String(k).trim().toLowerCase() === needle);
+  if (visEntry && visEntry[1]) return visEntry[1];
+  const codexNpc = (state.codex?.npcs || []).find(n => String(n?.name || '').trim().toLowerCase() === needle);
+  if (codexNpc?.visibility) return codexNpc.visibility;
+  return 'public';
+}
+
+export function isNpcVisible(state = {}, name = '') {
+  return isVisibilityAllowed(getNpcVisibilityTag(state, name));
+}
+
+export function filterVisibleItems(items = []) {
+  return (items || []).filter(Boolean).map(i => itemPromptLabel(i));
+}
+
+export function filterVisibleSecrets(state = {}) {
+  const blocked = [];
+  for (const c of (state.curses || [])) {
+    if (!c.removed && !c.revealed) {
+      if (c.name) blocked.push(c.name);
+      if (c.description) blocked.push(c.description);
+    }
+  }
+  for (const [key, tag] of Object.entries(state.visibilityTags?.npcs || {})) {
+    if (!isVisibilityAllowed(tag)) blocked.push(key);
+  }
+  for (const npc of (state.codex?.npcs || [])) {
+    if (npc?.name && npc?.visibility && !isVisibilityAllowed(npc.visibility) && !blocked.includes(npc.name)) {
+      blocked.push(npc.name);
+    }
+  }
+  return blocked;
+}
 
 const cleanText = (text, max = 140) => String(text || '')
   .replace(/\[[^\]]+\]/g, '')
@@ -30,7 +73,7 @@ export function extractEntityContext(narrative, entityName, fallback = '') {
  * Deterministic Tier-2 episodic & canon memory block injected into every GM turn
  * so long sessions never lose track of routes, NPCs, inventory, or decisions.
  */
-export function buildChronicleMemory(state = {}) {
+export function buildChronicleMemory(state = {}, query = '') {
   const parts = [];
   const act = state.act || 1;
   const turn = state.turn || 0;
@@ -47,6 +90,7 @@ export function buildChronicleMemory(state = {}) {
   }
 
   const knownPlaces = Object.values(state.worldGraph?.nodes || {})
+    .filter(n => n.status !== 'unseen')
     .sort((a, b) => (b.lastTurn || 0) - (a.lastTurn || 0))
     .slice(0, 6)
     .map(n => n.name);
@@ -56,16 +100,23 @@ export function buildChronicleMemory(state = {}) {
 
   const npcMem = state.npcMemory || {};
   const npcSummaries = Object.entries(npcMem)
+    .filter(([name]) => isNpcVisible(state, name))
     .sort((a, b) => (b[1]?.lastMet || 0) - (a[1]?.lastMet || 0))
     .slice(0, 6)
     .map(([name, mem]) => {
       const rel = mem.relationship || 0;
       const attitude = rel >= 4 ? 'trusted' : rel >= 1 ? 'warm' : rel <= -4 ? 'hostile' : rel <= -1 ? 'wary' : 'neutral';
-      const fact = (mem.knowledgeAbout || []).slice(-1)[0];
+      const visibleFacts = (mem.knowledgeAbout || []).filter(f => !/^secret:/i.test(String(f || '')));
+      const fact = visibleFacts[visibleFacts.length - 1];
       return `${name} [${attitude}${mem.location ? ` @ ${mem.location}` : ''}${fact ? `; ${cleanText(fact, 55)}` : ''}]`;
     });
   if (npcSummaries.length > 0) {
     parts.push(`NPC canon: ${npcSummaries.join(' | ')}`);
+  }
+
+  const ragHits = retrieveRelevantMemories(state, query, { limit: 4, visibleSecretCheck: isVisibilityAllowed });
+  if (ragHits.length > 0) {
+    parts.push(`Retrieved canon: ${ragHits.map(h => h.text).join(' | ')}`);
   }
 
   const activeQuests = (state.quests?.active || []).map(q => q.title).filter(Boolean);

@@ -20,7 +20,9 @@ export function canUnequipItem(state, item) {
 export function curseForCheck(state, skill) {
   const ability = SKILL_ABILITY[skill];
   return activeCurses(state).find(c =>
-    c.effect?.kind === 'disadvantage' && (!c.effect.ability || c.effect.ability === ability)
+    c.effect?.kind === 'disadvantage'
+    && (!c.effect.ability || c.effect.ability === ability)
+    && (!c.effect.check || c.effect.check === skill)
   ) || null;
 }
 

@@ -2,6 +2,10 @@ import { getHPOnLevelUp, getProficiencyBonus } from '../services/character-syste
 import { emptyWorldGraph, recordLocationVisit, revealAtlasNode } from '../services/world-graph';
 import { buildOpenWorld } from '../engine/world-genesis';
 import { advanceAllFactions } from '../services/factions';
+import { createSeededRng, seedFromInput } from '../services/prng';
+import { applyStatePatch, computeStatePatch, createPatchTimelineEntry, snapshotGameState } from '../services/patch-undo';
+import { findTransformationStage, getTransformationAcBonus } from '../services/transformations';
+import { computeRiftExchangeRate } from '../services/salvage-forge';
 
 const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 
@@ -71,7 +75,8 @@ function armorClassWithEquipment(state, equipment, curses = state.curses || [], 
   const cursePenalty = (curses || []).reduce((sum, curse) =>
     sum + (curse.revealed && curse.effect?.kind === 'ac' ? (curse.effect.value || 0) : 0), 0);
   const buffBonus = (buffs || []).reduce((sum, buff) => sum + (buff.acMode === 'set' ? 0 : (buff.ac || 0)), 0);
-  return base + dexMod + misc + cursePenalty + buffBonus;
+  const morphBonus = getTransformationAcBonus(state.character);
+  return base + dexMod + misc + cursePenalty + buffBonus + morphBonus;
 }
 
 function curseFromItem(item) {
@@ -199,6 +204,35 @@ export const initialState = {
   armorType: 'none',
   shield: false,
   concentrating: null,
+  // Master Evolution Engine fields
+  rngSeed: 1337,
+  chaosFactor: 5,
+  adaptationFactor: 1.0,
+  fate: { spark: 1, dread: 0 },
+  strain: { body: 0, mind: 0, hex: 0, standing: 0 },
+  fallout: [],
+  restsSinceLong: 0,
+  guildRank: 'Copper',
+  guildPoints: 0,
+  shards: { iron: 0, arcane: 0, hex: 0, nanite: 0 },
+  safehouse: { owned: false, level: 0, upgrades: [] },
+  simAdventurers: [],
+  grudgeRegistry: {},
+  causalEvents: [],
+  patchTimeline: [],
+  redoStack: [],
+  timelineBranches: [],
+  activeBranchId: 'main',
+  vows: [],
+  whiteChecks: {},
+  portraitHistory: [],
+  zoneStates: {},
+  worldExchangeRate: 1.2,
+  unlockedSystems: { guild: false, tactics: false, factions: false, safehouse: false },
+  credits: 0,
+  epiphanies: [],
+  visibilityTags: { curses: {}, npcs: {}, rules: {} },
+  slopStats: { turnsScanned: 0, totalHits: 0, lastIssues: [] },
 };
 
 function makeId(name) {
@@ -213,12 +247,13 @@ export function reducer(state, action) {
 
     case 'START_GAME': {
       const { story: incomingStory, character, startingItems, difficulty, openWorldSeed } = action.payload;
-      const generated = buildOpenWorld(openWorldSeed || Date.now());
+      const numericSeed = seedFromInput(openWorldSeed || 1337);
+      const generated = buildOpenWorld(numericSeed);
       const story = incomingStory || generated.story;
       const useOpenWorld = !incomingStory || incomingStory.id?.startsWith('open_world_');
-      const itemsWithIds = (startingItems || []).map(item => ({
+      const itemsWithIds = (startingItems || []).map((item, idx) => ({
         ...item,
-        id: makeId(item.name) + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        id: `${makeId(item.name)}_${numericSeed.toString(36)}_${idx}`,
         equipped: false,
       }));
       const startLocation = story?.startLocation || generated.startLocation;
@@ -229,7 +264,16 @@ export function reducer(state, action) {
         }
       }
       const startingInventory = itemsWithIds.filter(item => !Object.values(startingEquipment).includes(item));
-      const initialCharacter = { form: '', formDescription: '', ...character };
+      const identityParts = [character?.sex, character?.race, character?.class, character?.background ? `${character.background} attire` : '']
+        .filter(Boolean).join(', ');
+      const initialCharacter = {
+        form: '',
+        formDescription: '',
+        formTags: [],
+        portraitSeed: (numericSeed % 900000000) + 100000,
+        portraitIdentity: character?.portraitIdentity || identityParts,
+        ...character,
+      };
       const initialAc = armorClassWithEquipment({ ...state, character: initialCharacter }, startingEquipment, [], [], []);
       const seed = story?.seed || {};
       const seededFactions = useOpenWorld
@@ -261,6 +305,10 @@ export function reducer(state, action) {
         locationEnvironment: useOpenWorld ? generated.locationEnvironment : (story?.environment || null),
         worldGraph: initialAtlas,
         worldClocks: initialClocks,
+        rngSeed: numericSeed,
+        simAdventurers: generated.simAdventurers || [],
+        zoneStates: generated.zoneStates || {},
+        worldExchangeRate: computeRiftExchangeRate({ worldClocks: initialClocks, zoneStates: generated.zoneStates || {} }),
         combat: null,
         inventory: startingInventory,
         equipment: startingEquipment,
@@ -372,7 +420,15 @@ export function reducer(state, action) {
       }
       return {
         ...state,
-        history: [...h, { type: 'narration', text: action.payload.text, turn: state.turn }],
+        history: [
+          ...h,
+          {
+            type: 'narration',
+            text: action.payload.text,
+            turn: state.turn,
+            ...(action.payload.passiveAside ? { passiveAside: action.payload.passiveAside } : {}),
+          },
+        ],
       };
     }
 
@@ -410,15 +466,25 @@ export function reducer(state, action) {
       };
     }
 
-    case 'UPDATE_CHARACTER_FORM':
+    case 'UPDATE_CHARACTER_FORM': {
+      const nextForm = action.payload.form || '';
+      const stageMatch = findTransformationStage(nextForm);
+      const isBaseline = !nextForm || /^(human|baseline)$/i.test(nextForm.trim());
+      const nextTags = isBaseline
+        ? []
+        : (action.payload.tags || stageMatch?.tree?.tags || state.character?.formTags || []);
+      const nextCharacter = {
+        ...state.character,
+        form: nextForm,
+        formDescription: action.payload.description || '',
+        formTags: [...new Set(nextTags)],
+      };
       return {
         ...state,
-        character: {
-          ...state.character,
-          form: action.payload.form || '',
-          formDescription: action.payload.description || '',
-        },
+        character: nextCharacter,
+        armorClass: armorClassWithEquipment({ ...state, character: nextCharacter }, state.equipment, state.curses, state.attunedItems, state.buffs),
       };
+    }
 
     case 'UPDATE_STAT': {
       const { stat, delta } = action.payload;
@@ -463,22 +529,26 @@ export function reducer(state, action) {
 
     case 'ADVANCE_WORLD_CLOCK': {
       const { id, delta = 1 } = action.payload || {};
+      const nextClocks = (state.worldClocks || []).map(c => {
+        if (c.id !== id) return c;
+        const next = Math.max(0, Math.min(c.max, (c.progress || 0) + delta));
+        return { ...c, progress: next, completed: next >= c.max };
+      });
       return {
         ...state,
-        worldClocks: (state.worldClocks || []).map(c => {
-          if (c.id !== id) return c;
-          const next = Math.max(0, Math.min(c.max, (c.progress || 0) + delta));
-          return { ...c, progress: next, completed: next >= c.max };
-        }),
+        worldClocks: nextClocks,
+        worldExchangeRate: computeRiftExchangeRate({ ...state, worldClocks: nextClocks }),
       };
     }
 
     case 'REPLACE_WORLD_CLOCK': {
       const { id, nextClock } = action.payload || {};
       if (!nextClock?.id) return state;
+      const nextClocks = (state.worldClocks || []).map(c => (c.id === id ? nextClock : c));
       return {
         ...state,
-        worldClocks: (state.worldClocks || []).map(c => (c.id === id ? nextClock : c)),
+        worldClocks: nextClocks,
+        worldExchangeRate: computeRiftExchangeRate({ ...state, worldClocks: nextClocks }),
       };
     }
 
@@ -498,9 +568,14 @@ export function reducer(state, action) {
     case 'END_COMBAT':
       return { ...state, combat: null, sceneType: state.sceneType === 'combat' ? 'exploration' : state.sceneType };
 
-    case 'ADVANCE_FACTIONS_DAY':
+    case 'ADVANCE_FACTIONS_DAY': {
       if (!state.factions?.length) return state;
-      return { ...state, factions: advanceAllFactions(state.factions) };
+      const rand = createSeededRng((state.rngSeed || 1337) + (state.day || 1) * 97 + (state.turn || 0));
+      return { ...state, factions: advanceAllFactions(state.factions, rand) };
+    }
+
+    case 'SET_FACTIONS':
+      return { ...state, factions: Array.isArray(action.payload) ? action.payload : state.factions };
 
     case 'ADD_ITEM': {
       const item = action.payload;
@@ -871,7 +946,16 @@ export function reducer(state, action) {
           ),
         };
       }
-      return { ...state, companions: [...state.companions, { name: action.payload.name, bond: 0, relationship: 0, description: action.payload.description || '' }] };
+      return {
+        ...state,
+        companions: [...state.companions, {
+          ...action.payload,
+          name: action.payload.name,
+          bond: action.payload.bond ?? 0,
+          relationship: action.payload.relationship ?? 0,
+          description: action.payload.description || '',
+        }],
+      };
     }
 
     case 'UPDATE_COMPANION': {
@@ -1054,84 +1138,144 @@ export function reducer(state, action) {
 
     case 'PUSH_UNDO_STATE': {
       const src = action.payload?.state || state;
-      const snapshot = {
-        history: [...src.history],
-        turn: src.turn,
-        character: { ...src.character, stats: { ...src.character.stats } },
-        currentLocation: src.currentLocation,
-        locationEnvironment: src.locationEnvironment,
-        worldGraph: src.worldGraph ? JSON.parse(JSON.stringify(src.worldGraph)) : null,
-        worldClocks: [...(src.worldClocks || [])],
-        combat: src.combat ? JSON.parse(JSON.stringify(src.combat)) : null,
-        actionChoices: [...(src.actionChoices || [])],
-        recentChoiceHistory: [...(src.recentChoiceHistory || [])],
-        factions: [...(src.factions || [])],
-        inventory: [...src.inventory],
-        equipment: { ...src.equipment },
-        quests: { active: [...src.quests.active], completed: [...src.quests.completed], failed: [...src.quests.failed] },
-        codex: {
-          npcs: [...(src.codex?.npcs || [])],
-          locations: [...(src.codex?.locations || [])],
-          factions: [...(src.codex?.factions || [])],
-          terms: [...(src.codex?.terms || [])],
-        },
-        level: src.level,
-        xp: src.xp,
-        sceneType: src.sceneType,
-        flags: { ...src.flags },
-        reputation: { ...src.reputation },
-        companions: [...src.companions],
-        resources: { ...src.resources },
-        conditions: [...src.conditions],
-        deathSaves: { ...src.deathSaves },
-        timeOfDay: src.timeOfDay,
-        day: src.day,
-        weather: src.weather,
-        craftingMaterials: [...(src.craftingMaterials || [])],
-        progressTracks: [...(src.progressTracks || [])],
-        achievements: [...(src.achievements || [])],
-        oracleHistory: [...(src.oracleHistory || [])],
-        spellSlots: { ...src.spellSlots },
-        knownSpells: [...src.knownSpells],
-        readyAction: src.readyAction,
-        moraleState: { ...src.moraleState },
-        activeTraps: [...src.activeTraps],
-        socialCombat: src.socialCombat,
-        campaignArc: { ...src.campaignArc },
-        npcMemory: { ...src.npcMemory },
-        playerChoices: [...src.playerChoices],
-        establishedRules: { ...src.establishedRules },
-        downtimeActivities: [...src.downtimeActivities],
-        loreFragments: [...src.loreFragments],
-        legacyWorld: { ...src.legacyWorld },
-        playerGoals: [...src.playerGoals],
-        proficiencyBonus: src.proficiencyBonus,
-        skillProficiencies: [...src.skillProficiencies],
-        saveProficiencies: [...src.saveProficiencies],
-        skillExpertise: [...src.skillExpertise],
-        featList: [...src.featList],
-        classes: { ...src.classes },
-        hitDiceCurrent: src.hitDiceCurrent,
-        hitDiceMax: src.hitDiceMax,
-        exhaustion: src.exhaustion,
-        damageResistances: [...src.damageResistances],
-        damageVulnerabilities: [...src.damageVulnerabilities],
-        damageImmunities: [...src.damageImmunities],
-        languages: [...src.languages],
-        senses: { ...src.senses },
-        armorClass: src.armorClass,
-        armorType: src.armorType,
-        shield: src.shield,
-        concentrating: src.concentrating,
-      };
-      return { ...state, undoStack: [...state.undoStack.slice(-20), snapshot] };
+      // Capture every campaign key (curses, buffs, clocks, sims, grudges, ...) instead of a
+      // hand-picked list, so undo never leaves half of a turn's consequences behind.
+      const snapshot = snapshotGameState(src);
+      // Keep only the latest 3 full snapshots for synchronous guard/tests; deep turns live in patchTimeline!
+      return { ...state, undoStack: [...state.undoStack.slice(-2), snapshot], redoStack: [] };
     }
 
     case 'POP_UNDO_STATE': {
-      if (state.undoStack.length === 0) return state;
-      const stack = [...state.undoStack];
-      const snapshot = stack.pop();
-      return { ...state, ...snapshot, undoStack: stack };
+      if (state.undoStack.length > 0) {
+        const stack = [...state.undoStack];
+        const snapshot = stack.pop();
+        const { forward } = computeStatePatch(snapshot, snapshotGameState(state));
+        // Timeline entries recorded after this snapshot describe turns we just rolled back.
+        // Leaving them in place made the next patch-based undo re-apply an already-undone
+        // turn's inverse (pushing values *forward* to the rolled-back turn).
+        const snapTurn = snapshot.turn ?? 0;
+        const timeline = state.patchTimeline || [];
+        const keptTimeline = timeline.filter(p => (p.turn || 0) <= snapTurn);
+        const undoneEntries = timeline.filter(p => (p.turn || 0) > snapTurn);
+        return {
+          ...state,
+          ...snapshot,
+          undoStack: stack,
+          patchTimeline: keptTimeline,
+          redoStack: [...(state.redoStack || []).slice(-19), { forward, timelineEntries: undoneEntries }],
+        };
+      }
+      if ((state.patchTimeline || []).length > 0) {
+        const timeline = [...state.patchTimeline];
+        const last = timeline.pop();
+        const restored = applyStatePatch(state, last.inverse);
+        return {
+          ...restored,
+          patchTimeline: timeline,
+          redoStack: [...(state.redoStack || []).slice(-19), { forward: last.forward, timelineEntries: [last] }],
+        };
+      }
+      return state;
+    }
+
+    case 'REDO_STATE': {
+      if ((state.redoStack || []).length === 0) return state;
+      const redoStack = [...state.redoStack];
+      const next = redoStack.pop();
+      const restored = applyStatePatch(state, next.forward);
+      const reapplied = Array.isArray(next.timelineEntries) ? next.timelineEntries : [];
+      return {
+        ...restored,
+        redoStack,
+        patchTimeline: [...(state.patchTimeline || []), ...reapplied].slice(-60),
+      };
+    }
+
+    case 'COMMIT_TURN_PATCH': {
+      const { beforeState, label } = action.payload || {};
+      if (!beforeState) return state;
+      const { forward, inverse } = computeStatePatch(beforeState, state);
+      if (Object.keys(forward).length === 0 && Object.keys(inverse).length === 0) return state;
+      const entry = createPatchTimelineEntry({
+        turn: state.turn,
+        label: label || `Turn ${state.turn}`,
+        rngSeed: state.rngSeed,
+        forward,
+        inverse,
+      });
+      return {
+        ...state,
+        patchTimeline: [...(state.patchTimeline || []).slice(-59), entry],
+      };
+    }
+
+    case 'FORK_TIMELINE': {
+      const { turn, label } = action.payload || {};
+      const timeline = state.patchTimeline || [];
+      let working = state;
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        if ((timeline[i].turn || 0) <= turn) break;
+        working = applyStatePatch(working, timeline[i].inverse);
+      }
+      const currentId = state.activeBranchId || 'main';
+      const branches0 = state.timelineBranches || [];
+      const currentEntry = branches0.find(b => b.id === currentId);
+      const savedCurrent = {
+        id: currentId,
+        label: currentEntry?.label || (currentId === 'main' ? 'Main Chronicle' : `Branch (${currentId})`),
+        turn: state.turn,
+        snapshot: { ...snapshotGameState(state), patchTimeline: state.patchTimeline },
+      };
+      const branchLabel = label || `What-If @ Turn ${turn}`;
+      const branchId = `whatif_t${turn}_${Date.now().toString(36).slice(-4)}`;
+      const forkedEntry = {
+        id: branchId,
+        label: branchLabel,
+        turn: working.turn,
+        snapshot: null,
+      };
+      // Never evict the branch we are leaving or the one we are creating when capping the list.
+      const others = branches0.filter(b => b.id !== savedCurrent.id && b.id !== branchId);
+      const branches = [...others.slice(-4), savedCurrent, forkedEntry];
+      return {
+        ...working,
+        timelineBranches: branches,
+        activeBranchId: branchId,
+        patchTimeline: timeline.filter(p => (p.turn || 0) <= turn),
+        undoStack: [],
+        redoStack: [],
+        toast: `Forked "${branchLabel}"`,
+      };
+    }
+
+    case 'SWITCH_TIMELINE': {
+      const targetId = action.payload;
+      const branches = state.timelineBranches || [];
+      const target = branches.find(b => b.id === targetId);
+      if (!target?.snapshot || targetId === (state.activeBranchId || 'main')) return state;
+      const currentId = state.activeBranchId || 'main';
+      const prevEntry = branches.find(b => b.id === currentId);
+      const archiveCurrent = {
+        id: currentId,
+        label: prevEntry?.label || (currentId === 'main' ? 'Main Chronicle' : currentId),
+        turn: state.turn,
+        snapshot: { ...snapshotGameState(state), patchTimeline: state.patchTimeline },
+      };
+      const activeTarget = { ...target, snapshot: null };
+      return {
+        ...state,
+        ...target.snapshot,
+        patchTimeline: target.snapshot.patchTimeline || [],
+        activeBranchId: target.id,
+        undoStack: [],
+        redoStack: [],
+        timelineBranches: [
+          ...branches.filter(b => b.id !== target.id && b.id !== archiveCurrent.id),
+          archiveCurrent,
+          activeTarget,
+        ],
+        toast: `Switched timeline: ${target.label}`,
+      };
     }
 
     // --- Factions (#19) ---
@@ -1363,6 +1507,8 @@ export function reducer(state, action) {
         description: payload.description || '',
         prompt: payload.prompt || '',
         url: payload.url || '',
+        remoteUrl: payload.remoteUrl || '',
+        mediaHash: payload.mediaHash || null,
         style: payload.style || '',
         aspect: payload.aspect || '',
         kind: payload.kind || 'scene',
@@ -1370,7 +1516,11 @@ export function reducer(state, action) {
         turn: payload.turn ?? state.turn,
         createdAt: payload.createdAt || new Date().toISOString(),
       };
-      if (entry.url && state.sceneIllustrations.some(s => s.url === entry.url)) return state;
+      const duplicate = state.sceneIllustrations.some(s =>
+        (entry.mediaHash && s.mediaHash && s.mediaHash === entry.mediaHash)
+        || (entry.url && s.url === entry.url),
+      );
+      if (duplicate) return state;
       return { ...state, sceneIllustrations: [...state.sceneIllustrations.slice(-29), entry] };
     }
 
@@ -1382,8 +1532,216 @@ export function reducer(state, action) {
       };
     }
 
-    case 'SET_CHARACTER_PORTRAIT':
-      return { ...state, characterPortrait: action.payload };
+    case 'SET_CHARACTER_PORTRAIT': {
+      const portrait = action.payload;
+      if (portrait?.skipHistory) {
+        const cleanPortrait = { ...portrait };
+        delete cleanPortrait.skipHistory;
+        return { ...state, characterPortrait: cleanPortrait };
+      }
+      const formLabel = portrait?.form || state.character?.form || 'Baseline';
+      const entry = (portrait?.url || portrait?.mediaHash) ? {
+        id: `morph_${Date.now().toString(36)}`,
+        form: formLabel,
+        stage: portrait.stage ?? 0,
+        url: portrait.url,
+        mediaHash: portrait.mediaHash || null,
+        promptSignature: portrait.promptSignature || '',
+        turn: state.turn || 0,
+        createdAt: portrait.createdAt || new Date().toISOString(),
+      } : null;
+      const history = entry
+        ? [...(state.portraitHistory || []).filter(p => p.promptSignature !== entry.promptSignature), entry].slice(-12)
+        : (state.portraitHistory || []);
+      return { ...state, characterPortrait: portrait, portraitHistory: history };
+    }
+
+    // --- Fate Tension (Spark / Dread), Strain & Fallout, Transformations & Evolution Systems ---
+    case 'SET_RNG_SEED':
+      return { ...state, rngSeed: action.payload };
+
+    case 'ADJUST_SPARK': {
+      const next = Math.max(0, Math.min(3, (state.fate?.spark ?? 1) + (action.payload || 0)));
+      return { ...state, fate: { ...(state.fate || { spark: 1, dread: 0 }), spark: next } };
+    }
+
+    case 'ADJUST_DREAD': {
+      const next = Math.max(0, Math.min(5, (state.fate?.dread ?? 0) + (action.payload || 0)));
+      return { ...state, fate: { ...(state.fate || { spark: 1, dread: 0 }), dread: next } };
+    }
+
+    case 'ADJUST_STRAIN': {
+      const { track, delta = 1 } = action.payload || {};
+      if (!['body', 'mind', 'hex', 'standing'].includes(track)) return state;
+      const current = state.strain?.[track] || 0;
+      const next = Math.max(0, Math.min(6, current + delta));
+      return { ...state, strain: { ...(state.strain || { body: 0, mind: 0, hex: 0, standing: 0 }), [track]: next } };
+    }
+
+    case 'ADD_FALLOUT': {
+      const f = action.payload;
+      if (!f?.name) return state;
+      return { ...state, fallout: [...(state.fallout || []).filter(x => x.id !== f.id), f].slice(-8) };
+    }
+
+    case 'CLEAR_FALLOUT':
+      return { ...state, fallout: (state.fallout || []).filter(f => f.id !== action.payload) };
+
+    case 'SET_RESTS_SINCE_LONG':
+      return { ...state, restsSinceLong: Math.max(0, Number(action.payload) || 0) };
+
+    case 'ADD_GUILD_POINTS': {
+      const pts = Math.max(0, (state.guildPoints || 0) + (action.payload || 0));
+      const rank = pts >= 150 ? 'Adamantite'
+        : pts >= 90 ? 'Mithril'
+        : pts >= 50 ? 'Gold'
+        : pts >= 25 ? 'Silver'
+        : pts >= 10 ? 'Iron'
+        : 'Copper';
+      return { ...state, guildPoints: pts, guildRank: rank };
+    }
+
+    case 'ADJUST_SHARDS': {
+      const { type = 'iron', delta = 0 } = action.payload || {};
+      const next = Math.max(0, (state.shards?.[type] || 0) + delta);
+      return { ...state, shards: { ...(state.shards || { iron: 0, arcane: 0, hex: 0, nanite: 0 }), [type]: next } };
+    }
+
+    case 'ADJUST_CREDITS':
+      return { ...state, credits: Math.max(0, Math.round((state.credits || 0) + (action.payload || 0))) };
+
+    case 'UPGRADE_SAFEHOUSE': {
+      const cur = state.safehouse || { owned: false, level: 0, upgrades: [] };
+      const upgrade = action.payload?.upgrade || null;
+      const curUpgrades = cur.upgrades || [];
+      if (upgrade && curUpgrades.includes(upgrade)) return state;
+      // Only the Aurelia Safehouse purchase grants a private Safe Haven; a Guild Charter or
+      // Relic Forge must not hand out free long-rest housing. Legacy payloads with no
+      // upgrade id keep the old "buy the safehouse" meaning.
+      const grantsHousing = !upgrade || upgrade === 'aurelia_safehouse';
+      const owned = Boolean(cur.owned) || grantsHousing;
+      return {
+        ...state,
+        safehouse: {
+          owned,
+          level: Math.max(cur.level || 0, Number(action.payload?.level) || 0, owned ? 1 : 0),
+          upgrades: upgrade ? [...curUpgrades, upgrade] : curUpgrades,
+        },
+        unlockedSystems: { ...(state.unlockedSystems || {}), safehouse: Boolean(state.unlockedSystems?.safehouse) || owned },
+      };
+    }
+
+    case 'UNLOCK_SYSTEM':
+      return { ...state, unlockedSystems: { ...(state.unlockedSystems || {}), [action.payload]: true } };
+
+    case 'RECORD_CAUSAL_EVENT': {
+      const ev = action.payload;
+      if (!ev?.subject || !ev?.verb) return state;
+      return { ...state, causalEvents: [...(state.causalEvents || []).slice(-119), ev] };
+    }
+
+    case 'RECORD_GRUDGE': {
+      const { name, scar, counter, delta = 0 } = action.payload || {};
+      if (!name) return state;
+      const prev = state.grudgeRegistry?.[name] || { name, affinity: 0, scars: [], counters: [] };
+      return {
+        ...state,
+        grudgeRegistry: {
+          ...(state.grudgeRegistry || {}),
+          [name]: {
+            ...prev,
+            affinity: Math.max(-10, Math.min(10, prev.affinity + delta)),
+            scars: scar ? [...new Set([...(prev.scars || []), scar])].slice(-4) : prev.scars,
+            counters: counter ? [...new Set([...(prev.counters || []), counter])].slice(-4) : prev.counters,
+            lastTurn: state.turn || 0,
+          },
+        },
+      };
+    }
+
+    case 'SET_ZONE_STATE': {
+      const { location, zoneState } = action.payload || {};
+      if (!location) return state;
+      const nextZones = { ...(state.zoneStates || {}), [location]: zoneState };
+      return {
+        ...state,
+        zoneStates: nextZones,
+        worldExchangeRate: computeRiftExchangeRate({ ...state, zoneStates: nextZones }),
+      };
+    }
+
+    case 'SET_WHITE_CHECK': {
+      const check = action.payload;
+      if (!check?.id) return state;
+      return { ...state, whiteChecks: { ...(state.whiteChecks || {}), [check.id]: check } };
+    }
+
+    case 'SET_SIM_ADVENTURERS':
+      return { ...state, simAdventurers: Array.isArray(action.payload) ? action.payload : state.simAdventurers };
+
+    case 'ADD_VOW': {
+      const vow = action.payload;
+      if (!vow?.title) return state;
+      const entry = {
+        id: vow.id || `vow_${Date.now().toString(36)}`,
+        title: vow.title,
+        rank: vow.rank || 'Dangerous',
+        progress: 0,
+        max: 10,
+        faction: vow.faction || '',
+        completed: false,
+      };
+      return { ...state, vows: [...(state.vows || []), entry].slice(-8) };
+    }
+
+    case 'ADVANCE_VOW': {
+      const { id, boxes = 2 } = action.payload || {};
+      return {
+        ...state,
+        vows: (state.vows || []).map(v => {
+          if (v.id !== id) return v;
+          const next = Math.min(v.max || 10, (v.progress || 0) + boxes);
+          return { ...v, progress: next, completed: next >= (v.max || 10) };
+        }),
+      };
+    }
+
+    case 'ADD_EPIPHANY': {
+      const e = action.payload;
+      if (!e?.name) return state;
+      return { ...state, epiphanies: [...(state.epiphanies || []).filter(x => x.name !== e.name), e].slice(-3) };
+    }
+
+    case 'REVEAL_SECRET': {
+      const { category = 'npcs', id } = action.payload || {};
+      if (!id) return state;
+      const prevTags = state.visibilityTags || { curses: {}, npcs: {}, rules: {} };
+      return {
+        ...state,
+        visibilityTags: {
+          ...prevTags,
+          [category]: { ...(prevTags[category] || {}), [id]: 'player_known' },
+        },
+      };
+    }
+
+    case 'UPDATE_SLOP_STATS':
+      return { ...state, slopStats: action.payload };
+
+    case 'ADJUST_CHAOS_FACTOR':
+      return { ...state, chaosFactor: Math.max(1, Math.min(9, (state.chaosFactor ?? 5) + (action.payload || 0))) };
+
+    case 'SET_ADAPTATION_FACTOR':
+      return { ...state, adaptationFactor: Math.max(0.6, Math.min(1.6, Number(action.payload) || 1.0)) };
+
+    case 'UPDATE_CHARACTER_FORM_TAGS':
+      return {
+        ...state,
+        character: {
+          ...state.character,
+          formTags: Array.isArray(action.payload) ? [...new Set(action.payload)] : (state.character.formTags || []),
+        },
+      };
 
     case 'STORY_SHIFT':
       return {

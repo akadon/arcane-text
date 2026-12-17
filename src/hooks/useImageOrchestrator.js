@@ -10,8 +10,10 @@ import {
   isLocalImageProvider,
   requestImage,
 } from '../services/media';
-import { isComfyReachable } from '../services/comfyui';
-import { supportsModelControl, unloadModel } from '../services/model-control';
+import { isComfyReachable, uploadComfyImageBlob } from '../services/comfyui';
+import { restoreKvSlot, saveKvSlot, supportsModelControl, unloadModel } from '../services/model-control';
+import { getMediaBlobRecord, storeMediaBlob } from '../services/db';
+import { findTransformationStage } from '../services/transformations';
 import { Store } from '../services/storage';
 
 /**
@@ -31,10 +33,12 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
   const prepareImageGpu = useCallback(async () => {
     if (!isLocalImageProvider()) return { ok: true };
     if (!(await isComfyReachable())) {
-      return { ok: false, retryAfter: 20, error: 'Ideogram is offline. Start ComfyUI with "npm run comfy".' };
+      return { ok: false, retryAfter: 20, error: 'Nova Furry XL (ComfyUI) is offline. Start ComfyUI with "npm run comfy".' };
     }
     if (!supportsModelControl()) return { ok: true };
     clearIdleUnload();
+    const slotName = `arcane_${(stateRef.current?.username || 'wanderer').replace(/[^a-z0-9]+/gi, '_')}.bin`;
+    await saveKvSlot(slotName).catch(() => {});
     const result = await unloadModel();
     if (result.ok || result.skipped) {
       await new Promise(resolve => setTimeout(resolve, 750));
@@ -42,7 +46,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     }
     if (result.status === 'busy' || result.httpStatus === 409) return { ok: false, retryAfter: 3 };
     return { ok: true };
-  }, [clearIdleUnload]);
+  }, [clearIdleUnload, stateRef]);
 
   const scheduleNext = useCallback((delayMs) => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -84,8 +88,19 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         scheduleNext((gpu.retryAfter || 3) * 1000);
         return null;
       }
-      return requestImage(job.prompt, job.options);
-    })().then(result => {
+      let finalOpts = { ...(job.options || {}) };
+      if (job.kind === 'portrait' && finalOpts.baseMediaHash && isLocalImageProvider()) {
+        const rec = await getMediaBlobRecord(finalOpts.baseMediaHash).catch(() => null);
+        if (rec?.bytes) {
+          const uploadedName = await uploadComfyImageBlob(
+            new Blob([rec.bytes], { type: rec.mime || 'image/webp' }),
+            `base_${finalOpts.baseMediaHash.slice(0, 8)}.webp`,
+          );
+          if (uploadedName) finalOpts.sourceImageFilename = uploadedName;
+        }
+      }
+      return requestImage(job.prompt, finalOpts);
+    })().then(async result => {
       if (!result) return;
       busyRef.current = false;
       if ((job.generation && job.generation !== turnGenerationRef.current)
@@ -94,6 +109,14 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         return;
       }
       if (result.ok) {
+        const mediaHash = result.blob
+          ? await storeMediaBlob(result.blob, {
+            kind: job.kind,
+            maxEdge: job.kind === 'portrait' ? 768 : 1024,
+            quality: 0.82,
+          }).catch(() => null)
+          : null;
+        const displayUrl = result.localUrl || result.url;
         if (job.kind === 'portrait') {
           if (job.signature && job.signature !== portraitSigRef.current) {
             queueRef.current = queueRef.current.filter(item => item.id !== job.id);
@@ -101,7 +124,11 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
             return;
           }
           dispatch('SET_CHARACTER_PORTRAIT', {
-            url: result.url,
+            url: displayUrl,
+            remoteUrl: result.url,
+            mediaHash,
+            form: stateRef.current?.character?.form || 'Baseline',
+            stage: findTransformationStage(stateRef.current?.character?.form || '')?.stage || stateRef.current?.combat?.threatStage || 0,
             prompt: job.prompt,
             promptSignature: job.signature,
             createdAt: new Date().toISOString(),
@@ -110,7 +137,9 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         } else {
           const entry = {
             id: `image_${Date.now().toString(36)}`,
-            url: result.url,
+            url: displayUrl,
+            remoteUrl: result.url,
+            mediaHash,
             prompt: job.prompt,
             description: `Scene at ${job.baseState?.currentLocation || 'Aurelia'}`,
             style: job.style,
@@ -133,7 +162,14 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         setTimeout(() => dispatch('SET_TOAST', null), 2200);
         queueRef.current = queueRef.current.filter(item => item.id !== job.id);
         scheduleNext((getImageCooldown() + 1) * 1000);
-        if (queueRef.current.length === 0) warmModel();
+        if (queueRef.current.length === 0) {
+          warmModel().then((loadedOk) => {
+            if (loadedOk) {
+              const slotName = `arcane_${(stateRef.current?.username || 'wanderer').replace(/[^a-z0-9]+/gi, '_')}.bin`;
+              restoreKvSlot(slotName).catch(() => {});
+            }
+          });
+        }
       } else if (result.retryAfter) {
         if (!job.warned) {
           job.warned = true;
@@ -201,19 +237,30 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
 
-  const autoIllustrate = useCallback((prose, baseState, generation = 0, formOverride = '') => {
+  const autoIllustrate = useCallback((prose, baseState, generation = 0, formOverride = '', milestoneMeta = {}) => {
     const settings = getImageSettings();
     if (!settings.autoIllustrate || !prose?.trim()) return;
+    if (settings.sceneCadence === 'manual' && !milestoneMeta.force) return;
+    if (settings.sceneCadence === 'milestones' && !milestoneMeta.force) {
+      const isOpening = (baseState.turn || 0) <= 1;
+      const isMilestone = Boolean(milestoneMeta.locationChanged || milestoneMeta.clockClimax || milestoneMeta.formChanged);
+      if (!isOpening && !isMilestone) return;
+    }
     const style = IMAGE_STYLES.find(s => s.id === settings.style) || IMAGE_STYLES[0];
     const aspect = IMAGE_ASPECTS.find(a => a.id === settings.aspect) || IMAGE_ASPECTS[0];
+    const formOrRace = formOverride || baseState.character?.form || baseState.character?.race;
     const prompt = generateSceneImagePrompt(
       prose,
       baseState.character?.name,
       baseState.currentLocation,
       baseState.weather,
       style.prompt,
-      formOverride || baseState.character?.form,
+      formOrRace,
+      milestoneMeta.imageTags || '',
+      baseState.character?.portraitIdentity || '',
+      baseState.companions || [],
     );
+    const deterministicSeed = Math.abs(((baseState.rngSeed || 1337) + (baseState.turn || 0) * 7919) >>> 0);
     enqueueImage({
       kind: 'scene',
       prompt,
@@ -224,7 +271,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       options: {
         width: aspect.width,
         height: aspect.height,
-        seed: Math.floor(Math.random() * 1_000_000_000),
+        seed: deterministicSeed,
       },
     });
   }, [enqueueImage]);
@@ -237,28 +284,46 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     }
     if (portraitSigRef.current === portraitSignature) return;
     portraitSigRef.current = portraitSignature;
+    const lockedSeed = Number(state.character?.portraitSeed) || 424242;
+    const stageObj = findTransformationStage(state.character?.form || '');
+    const basePortrait = (state.portraitHistory || []).find(p => p.mediaHash && (p.stage || 0) === 0)
+      || (state.portraitHistory || []).find(p => p.mediaHash);
+    const baseMediaHash = stageObj ? (basePortrait?.mediaHash || null) : null;
     enqueueImage({
       kind: 'portrait',
       prompt: generateCharacterPortraitPrompt(state.character || {}),
       signature: portraitSignature,
       saveGeneration: saveGenerationRef.current,
-      options: { width: 512, height: 768, seed: Math.floor(Math.random() * 1_000_000_000) },
+      options: {
+        width: 832,
+        height: 1216,
+        seed: lockedSeed,
+        ...(baseMediaHash ? { baseMediaHash, denoise: stageObj.denoise || 0.52 } : {}),
+      },
     });
-  }, [state.gameStarted, state.character, state.characterPortrait?.promptSignature, portraitSignature, enqueueImage, saveGenerationRef]);
+  }, [state.gameStarted, state.character, state.portraitHistory, state.characterPortrait?.promptSignature, portraitSignature, enqueueImage, saveGenerationRef]);
 
-  const repaintPortrait = useCallback(() => {
-    const char = stateRef.current?.character || {};
+  const repaintPortrait = useCallback((characterOverrides = null) => {
+    const safeOverrides = (
+      characterOverrides
+      && typeof characterOverrides === 'object'
+      && !('nativeEvent' in characterOverrides)
+      && !('target' in characterOverrides)
+    ) ? characterOverrides : {};
+    const char = { ...(stateRef.current?.character || {}), ...safeOverrides };
     if (!char?.name) return;
     const sig = characterPortraitSignature(char);
     portraitSigRef.current = sig;
+    const lockedSeed = (Number(char.portraitSeed) || 424242) + 1;
+    dispatch('UPDATE_CHARACTER', { ...safeOverrides, portraitSeed: lockedSeed });
     enqueueImage({
       kind: 'portrait',
       prompt: generateCharacterPortraitPrompt(char),
       signature: sig,
       saveGeneration: saveGenerationRef.current,
-      options: { width: 512, height: 768, seed: Math.floor(Math.random() * 1_000_000_000) },
+      options: { width: 832, height: 1216, seed: lockedSeed },
     });
-    dispatch('SET_TOAST', 'Queued portrait repaint…');
+    dispatch('SET_TOAST', 'Queued portrait repaint (locked seed)…');
     setTimeout(() => dispatch('SET_TOAST', null), 2200);
   }, [dispatch, enqueueImage, saveGenerationRef, stateRef]);
 
@@ -275,7 +340,10 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       current.currentLocation,
       current.weather,
       style.prompt,
-      current.character?.form,
+      current.character?.form || current.character?.race,
+      '',
+      current.character?.portraitIdentity || '',
+      current.companions || [],
     );
     enqueueImage({
       kind: 'scene',
@@ -284,7 +352,11 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       generation: turnGenerationRef.current,
       style: settings.style,
       aspect: settings.aspect,
-      options: { width: aspect.width, height: aspect.height, seed: Math.floor(Math.random() * 1_000_000_000) },
+      options: {
+        width: aspect.width,
+        height: aspect.height,
+        seed: Math.abs(((current.rngSeed || 1337) * 2654435761 + (current.turn || 1) * 97) % 1_000_000_000),
+      },
     });
     dispatch('SET_TOAST', 'Queued scene illustration…');
     setTimeout(() => dispatch('SET_TOAST', null), 2200);

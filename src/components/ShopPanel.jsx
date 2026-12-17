@@ -1,15 +1,19 @@
 import { useState, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import {
+  buildPurchasedItem,
   generateShop,
   getBuyPrice,
+  getChaPricePct,
   getSellPrice,
   hagglePrice,
   formatPrice,
   canAfford,
   SHOP_TYPES,
 } from '../services/economy';
+import { getCrossRealmTradeBonus, getZoneMarketMultiplier } from '../services/salvage-forge';
 import { itemDisplayName } from '../services/item-generator';
+import { createSeededRng } from '../services/prng';
 
 export default function ShopPanel({ onClose, initialShop = null }) {
   const { state, dispatch } = useGame();
@@ -20,18 +24,24 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   const gold = state.resources?.gold || 0;
   const inventory = state.inventory || [];
   const chaMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2);
+  const chaPriceDeltaPct = getChaPricePct(chaMod);
 
   const addLog = useCallback((msg) => {
     setTransactionLog(prev => [...prev.slice(-9), { id: Date.now(), text: msg }]);
   }, []);
 
   const handleOpenShop = useCallback((type) => {
-    const newShop = generateShop(state.currentLocation, type);
+    const shopRand = createSeededRng((state.rngSeed || 1337) + (state.turn || 0) * 43 + String(type || '').length);
+    const newShop = generateShop(state.currentLocation, type, shopRand);
+    const zoneMult = getZoneMarketMultiplier(state.zoneStates?.[state.currentLocation]);
+    if (zoneMult !== 1.0) {
+      newShop.regionalMultiplier = Math.round((newShop.regionalMultiplier * zoneMult) * 100) / 100;
+    }
     setShop(newShop);
     setActiveTab('buy');
     setSelectedItem(null);
     addLog(`You enter ${newShop.typeName}. ${newShop.shopkeeper.name}: "${newShop.shopkeeper.opener}"`);
-  }, [state.currentLocation, addLog]);
+  }, [state.currentLocation, state.zoneStates, state.rngSeed, state.turn, addLog]);
 
   const handleBuy = useCallback((item) => {
     const price = item.haggleDone && item.hagglePrice != null
@@ -44,35 +54,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     }
     const cost = Math.ceil(price);
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -cost });
-    const armorType = /plate|chain.?mail|ring.?mail|splint/i.test(item.key || '') ? 'heavy'
-      : /hide|chain.?shirt|scale|breastplate|half.?plate|nano/i.test(item.key || '') ? 'medium'
-      : /padded|leather|studded/i.test(item.key || '') ? 'light'
-      : 'none';
-    const inventoryItem = {
-      id: item.key + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      name: item.name,
-      type: item.category === 'weapon' ? 'weapon'
-        : item.category === 'armor' ? 'armor'
-        : item.category === 'potion' || item.category === 'magic' ? 'consumable'
-        : 'misc',
-      slot: item.category === 'weapon' ? 'mainhand'
-        : item.category === 'armor' && item.ac > 2 ? 'chest'
-        : item.key === 'shield' ? 'offhand'
-        : 'none',
-      description: `${item.name} — ${item.damage || item.healing || item.ac ? `Stats: ${[item.damage ? 'DMG ' + item.damage : '', item.ac ? 'AC ' + item.ac : '', item.healing ? 'Heal ' + item.healing : ''].filter(Boolean).join(', ')}` : 'A purchased item.'}`,
-      rarity: item.rarity || 'common',
-      identified: true,
-      value: item.regionalPrice || item.basePrice || 0,
-      damageDie: item.damage || null,
-      damageType: item.type || null,
-      armorType: item.category === 'armor' ? armorType : undefined,
-      shield: item.key === 'shield',
-      stats: {
-        damage: item.damage ? parseInt(item.damage.match(/\d+/)?.[0] || 0, 10) : 0,
-        armor: item.ac || 0,
-        healing: item.healing ? parseInt(item.healing.match(/\d+/)?.[0] || 0, 10) : 0,
-      },
-    };
+    const inventoryItem = buildPurchasedItem(item);
     dispatch('ADD_ITEM', inventoryItem);
     addLog(`Bought ${item.name} for ${formatPrice(cost)}.`);
     setSelectedItem(null);
@@ -86,25 +68,32 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     const itemKey = item.key || item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
     const priced = getSellPrice(itemKey);
     const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5);
-    const price = Math.max(1, Math.floor(priced ?? fallback));
+    const basePrice = Math.max(1, Math.floor(priced ?? fallback));
+    const realmBonus = getCrossRealmTradeBonus(item, state.currentLocation, state.locationEnvironment);
+    const price = Math.max(1, Math.floor(basePrice * realmBonus));
     dispatch('REMOVE_ITEM', item.id);
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: price });
-    addLog(`Sold ${item.name} for ${formatPrice(price)}.`);
-  }, [dispatch, addLog]);
+    addLog(`Sold ${item.name} for ${formatPrice(price)}${realmBonus > 1 ? ` (+${Math.round((realmBonus - 1) * 100)}% Dual-Realm demand)` : ''}.`);
+  }, [dispatch, addLog, state.currentLocation, state.locationEnvironment]);
 
   const handleHaggle = useCallback((item) => {
     const currentPrice = getBuyPrice(item.key, shop, chaMod);
     const persuasionMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2)
       + ((state.skillProficiencies || []).includes('persuasion') ? (state.proficiencyBonus || 2) : 0);
-    const result = hagglePrice(currentPrice, persuasionMod);
+    const haggleRand = createSeededRng((state.rngSeed || 1337) + (state.turn || 0) * 59 + transactionLog.length + String(item.key || '').length);
+    const result = hagglePrice(currentPrice, persuasionMod, haggleRand);
     if (result.success) {
-      addLog(result.message);
+      const floorPrice = item.basePrice ? Math.round(item.basePrice * 0.7 * 100) / 100 : result.finalPrice;
+      const clampedPrice = Math.max(floorPrice, result.finalPrice);
+      addLog(clampedPrice > result.finalPrice
+        ? `${result.message} (Floor ${formatPrice(clampedPrice)})`
+        : result.message);
       // Apply the haggle price for this item
-      setSelectedItem({ ...item, hagglePrice: result.finalPrice, haggleDone: true });
+      setSelectedItem({ ...item, hagglePrice: clampedPrice, haggleDone: true });
     } else {
       addLog(result.message);
     }
-  }, [shop, chaMod, state.character.stats?.cha, state.skillProficiencies, state.proficiencyBonus, addLog]);
+  }, [shop, chaMod, state.character.stats?.cha, state.skillProficiencies, state.proficiencyBonus, state.rngSeed, state.turn, transactionLog.length, addLog]);
 
   const handleCloseShop = () => {
     setShop(null);
@@ -126,11 +115,11 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     }).sort(([, a], [, b]) => (b.scifiOnly ? 1 : 0) - (a.scifiOnly ? 1 : 0));
 
     return (
-      <div className="shop-panel-overlay">
-        <div className="shop-panel">
+      <div className="shop-panel-overlay" onClick={onClose}>
+        <div className="shop-panel" role="dialog" aria-modal="true" aria-label={`Shops in ${state.currentLocation}`} onClick={e => e.stopPropagation()}>
           <div className="shop-header">
             <span className="shop-title">Shops in {state.currentLocation}</span>
-            <button className="shop-close" onClick={onClose}>&times;</button>
+            <button className="shop-close" onClick={onClose} aria-label="Close shop">&times;</button>
           </div>
           <div className="shop-body">
             <p className="shop-intro">Choose a shop to visit:</p>
@@ -159,8 +148,8 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   }
 
   return (
-    <div className="shop-panel-overlay">
-      <div className="shop-panel">
+    <div className="shop-panel-overlay" onClick={onClose}>
+      <div className="shop-panel" role="dialog" aria-modal="true" aria-label={shop.typeName} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="shop-header">
           <div className="shop-header-left">
@@ -171,7 +160,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
             <button className="btn-tiny" onClick={handleCloseShop} title="Back to shop list">
               ← Back
             </button>
-            <button className="shop-close" onClick={onClose}>&times;</button>
+            <button className="shop-close" onClick={onClose} aria-label="Close shop">&times;</button>
           </div>
         </div>
 
@@ -190,7 +179,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
         <div className="shop-gold-bar">
           <span className="shop-gold-label">Your Gold:</span>
           <span className="shop-gold-value">💰 {gold} gp</span>
-          <span className="shop-cha-note">CHA: {chaMod >= 0 ? '+' : ''}{chaMod} ({chaMod >= 0 ? '-' : '+'}{Math.abs(chaMod * 10)}% price)</span>
+          <span className="shop-cha-note">CHA: {chaMod >= 0 ? '+' : ''}{chaMod} ({chaPriceDeltaPct > 0 ? `+${chaPriceDeltaPct}%` : chaPriceDeltaPct < 0 ? `${chaPriceDeltaPct}%` : '0%'} price)</span>
         </div>
 
         {/* Tabs */}
@@ -288,8 +277,12 @@ export default function ShopPanel({ onClose, initialShop = null }) {
               )}
               {inventory.map(item => {
                 const unidentified = item.identified === false;
-                const itemKey = item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-                const sellPrice = getSellPrice(itemKey) || (item.stats?.damage > 5 ? 5 : item.stats?.armor > 3 ? 10 : 1);
+                const itemKey = item.key || item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                const priced = getSellPrice(itemKey);
+                const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5);
+                const baseSell = Math.max(1, Math.floor(priced ?? fallback));
+                const realmBonus = getCrossRealmTradeBonus(item, state.currentLocation, state.locationEnvironment);
+                const sellPrice = Math.max(1, Math.floor(baseSell * realmBonus));
                 return (
                   <div key={item.id} className="shop-sell-item">
                     <div className="shop-sell-info">
@@ -297,6 +290,9 @@ export default function ShopPanel({ onClose, initialShop = null }) {
                       <span className="shop-sell-type">{unidentified ? 'unknown' : (item.type || 'misc')}</span>
                       {!unidentified && item.rarity && item.rarity !== 'common' && (
                         <span className={`rarity rarity-${item.rarity}`}>{item.rarity}</span>
+                      )}
+                      {!unidentified && realmBonus > 1 && (
+                        <span className="rarity rarity-rare" title="Dual-Realm exotic demand bonus">+{Math.round((realmBonus - 1) * 100)}% Realm</span>
                       )}
                     </div>
                     <div className="shop-sell-actions">

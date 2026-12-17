@@ -1,15 +1,13 @@
 import { PLACES } from '../services/content/places';
 import { generateFaction } from '../services/factions';
 import { generateName } from '../services/names';
+import { createSeededRng } from '../services/prng';
+import { applyActiveModPacks } from '../services/mod-loader';
 import { hydrateTemplate } from './story-deck';
+import { randomSpeciesCoat } from '../services/media';
 
-function seededRng(seedInput = Date.now()) {
-  let state = Math.abs(Number(seedInput) || 1337) % 2147483647;
-  if (state <= 0) state = 1337;
-  return () => {
-    state = (state * 16807) % 2147483647;
-    return (state - 1) / 2147483646;
-  };
+function seededRng(seedInput = 1337) {
+  return createSeededRng(seedInput);
 }
 
 // Core anchor regions of one consistent living world:
@@ -148,10 +146,10 @@ export function buildOpenWorld(seed = Date.now()) {
 
   // 4 persistent living regional factions anchored to real atlas places
   const factions = [
-    { ...generateFaction('mercenary_company', "Adventurer's Vanguard"), territory: ['Aurelia Crossing'], currentGoal: 'protect_frontier' },
-    { ...generateFaction('thieves_guild', 'Crimson Veil Syndicate'), territory: ['Vespera Port', 'Hollowbone Crypts'], currentGoal: 'control_underworld' },
-    { ...generateFaction('academic_order', 'Helios Directorate'), territory: ['Helios-9 Arcology', 'Crystal Rift Caverns'], currentGoal: 'harvest_rift_energy' },
-    { ...generateFaction('druidic_circle', 'Wildheart Circle'), territory: ['Whispering Timberline', 'Moonthorn Glade'], currentGoal: 'awaken_wild_magic' },
+    { ...generateFaction('mercenary_company', "Adventurer's Vanguard", rand, 'fac_vanguard'), territory: ['Aurelia Crossing'], currentGoal: 'protect_frontier' },
+    { ...generateFaction('thieves_guild', 'Crimson Veil Syndicate', rand, 'fac_syndicate'), territory: ['Vespera Port', 'Hollowbone Crypts'], currentGoal: 'control_underworld' },
+    { ...generateFaction('academic_order', 'Helios Directorate', rand, 'fac_helios'), territory: ['Helios-9 Arcology', 'Crystal Rift Caverns'], currentGoal: 'harvest_rift_energy' },
+    { ...generateFaction('druidic_circle', 'Wildheart Circle', rand, 'fac_wildheart'), territory: ['Whispering Timberline', 'Moonthorn Glade'], currentGoal: 'awaken_wild_magic' },
   ];
 
   const nodes = {};
@@ -166,18 +164,23 @@ export function buildOpenWorld(seed = Date.now()) {
 
   const edges = CORE_ATLAS_EDGES.map(([from, to]) => ({ from, to, turn: 0 }));
 
-  // Add 3 procedural frontier places from PLACES catalog so every world has fresh surprises
+  // Add 3 procedural frontier places from PLACES catalog + any active Mod Pack places
+  const basePlaceNames = new Set(PLACES.map(p => p.name));
+  const placeCatalog = applyActiveModPacks({ places: PLACES }).places;
+  const modCustomPlaces = placeCatalog.filter(p => p?.name && !basePlaceNames.has(p.name));
   const usedNames = new Set(Object.keys(nodes));
-  for (const slot of EXTRA_OFFSETS) {
-    const candidate = PLACES[Math.floor(rand() * PLACES.length)];
-    if (!candidate || usedNames.has(candidate.name)) continue;
+  const addPlaceNode = (candidate, slot, status = 'unseen') => {
+    if (!candidate?.name || usedNames.has(candidate.name)) return;
     usedNames.add(candidate.name);
     const faction = factions[Math.floor(rand() * factions.length)].name;
-    const env = /dungeon|cave|mine|underworld/i.test(candidate.environment)
-      ? 'cave'
-      : /town|city|market|tavern|fortress/i.test(candidate.environment)
-        ? 'town'
-        : 'world';
+    const rawEnv = String(candidate.environment || '');
+    const env = /scifi|sci-fi|arcology|orbital|cyber|tech/i.test(rawEnv)
+      ? 'scifi'
+      : /dungeon|cave|mine|underworld/i.test(rawEnv)
+        ? 'cave'
+        : /town|city|market|tavern|fortress/i.test(rawEnv)
+          ? 'town'
+          : 'world';
     nodes[candidate.name] = {
       name: candidate.name,
       subtitle: candidate.label || 'Uncharted Site',
@@ -185,21 +188,29 @@ export function buildOpenWorld(seed = Date.now()) {
       regionStyle: candidate.environment || 'frontier_wilds',
       x: slot.x,
       y: slot.y,
-      danger: 2 + Math.floor(rand() * 3),
-      status: 'unseen',
+      danger: Number(candidate.danger) || (2 + Math.floor(rand() * 3)),
+      status,
       faction,
       summary: hydrateTemplate(candidate.description || candidate.hook || 'An uncharted corner of the realm.', {
         faction,
-        npc: generateName('human'),
+        npc: generateName('human', '', rand),
         place: slot.anchor,
-      }),
+      }, rand),
       landmarks: [],
       visitedCount: 0,
       firstTurn: null,
       lastTurn: null,
     };
     edges.push({ from: slot.anchor, to: candidate.name, turn: 0 });
+  };
+  for (const slot of EXTRA_OFFSETS) {
+    const candidate = placeCatalog[Math.floor(rand() * placeCatalog.length)];
+    addPlaceNode(candidate, slot, 'unseen');
   }
+  modCustomPlaces.slice(0, 6).forEach((modPlace, idx) => {
+    const slot = EXTRA_OFFSETS[idx % EXTRA_OFFSETS.length];
+    addPlaceNode(modPlace, { ...slot, x: slot.x + 14 * (idx + 1), y: slot.y - 12 * (idx + 1) }, 'rumored');
+  });
 
   const worldGraph = {
     seed,
@@ -261,11 +272,48 @@ THE LIVING WORLD:
     },
   };
 
+  // Persistent autonomous furry & fantasy SimAdventurers roaming the same world (no LLM cost)
+  const roles = [
+    { cls: 'Warrior', species: 'Wolfkin', archetype: 'vanguard', rank: 'Silver' },
+    { cls: 'Cleric', species: 'Stagkin', archetype: 'healer', rank: 'Iron' },
+    { cls: 'Rogue', species: 'Kitsune', archetype: 'trickster', rank: 'Iron' },
+    { cls: 'Mage', species: 'Felinid', archetype: 'vanguard', rank: 'Gold' },
+    { cls: 'Ranger', species: 'Aven', archetype: 'trickster', rank: 'Copper' },
+    { cls: 'Warlock', species: 'Drakkin', archetype: 'trickster', rank: 'Silver' },
+  ];
+  const nodeNames = Object.keys(nodes);
+  const simAdventurers = roles.map((r, i) => {
+    const coat = randomSpeciesCoat(r.species, rand);
+    return {
+      id: `sim_${i + 1}`,
+      name: generateName(r.species, '', rand),
+      species: r.species,
+      class: r.cls,
+      coat,
+      preset: r.archetype,
+      rank: r.rank,
+      level: 1 + (i % 3),
+      location: nodeNames[i % nodeNames.length],
+      bond: 0,
+      recruited: false,
+      description: `${r.species} ${r.cls} — ${coat}`,
+      lastDeed: `Scouting ${nodeNames[i % nodeNames.length]}`,
+    };
+  });
+
+  const zoneStates = {
+    'Aurelia Crossing': 'hub_safe',
+    'Whispering Timberline': 'wild_hex',
+    'Helios-9 Arcology': 'rift_checkpoint',
+  };
+
   return {
     story,
     worldGraph,
     factions,
     worldClocks,
+    simAdventurers,
+    zoneStates,
     startLocation: DEFAULT_HUB_LOCATION,
     locationEnvironment: 'town',
   };

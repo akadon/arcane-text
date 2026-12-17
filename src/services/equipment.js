@@ -1,4 +1,5 @@
 import { itemIsActive } from './item-generator';
+import { getTransformationSkillBonus } from './transformations';
 
 export function activeEquipment(state) {
   return Object.values(state?.equipment || {}).filter(item => item && itemIsActive(item, state));
@@ -20,10 +21,12 @@ export function effectiveCharacter(state) {
 }
 
 export function skillBonus(state, skill) {
-  return activeEquipment(state)
+  const itemBonus = activeEquipment(state)
     .flatMap(item => item.skillBonuses || [])
     .filter(bonus => bonus.skill === skill)
     .reduce((sum, bonus) => sum + (bonus.value || 0), 0);
+  const morphBonus = getTransformationSkillBonus(state?.character, skill);
+  return itemBonus + morphBonus;
 }
 
 export function saveBonus(state) {

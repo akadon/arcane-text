@@ -22,13 +22,13 @@ Write-Host '[setup] installing ComfyUI requirements'
 
 $GgufNode = Join-Path $Comfy 'custom_nodes\ComfyUI-GGUF'
 if (-not (Test-Path $GgufNode)) {
-    Write-Host '[setup] cloning ComfyUI-GGUF'
+    Write-Host '[setup] cloning ComfyUI-GGUF (optional legacy support)'
     git clone https://github.com/molbal/ComfyUI-GGUF.git $GgufNode
 }
 Write-Host '[setup] installing gguf'
 & $Python -m pip install -U gguf
 
-Write-Host '[setup] downloading Ideogram weights'
+Write-Host '[setup] downloading Nova Furry XL (IL v18.0 A) + SDXL FP16 Fix VAE'
 & python (Join-Path $PSScriptRoot 'download-models.py') --comfy $Comfy
 if ($LASTEXITCODE -ne 0) { throw 'model download failed' }
 

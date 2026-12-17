@@ -1,4 +1,5 @@
 import { STORY_CATALOG } from '../services/content/stories';
+import { applyActiveModPacks } from '../services/mod-loader';
 
 export const STORIES = [
   {
@@ -72,7 +73,13 @@ export const SEXES = [
 ];
 
 export const RACES = [
-  { id: 'human', name: 'Human', desc: 'Adaptable and resourceful. +1 to all stats.', stats: { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }, bonus: 'Versatile' },
+  { id: 'kitsune', name: 'Kitsune', desc: 'Clever foxfolk wrapped in silken tails and ember magic. +3 DEX, +2 CHA, +1 INT.', stats: { str: 0, dex: 3, con: 0, int: 1, wis: 0, cha: 2 }, bonus: 'Velvet Foxfire' },
+  { id: 'wolfkin', name: 'Wolfkin', desc: 'Powerfully built lupine hunters guided by scent and loyalty. +3 STR, +2 CON, +1 WIS.', stats: { str: 3, dex: 0, con: 2, int: 0, wis: 1, cha: 0 }, bonus: 'Pack Scent & Fangs' },
+  { id: 'felinid', name: 'Felinid', desc: 'Supple lynx and pantherid stalkers with razor claws. +3 DEX, +2 WIS, +1 CHA.', stats: { str: 0, dex: 3, con: 0, int: 0, wis: 2, cha: 1 }, bonus: 'Shadow Pounce' },
+  { id: 'drakkin', name: 'Drakkin', desc: 'Horned dragonkin gleaming with armored scales and embers. +3 STR, +2 CHA, +1 CON.', stats: { str: 3, dex: 0, con: 1, int: 0, wis: 0, cha: 2 }, bonus: 'Draconic Scales' },
+  { id: 'stagkin', name: 'Stagkin', desc: 'Antlered cervid mystics attuned to the deep groves. +2 CON, +2 WIS, +2 CHA.', stats: { str: 0, dex: 0, con: 2, int: 0, wis: 2, cha: 2 }, bonus: 'Sylvan Antlers' },
+  { id: 'aven', name: 'Aven', desc: 'Sharp-eyed griffin and raptor folk with gleaming pinions. +3 DEX, +2 WIS, +1 STR.', stats: { str: 1, dex: 3, con: 0, int: 0, wis: 2, cha: 0 }, bonus: 'Pinion Glide' },
+  { id: 'human', name: 'Human', desc: 'Adaptable and resourceful (great starting point for shifting forms). +1 to all stats.', stats: { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }, bonus: 'Versatile' },
   { id: 'elf', name: 'Elf', desc: 'Keen senses and ancient wisdom. +3 DEX, +2 INT.', stats: { str: 0, dex: 3, con: 0, int: 2, wis: 1, cha: 0 }, bonus: 'Keen Senses' },
   { id: 'dwarf', name: 'Dwarf', desc: 'Sturdy and resilient. +3 STR, +2 CON. +15 HP.', stats: { str: 3, dex: 0, con: 2, int: 1, wis: 2, cha: 0 }, bonus: 'Toughness +15 HP' },
   { id: 'half_elf', name: 'Half-Elf', desc: 'Best of both worlds. +2 CHA, +1 DEX/INT.', stats: { str: 0, dex: 1, con: 0, int: 1, wis: 1, cha: 2 }, bonus: 'Diplomat' },
@@ -241,10 +248,12 @@ export function getStories() {
   return [...STORIES, ...STORY_CATALOG, ...loadCustom('at_custom_stories')];
 }
 export function getRaces() {
-  return [...RACES, ...loadCustom('at_custom_races')];
+  const modded = applyActiveModPacks({ races: RACES }).races;
+  return [...modded, ...loadCustom('at_custom_races')];
 }
 export function getClasses() {
-  return [...CLASSES, ...loadCustom('at_custom_classes')];
+  const modded = applyActiveModPacks({ classes: CLASSES }).classes;
+  return [...modded, ...loadCustom('at_custom_classes')];
 }
 export function getBackgrounds() {
   return [...BACKGROUNDS, ...loadCustom('at_custom_backgrounds')];

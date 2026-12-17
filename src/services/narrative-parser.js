@@ -1,5 +1,7 @@
 // Smart narrative text parser for auto-sync inventory, NPC detection, location detection
-// Detects natural language references to items, NPCs, and locations
+// Detects natural language references to items, NPCs, locations, and transformation forms
+
+import { TRANSFORMATION_TREES } from './transformations';
 
 // Patterns for detecting item acquisition in natural language
 const ACQUISITION_PATTERNS = [
@@ -100,7 +102,7 @@ function generateItemFromText(cleanName) {
  */
 export function detectAcquiredItems(text, existingItems = []) {
   const found = [];
-  const existingNames = new Set(existingItems.map(i => i.name?.toLowerCase()));
+  const existingNames = new Set(existingItems.filter(i => i?.identified !== false).map(i => i.name?.toLowerCase()).filter(Boolean));
 
   for (const pattern of ACQUISITION_PATTERNS) {
     const match = text.match(pattern);
@@ -135,7 +137,7 @@ export function detectAcquiredItems(text, existingItems = []) {
  */
 export function detectUsedItems(text, inventory = []) {
   const used = [];
-  const invLower = inventory.map(i => i.name.toLowerCase());
+  const invLower = inventory.filter(i => i?.identified !== false && i?.name).map(i => i.name.toLowerCase());
 
   for (const pattern of USAGE_PATTERNS) {
     const match = text.match(pattern);
@@ -261,6 +263,19 @@ export function detectCharacterForm(text, currentForm = '') {
   const restored = /(?:you|your body|your shape)\s+(?:return|returns|shift|shifts|change|changes|turn|turns)\s+(?:back\s+)?(?:to|into)\s+(?:your\s+)?(?:original|human|true|normal|old)\s+(?:form|body|self)/i.test(source)
     || /(?:your|the)\s+(?:human|original|true|normal)\s+(?:form|body)\s+(?:returns|is restored|surfaces)/i.test(source);
   if (restored) return current === 'human' ? null : 'human';
+
+  // Exact match against known transformation tree forms when shift/transform language appears
+  const lowerSource = source.toLowerCase();
+  if (/\b(transform|shift|morph|hex|curse|fur|scales|tail|ears|claws|wings|become|remade|reshaped)\b/.test(lowerSource)) {
+    for (const tree of Object.values(TRANSFORMATION_TREES)) {
+      for (const st of (tree.stages || [])) {
+        const fname = String(st.form || '').toLowerCase();
+        if (fname && fname !== current && lowerSource.includes(fname)) {
+          return st.form;
+        }
+      }
+    }
+  }
 
   const patterns = [
     /\byou(?:r body|r shape|r form)?\b[^.!?]{0,60}?\b(?:turn(?:ed|s)?|transform(?:ed|s)?|chang(?:ed|es)?|shifts?|shifted|morph(?:ed|s)?|polymorph(?:ed|s)?|becom(?:e|es|ing)|became)\b[^.!?]{0,20}?\b(?:into|to)\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,

@@ -2,6 +2,7 @@ import { PLACES } from '../services/content/places';
 import { CURSE_CATALOG } from '../services/content/curses';
 import { ITEM_CATALOG } from '../services/content/items';
 import { generateName } from '../services/names';
+import { applyActiveModPacks } from '../services/mod-loader';
 
 // Creative combat & encounter threat traits that drive dynamic story/body consequences
 // instead of generic HP-only slugfests.
@@ -30,6 +31,12 @@ export const CREATIVE_THREATS = [
         form: 'red fox',
         appearance: 'sleek copper-red feral fox with bright amber eyes, dark-stockinged paws, pointed ears, and a plush white-tipped tail',
         cue: 'Your silhouette drops onto four lithe paws as the hex completes—you are now a swift, cunning red fox with your mind intact.',
+      },
+      {
+        stage: 4,
+        form: 'nine-tail ember kitsune',
+        appearance: 'radiant nine-tailed copper kitsune-kin weaving pale amber flames around sleek paws and bright fox eyes',
+        cue: 'Multiple brushy ember-tipped tails fan behind you—the hex peaks in a dazzling, formidable kitsune bloom.',
       },
     ],
     intent: 'Weaves playful beast-hex bolts that deepen your transformation into a fox with every touch',
@@ -174,6 +181,90 @@ export const CREATIVE_THREATS = [
     ],
     intent: 'Steals your reflection and voice to sow confusion and split onlookers’ loyalties',
   },
+  {
+    id: 'feline_velvet_curse',
+    name: 'Velvet-Lynx Glamour',
+    enemyName: 'Silk-Paw Enchanter',
+    biomes: ['town', 'city', 'forest', 'fey', 'world'],
+    formTarget: 'dire lynx',
+    stages: [
+      {
+        stage: 1,
+        form: 'lynx-eared rogue',
+        appearance: 'anthro hero with tufted lynx ears, golden feline pupils, sleek tail, and soft velvet fur around cheekbones',
+        cue: 'Tufted lynx ears prick up from your crown and a lithe tail unfurls behind your cloak.',
+      },
+      {
+        stage: 2,
+        form: 'velvet pantherid',
+        appearance: 'athletic anthro pantherid beastfolk covered in midnight obsidian fur, clawed paw-hands, feline muzzle, and golden eyes',
+        cue: 'Warm sleek fur coats your frame as retracted claws click cleanly into agile feline paws.',
+      },
+      {
+        stage: 3,
+        form: 'dire lynx',
+        appearance: 'muscular feral dire lynx with dramatic ear tufts, silver-tipped ruff, and glowing amber eyes',
+        cue: 'You drop lightly onto plush padded paws as a formidable dire lynx.',
+      },
+    ],
+    intent: 'Drapes enchanted silk hexes over your senses, shifting your body toward sleek feline grace',
+  },
+  {
+    id: 'draconic_ember_scale',
+    name: 'Ember-Scale Covenant',
+    enemyName: 'Cinder Scale-Priest',
+    biomes: ['cave', 'ruins', 'mountain', 'dungeon', 'world'],
+    formTarget: 'crested wyvern',
+    stages: [
+      {
+        stage: 1,
+        form: 'scale-kissed wanderer',
+        appearance: 'adventurer with crimson iridescent scales along neck and forearms, swept obsidian horns, and slit dragon eyes',
+        cue: 'Molten warmth blooms under your skin as crimson scales and dark horns break cleanly through.',
+      },
+      {
+        stage: 2,
+        form: 'horned drakkin',
+        appearance: 'powerful anthro dragonkin covered in shimmering crimson-black scales, ribbed dragon tail, sharp claws, and gleaming golden slit eyes',
+        cue: 'A heavy scaled tail uncoils behind you while draconic heat steadies your chest.',
+      },
+      {
+        stage: 3,
+        form: 'crested wyvern',
+        appearance: 'majestic crested wyvern with leathery crimson wings, horned crest, and glowing ember throat',
+        cue: 'Great ember-veined wings unfurl from your shoulders in a roar of ancient heat.',
+      },
+    ],
+    intent: 'Kindles ancient dragonfire that reshapes skin and bone into draconic might',
+  },
+  {
+    id: 'tide_siren_scale',
+    name: 'Abyssal Tide-Scale',
+    enemyName: 'Bellmire Siren-Cantor',
+    biomes: ['coast', 'swamp', 'world', 'town'],
+    formTarget: 'leviathan siren',
+    stages: [
+      {
+        stage: 1,
+        form: 'gill-marked mariner',
+        appearance: 'adventurer with iridescent sea-scale cheeks, webbed fingers, and deep oceanic eyes',
+        cue: 'Salt mist clings to your throat as faint gills and shimmering sea-scales bloom along your neck.',
+      },
+      {
+        stage: 2,
+        form: 'scaled tidekin',
+        appearance: 'sleek scaled tidekin with pearlescent fins along forearms, glowing eyes, and resonant siren voice',
+        cue: 'Pearlescent scales armor your shoulders and your breath carries an entrancing harmonic echo.',
+      },
+      {
+        stage: 3,
+        form: 'leviathan siren',
+        appearance: 'formidable deep-sea siren with luminous crest fins, sapphire-scaled torso, and tidal aura',
+        cue: 'You command the tide itself—every wave answers your pulse.',
+      },
+    ],
+    intent: 'Chants salt-cursed harmonics that coat skin in tide-scales and bend currents',
+  },
 ];
 
 export const OPEN_WORLD_VIGNETTES = [
@@ -233,13 +324,13 @@ export const OPEN_WORLD_VIGNETTES = [
   },
 ];
 
-export function hydrateTemplate(template, ctx = {}) {
-  const randomPlace = ctx.place || PLACES[Math.floor(Math.random() * PLACES.length)]?.name || 'the Old Frontier';
-  const randomCurse = CURSE_CATALOG[Math.floor(Math.random() * CURSE_CATALOG.length)];
-  const randomItem = ITEM_CATALOG[Math.floor(Math.random() * ITEM_CATALOG.length)];
+export function hydrateTemplate(template, ctx = {}, random = Math.random) {
+  const randomPlace = ctx.place || PLACES[Math.floor(random() * PLACES.length)]?.name || 'the Old Frontier';
+  const randomCurse = CURSE_CATALOG[Math.floor(random() * CURSE_CATALOG.length)];
+  const randomItem = ITEM_CATALOG[Math.floor(random() * ITEM_CATALOG.length)];
   const replacements = {
-    '{keeper}': ctx.npc || generateName('human'),
-    '{npc}': ctx.npc || generateName('human'),
+    '{keeper}': ctx.npc || generateName('human', '', random),
+    '{npc}': ctx.npc || generateName('human', '', random),
     '{faction}': ctx.faction || 'the Crimson Veil Syndicate',
     '{place}': randomPlace,
     '{artifact}': ctx.artifact || randomItem?.name || 'a sealed relic',
@@ -258,8 +349,9 @@ export function hydrateTemplate(template, ctx = {}) {
 
 export function pickCreativeThreat(biome = 'world', random = Math.random) {
   const b = String(biome || 'world').toLowerCase();
-  const matching = CREATIVE_THREATS.filter(t => t.biomes.includes(b));
-  const pool = matching.length > 0 ? matching : CREATIVE_THREATS;
+  const threats = applyActiveModPacks({ threats: CREATIVE_THREATS }).threats;
+  const matching = threats.filter(t => Array.isArray(t.biomes) ? t.biomes.includes(b) : true);
+  const pool = matching.length > 0 ? matching : threats;
   return pool[Math.floor(random() * pool.length)];
 }
 
@@ -270,6 +362,77 @@ export function pickVignette(biome = 'world', ctx = {}, random = Math.random) {
   const pick = pool[Math.floor(random() * pool.length)];
   return {
     ...pick,
-    text: hydrateTemplate(pick.text, ctx),
+    text: hydrateTemplate(pick.text, ctx, random),
   };
+}
+
+// Weighted Quality-Based Narrative (QBN) Storylets reactive to character form, region, & weather
+export const QBN_STORYLETS = [
+  {
+    id: 'qbn_fox_shrine_welcome',
+    biomes: ['forest', 'fey', 'world'],
+    requiresFormTag: 'fox',
+    salienceWeight: 5,
+    kind: 'opportunity',
+    text: 'An overgrown fox-shrine lantern flares gold as your fox traits stir; a hidden stone niche slides open, offering an enchanted charm and a shortcut path toward Moonthorn Glade.',
+  },
+  {
+    id: 'qbn_helios_scanner_glitch',
+    biomes: ['scifi', 'town', 'ruins'],
+    requiresFormTag: 'synth',
+    salienceWeight: 5,
+    kind: 'opportunity',
+    text: 'A Helios-9 security terminal mistakes your chrome circuitry for Directorate clearance—streaming encrypted courier routes and opening an automated supply drawer.',
+  },
+  {
+    id: 'qbn_rain_harbor_ghost_rig',
+    biomes: ['town', 'coast', 'world'],
+    requiresWeather: 'rain',
+    salienceWeight: 3,
+    kind: 'opportunity',
+    text: 'Through sheets of rain, an unmarked salvage skiff drifts against the pilings—its lantern still warm, its manifest stamped by the Crimson Veil Syndicate.',
+  },
+  {
+    id: 'qbn_guild_emergency_flare',
+    biomes: ['town', 'city', 'world'],
+    salienceWeight: 2,
+    kind: 'escalation',
+    text: 'A crimson guild signal flare bursts overhead from {place}: a SimAdventurer party is pinned down and promising double bounty shares to whoever reaches them first.',
+  },
+  {
+    id: 'qbn_velvet_bathhouse',
+    biomes: ['town', 'city', 'coast'],
+    salienceWeight: 4,
+    kind: 'opportunity',
+    text: 'Steam curls from the Velvet Lantern Bathhouse where off-duty wolfkin mercenaries and foxfolk mages soak in scented fur-soothing pools—an alluring merchant {npc} beckons you to share a private alcove, a goblet, or an unlicensed transformation balm.',
+  },
+  {
+    id: 'qbn_luna_pack_hunt',
+    biomes: ['forest', 'fey', 'world', 'mountain'],
+    salienceWeight: 4,
+    kind: 'opportunity',
+    text: 'Silver starlight illuminates a mossy clearing where two tall lupine and drakkin outriders guard a glowing cauldron of feral essence—offering pack sanctuary, carnal revelry, or a bold hunt against a stalking apex beast.',
+  },
+];
+
+export function pickQbnStorylet(state = {}, biome = 'world', ctx = {}, random = Math.random) {
+  const b = String(biome || 'world').toLowerCase();
+  const tags = new Set((state.character?.formTags || []).map(t => String(t).toLowerCase()));
+  const weather = String(state.weather || 'clear').toLowerCase();
+  const storylets = applyActiveModPacks({ storylets: QBN_STORYLETS }).storylets;
+  const candidates = storylets.filter(s => {
+    if (s.biomes && !s.biomes.includes(b)) return false;
+    if (s.requiresFormTag && !tags.has(s.requiresFormTag)) return false;
+    if (s.requiresWeather && s.requiresWeather !== weather) return false;
+    return true;
+  });
+  if (candidates.length === 0) return pickVignette(biome, ctx, random);
+  const totalWeight = candidates.reduce((sum, s) => sum + (s.salienceWeight || 1), 0);
+  let r = random() * totalWeight;
+  for (const s of candidates) {
+    r -= (s.salienceWeight || 1);
+    if (r <= 0) return { ...s, text: hydrateTemplate(s.text, ctx, random) };
+  }
+  const chosen = candidates[0];
+  return { ...chosen, text: hydrateTemplate(chosen.text, ctx, random) };
 }

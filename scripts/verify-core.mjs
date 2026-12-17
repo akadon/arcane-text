@@ -22,16 +22,39 @@ const { BESTIARY } = await server.ssrLoadModule('/src/services/systems.js');
 const { Store } = await server.ssrLoadModule('/src/services/storage.js');
 const { generateShop, getBuyPrice, getSellPrice, hagglePrice, SHOP_TYPES } = await server.ssrLoadModule('/src/services/economy.js');
 const { rollStoryMutation } = await server.ssrLoadModule('/src/services/story-mutations.js');
-const { getImageSettings, generateCharacterPortraitPrompt } = await server.ssrLoadModule('/src/services/media.js');
+const { getImageSettings, generateCharacterPortraitPrompt, generateSceneImagePrompt, setComfySettings, proseToBooruTags, randomSpeciesCoat, speakNarration } = await server.ssrLoadModule('/src/services/media.js');
+const { buildNovaFurryWorkflow, buildNovaFurryNegativePrompt } = await server.ssrLoadModule('/src/services/comfyui.js');
+const { setQwenTuning, buildChatBody } = await server.ssrLoadModule('/src/services/ai-config.js');
+const { getRaces } = await server.ssrLoadModule('/src/data/gameData.js');
+const { getRestOptions, isSafeHaven } = await server.ssrLoadModule('/src/services/rest-rules.js');
 const { buildSystemPrompt } = await server.ssrLoadModule('/src/services/ai-prompt.js');
 const { buildActionChoices, fallbackActionChoices, analyzeStoryMomentum, isNearDuplicateChoice, isStallingChoice, getChoiceOddsLabel } = await server.ssrLoadModule('/src/services/action-choices.js');
-const { parseStateBlock } = await server.ssrLoadModule('/src/services/ai-parser.js');
-const { detectLocationChange } = await server.ssrLoadModule('/src/services/narrative-parser.js');
+const { parseStateBlock, stripNarrativeArtifacts } = await server.ssrLoadModule('/src/services/ai-parser.js');
+const { detectLocationChange, detectCharacterForm } = await server.ssrLoadModule('/src/services/narrative-parser.js');
 const { emptyWorldGraph, recordLocationVisit, revealAtlasNode, getConnectedLocations, projectGraphToViewport, inferEnvironment } = await server.ssrLoadModule('/src/services/world-graph.js');
 const { buildChronicleMemory, extractEntityContext } = await server.ssrLoadModule('/src/services/chronicle-memory.js');
 const { buildOpenWorld, DEFAULT_HUB_LOCATION } = await server.ssrLoadModule('/src/engine/world-genesis.js');
 const { rollDirectorEvent, advanceThreatStage, resolveWorldClockClimax } = await server.ssrLoadModule('/src/engine/director.js');
-const { CREATIVE_THREATS, hydrateTemplate } = await server.ssrLoadModule('/src/engine/story-deck.js');
+const { CREATIVE_THREATS, hydrateTemplate, pickQbnStorylet } = await server.ssrLoadModule('/src/engine/story-deck.js');
+const { createSeededRng, stableStateHash } = await server.ssrLoadModule('/src/services/prng.js');
+const { sanitizeStateDelta, sanitizeChoice } = await server.ssrLoadModule('/src/services/schema-gate.js');
+const { computeStatePatch, applyStatePatch } = await server.ssrLoadModule('/src/services/patch-undo.js');
+const { buildZipArchive } = await server.ssrLoadModule('/src/services/db.js');
+const { retrieveRelevantMemories } = await server.ssrLoadModule('/src/services/rag-index.js');
+const { scanProseSlop, buildSlopFeedback } = await server.ssrLoadModule('/src/services/slop-guard.js');
+const { getProviderCapabilities, STATE_DELIMITER, splitDelimitedReply } = await server.ssrLoadModule('/src/services/ai-adapters.js');
+const { filterVisibleSecrets, isVisibilityAllowed } = await server.ssrLoadModule('/src/services/chronicle-memory.js');
+const { buildFrozenSystemPrefix } = await server.ssrLoadModule('/src/services/ai-prompt.js');
+const { findTransformationStage, getActiveTransformationSummary, getNextStageInTree } = await server.ssrLoadModule('/src/services/transformations.js');
+const { derivePositionAndEffect, getEnemyNextIntent, getBossVillainAction, resolveStrainFallout } = await server.ssrLoadModule('/src/services/tactical-open.js');
+const { runFourInSixFactionTurns, spendFactionFavor } = await server.ssrLoadModule('/src/services/factions.js');
+const { getPointcrawlRoutes, rollOverloadedHazardDie } = await server.ssrLoadModule('/src/services/world-graph.js');
+const { GUILD_RANKS, maxGambitSlotsForRank, evaluateCompanionGambit, advanceSimAdventurers } = await server.ssrLoadModule('/src/services/companions.js');
+const { salvageShardYield, forgeAffixOnItem, getZoneMarketMultiplier, goldToCredits, creditsToGold, ASPIRATIONAL_SINKS } = await server.ssrLoadModule('/src/services/salvage-forge.js');
+const { buildMinimalPngBytes, buildCharacterCardV3Payload, writeCharacterCardPng, readCharacterCardPng, cardToSimAdventurer } = await server.ssrLoadModule('/src/services/card-interop.js');
+const { validateModPack, applyJsonPatchPack } = await server.ssrLoadModule('/src/services/mod-loader.js');
+const { buildPrintableChronicleHtml } = await server.ssrLoadModule('/src/services/chronicle-export.js');
+const { resolveAutoAmbient } = await server.ssrLoadModule('/src/services/ambient.js');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const base = () => {
@@ -465,19 +488,20 @@ test('director engine rolls rumors, clocks, stagnation breaks, and progressive t
 
   // Rumor event reveals an unseen atlas node
   const seq = (vals) => { let i = 0; return () => vals[i++ % vals.length]; };
-  const rumorEvt = rollDirectorEvent(s, 'explore the cedar paths', seq([0.1, 0.1, 0.0]));
+  // Sequence order: event roll, chaos roll (0.9 = no chaos), sub-roll, entity pick.
+  const rumorEvt = rollDirectorEvent(s, 'explore the cedar paths', seq([0.1, 0.9, 0.1, 0.0]));
   assert.equal(rumorEvt.kind, 'rumor');
   assert.ok(rumorEvt.revealNode);
   const revealedGraph = revealAtlasNode(s.worldGraph, rumorEvt.revealNode);
   assert.equal(revealedGraph.nodes[rumorEvt.revealNode].status, 'rumored');
 
   // Clock tick advances a living world clock
-  const clockEvt = rollDirectorEvent(s, 'inspect the border', seq([0.1, 0.35, 0.0]));
+  const clockEvt = rollDirectorEvent(s, 'inspect the border', seq([0.1, 0.9, 0.35, 0.0]));
   assert.equal(clockEvt.kind, 'clock_tick');
   assert.ok(clockEvt.clockId);
 
   // Creative encounter spawns non-blocking open combat with a threat trait
-  const combatEvt = rollDirectorEvent(s, 'travel to Whispering Timberline', seq([0.1, 0.6, 0.0]));
+  const combatEvt = rollDirectorEvent(s, 'travel to Whispering Timberline', seq([0.1, 0.9, 0.6, 0.0]));
   assert.equal(combatEvt.kind, 'creative_encounter');
   assert.equal(combatEvt.spawnCombat.active, true);
   assert.equal(combatEvt.spawnCombat.openCreative, true);
@@ -487,17 +511,15 @@ test('director engine rolls rumors, clocks, stagnation breaks, and progressive t
   const foxTrait = CREATIVE_THREATS.find(t => t.id === 'feral_fox_hex');
   assert.ok(foxTrait);
   let combat = { active: true, threatTrait: foxTrait, threatStage: 0, enemies: [] };
-  const stage1 = advanceThreatStage(combat);
-  assert.equal(stage1.nextStage, 1);
-  assert.match(stage1.form, /fox/i);
-  assert.ok(stage1.appearance.length > 10);
-  combat = { ...combat, threatStage: stage1.nextStage };
-  const stage2 = advanceThreatStage(combat);
-  assert.equal(stage2.nextStage, 2);
-  combat = { ...combat, threatStage: stage2.nextStage };
-  const stage3 = advanceThreatStage(combat);
-  assert.equal(stage3.nextStage, 3);
-  combat = { ...combat, threatStage: stage3.nextStage };
+  const totalStages = foxTrait.stages.length;
+  assert.ok(totalStages >= 3);
+  for (let expectedStage = 1; expectedStage <= totalStages; expectedStage += 1) {
+    const stage = advanceThreatStage(combat);
+    assert.equal(stage.nextStage, expectedStage);
+    assert.ok(stage.form);
+    assert.ok(stage.appearance.length > 10);
+    combat = { ...combat, threatStage: stage.nextStage };
+  }
   assert.equal(advanceThreatStage(combat), null);
 
   assert.equal(hydrateTemplate('Agent of {faction} near {place}', { faction: 'Helios', place: 'Aurelia' }), 'Agent of Helios near Aurelia');
@@ -521,7 +543,7 @@ test('reducer handles atlas reveal, world clocks, and open combat lifecycle', ()
   assert.equal(s.combat, null);
 });
 
-test('v6 saves migrate cleanly into v7 open-world atlas, clocks, and factions', () => {
+test('v6 saves migrate cleanly into v8 open-world atlas, clocks, factions, and evolution state', () => {
   const legacyV6 = {
     version: 6,
     storyId: 'legacy_tale',
@@ -538,7 +560,10 @@ test('v6 saves migrate cleanly into v7 open-world atlas, clocks, and factions', 
     buffs: [],
   };
   const migrated = Store.migrate(clone(legacyV6));
-  assert.equal(migrated.version, 7);
+  assert.equal(migrated.version, 8);
+  assert.equal(migrated.rngSeed, 1337);
+  assert.deepEqual(migrated.fate, { spark: 1, dread: 0 });
+  assert.equal(migrated.restsSinceLong, 0);
   assert.equal(migrated.currentLocation, 'Mossy Crossroads');
   assert.ok(migrated.worldGraph.nodes['Aurelia Crossing']);
   assert.ok(migrated.worldGraph.nodes['Helios-9 Arcology']);
@@ -607,6 +632,434 @@ test('clock climax evolves finished clocks, undo restores open-world state, and 
   assert.equal(SHOP_TYPES.cyber_clinic.scifiOnly, true);
   const techShop = generateShop('Helios-9 Arcology', 'cyber_clinic');
   assert.ok(techShop.items.length >= 6);
+});
+
+test('Safe Haven resting gates long rests, caps short rests at two, and reports block reasons', () => {
+  const town = {
+    ...base(),
+    currentLocation: 'Aurelia Crossing',
+    locationEnvironment: 'town',
+    hitDiceCurrent: 1,
+    restsSinceLong: 0,
+    difficulty: 'Medium',
+  };
+  assert.equal(isSafeHaven(town), true);
+  let options = getRestOptions(town);
+  assert.equal(options.safeHaven, true);
+  assert.equal(options.canLongRest, true);
+  assert.equal(options.canShortRest, true);
+  assert.equal(options.maxShortRests, 2);
+
+  const wilds = { ...town, currentLocation: 'Whispering Timberline', locationEnvironment: 'world' };
+  assert.equal(isSafeHaven(wilds), false);
+  options = getRestOptions(wilds);
+  assert.equal(options.canLongRest, false);
+  assert.match(options.longRestBlockedReason, /Safe Haven|Safehouse/i);
+  assert.equal(options.canShortRest, true);
+
+  options = getRestOptions({ ...town, restsSinceLong: 2 });
+  assert.equal(options.canShortRest, false);
+  assert.match(options.shortRestBlockedReason, /Two short rests/i);
+
+  options = getRestOptions({ ...town, hitDiceCurrent: 0 });
+  assert.equal(options.canShortRest, false);
+  assert.match(options.shortRestBlockedReason, /no hit dice/i);
+
+  options = getRestOptions({ ...wilds, difficulty: 'Easy', restsSinceLong: 5 });
+  assert.equal(options.canLongRest, true);
+  assert.equal(options.canShortRest, true);
+});
+
+test('browser TTS fallback accepts callback options and finishes cleanly', () => {
+  const oldWindow = globalThis.window;
+  const oldUtterance = globalThis.SpeechSynthesisUtterance;
+  let spoken = null;
+  let ended = false;
+  globalThis.window = {
+    location: { href: 'http://localhost:5173/' },
+    speechSynthesis: {
+      cancel() {},
+      getVoices() { return [{ name: 'Mock Voice' }]; },
+      speak(utterance) { spoken = utterance; utterance.onend?.(); },
+    },
+  };
+  globalThis.SpeechSynthesisUtterance = function MockUtterance(text) {
+    this.text = text;
+  };
+  try {
+    const result = speakNarration('The lantern gutters.', { onEnd: () => { ended = true; } });
+    assert.equal(result, true);
+    assert.equal(spoken.text, 'The lantern gutters.');
+    assert.equal(ended, true);
+  } finally {
+    globalThis.window = oldWindow;
+    globalThis.SpeechSynthesisUtterance = oldUtterance;
+  }
+});
+
+test('mulberry32 PRNG and buildOpenWorld produce byte-identical deterministic hashes', () => {
+  const r1 = createSeededRng(777);
+  const r2 = createSeededRng(777);
+  const seq1 = Array.from({ length: 8 }, () => Math.floor(r1() * 1000));
+  const seq2 = Array.from({ length: 8 }, () => Math.floor(r2() * 1000));
+  assert.deepEqual(seq1, seq2);
+
+  const w1 = buildOpenWorld(4242);
+  const w2 = buildOpenWorld(4242);
+  assert.equal(stableStateHash(w1), stableStateHash(w2));
+  assert.ok(w1.simAdventurers.length >= 6);
+});
+
+test('schema-gate sanitizes hostile AI deltas and malformed choices', () => {
+  const cleanChoice = sanitizeChoice({ label: 'Sneak <script>bad</script>', command: 'sneak past', check: 'STEALTH' });
+  assert.equal(cleanChoice.check, 'stealth');
+  assert.ok(!cleanChoice.label.includes('<script>'));
+
+  const clamped = sanitizeStateDelta({
+    hp: 999999,
+    gold: -999999,
+    strain: { track: 'bogus', delta: 99 },
+    sparkDelta: 50,
+    dreadDelta: -40,
+  });
+  assert.equal(clamped.hp, 500);
+  assert.equal(clamped.gold, -500);
+  assert.equal(clamped.strain, undefined);
+  assert.equal(clamped.sparkDelta, 3);
+  assert.equal(clamped.dreadDelta, -5);
+});
+
+test('JSON patch undo/redo and timeline branching restore exact pre-turn state', () => {
+  let s = reducer(clone(initialState), {
+    type: 'START_GAME',
+    payload: {
+      openWorldSeed: 101,
+      character: { name: 'Kael', class: 'Rogue', race: 'Human', stats: { str: 10, dex: 16, con: 12, int: 12, wis: 10, cha: 12 } },
+    },
+  });
+  const beforeT1 = clone(s);
+  s = reducer(s, { type: 'ADD_ACTION', payload: { text: 'Inspect plaza' } });
+  s = reducer(s, { type: 'ADJUST_RESOURCE', payload: { resource: 'gold', delta: -15 } });
+  s = reducer(s, { type: 'COMMIT_TURN_PATCH', payload: { beforeState: beforeT1, label: 'Plaza inspect' } });
+  assert.equal(s.patchTimeline.length, 1);
+  assert.equal(s.resources.gold, beforeT1.resources.gold - 15);
+
+  const patch = computeStatePatch(beforeT1, s);
+  const reverted = applyStatePatch(s, patch.inverse);
+  assert.equal(reverted.resources.gold, beforeT1.resources.gold);
+
+  s = reducer(s, { type: 'FORK_TIMELINE', payload: { turn: 0, label: 'Alt Plaza' } });
+  assert.ok(s.timelineBranches.length >= 2);
+  assert.equal(s.resources.gold, beforeT1.resources.gold);
+});
+
+test('buildZipArchive builds a valid PKZip binary container with JSON + media blobs', () => {
+  const zip = buildZipArchive([
+    { name: 'campaign.json', data: new TextEncoder().encode(JSON.stringify({ ok: true })) },
+    { name: 'readme.txt', data: new TextEncoder().encode('Arcane Text Export') },
+  ]);
+  assert.equal(zip[0], 0x50); // P
+  assert.equal(zip[1], 0x4b); // K
+  assert.ok(zip.length > 90);
+});
+
+test('frozen KV prompt prefix stays byte-identical across HP and location shifts', () => {
+  const baseSys = { ...base(), character: { ...base().character, name: 'Iris' }, worldName: 'Aethelgard' };
+  const p1 = buildFrozenSystemPrefix({ ...baseSys, character: { ...baseSys.character, hp: 30 }, turn: 1 });
+  const p2 = buildFrozenSystemPrefix({ ...baseSys, character: { ...baseSys.character, hp: 4 }, turn: 19, currentLocation: 'Helios-9 Arcology' });
+  assert.equal(p1, p2);
+});
+
+test('visibility-tagged memory strips unrevealed curses and engine_hidden NPC facts', () => {
+  const s = {
+    ...base(),
+    curses: [{ id: 'c_sec', name: 'Shadowfang Hex', description: 'Drains charisma at dusk', revealed: false, removed: false }],
+    visibilityTags: { npcs: { secret_assassin: 'engine_hidden', open_merchant: 'player_known' } },
+  };
+  assert.equal(isVisibilityAllowed('public'), true);
+  assert.equal(isVisibilityAllowed('player_known'), true);
+  assert.equal(isVisibilityAllowed('engine_hidden'), false);
+  const blocked = filterVisibleSecrets(s);
+  assert.ok(blocked.includes('Shadowfang Hex'));
+  assert.ok(blocked.includes('secret_assassin'));
+  const mem = buildChronicleMemory(s, 'Shadowfang secret_assassin');
+  assert.ok(!mem.includes('Shadowfang Hex'));
+  assert.ok(!mem.includes('secret_assassin'));
+});
+
+test('zero-VRAM hybrid RAG ranks relevant NPC/location memories in top results', () => {
+  const s = {
+    ...base(),
+    codex: {
+      npcs: [
+        { name: 'Lyra Voss', description: 'Syndicate cipher broker in Vespera docks.' },
+        { name: 'Elder Bram', description: 'Herbalist in Whispering Timberline.' },
+      ],
+      locations: [{ name: 'Helios-9 Arcology', description: 'Neon magitek sky-spire powered by Rift cells.' }],
+      factions: [],
+      terms: [],
+    },
+    causalEvents: [
+      { subject: 'Hero', verb: 'traded', object: 'Rift telemetry core with Lyra Voss', turn: 6 },
+    ],
+  };
+  const hits = retrieveRelevantMemories(s, 'Lyra Voss syndicate cipher', { limit: 3 });
+  assert.ok(hits.length >= 1);
+  assert.ok(hits[0].text.toLowerCase().includes('lyra voss'));
+});
+
+test('anti-slop scanner catches Tier-1 clichés and prose-first delimiter splits cleanly', () => {
+  const dirty = scanProseSlop('Her eyes widened as her breath hitched inside the tapestry of shadows. It was not magic — it was destiny.');
+  assert.equal(dirty.clean, false);
+  assert.ok(dirty.hitCount >= 3);
+  assert.ok(buildSlopFeedback({ lastIssues: dirty.issues }).includes('Prose refinement'));
+
+  const caps = getProviderCapabilities('qwen');
+  assert.equal(caps.supportsKvSlotSave, true);
+  const delimitedReply = `Rain tapped the brass shutters.\n${STATE_DELIMITER}\n{"mood":"tense","sparkDelta":1}`;
+  const split = splitDelimitedReply(delimitedReply);
+  assert.equal(split.hasDelimiter, true);
+  assert.equal(split.prose, 'Rain tapped the brass shutters.');
+  assert.ok(split.deltaRaw.includes('"sparkDelta":1'));
+  const parsedDelim = parseStateBlock(delimitedReply);
+  assert.ok(parsedDelim.updates.some(u => u.type === 'SPARK_DELTA' && u.delta === 1));
+});
+
+test('4-stage transformation trees pair Boons with Flaws and feed img2img progression', () => {
+  const stage2 = findTransformationStage('half-fox beastfolk');
+  assert.equal(stage2.stage, 2);
+  assert.equal(stage2.denoise, 0.55);
+  const summary = getActiveTransformationSummary({ form: 'half-fox beastfolk' });
+  assert.ok(summary.boon && summary.flaw);
+  const nextStage = getNextStageInTree(summary.treeId, summary.stage);
+  assert.equal(nextStage.stage, 3);
+  assert.equal(nextStage.form, 'red fox');
+});
+
+test('tactical combat helpers compute Position/Effect, Intents, Boss Actions, and Strain Fallout', () => {
+  const pe = derivePositionAndEffect('charge the chrome sentinel recklessly', { level: 2, character: { hp: 5, maxHp: 20 } });
+  assert.equal(pe.position, 'desperate');
+  assert.equal(pe.effect, 'great');
+
+  const intent = getEnemyNextIntent({ cr: 2 }, 2, { id: 'feral_fox_hex', name: "Vixen's Wild Hex" });
+  assert.ok(intent.label.includes('+1 Stage'));
+  assert.ok(getBossVillainAction(1, { cr: 4, name: 'Rift Warden' }).includes('high ground'));
+
+  const fallout = resolveStrainFallout('hex', 6, () => 0.1);
+  assert.equal(fallout.tier, 'Severe');
+  assert.equal(fallout.track, 'hex');
+});
+
+test('QBN storylets filter cleanly on prerequisites and weights', () => {
+  const b = base();
+  const s = { ...b, character: { ...b.character, formTags: ['fox'] }, locationEnvironment: 'forest', currentLocation: 'Whispering Timberline', turn: 5 };
+  const picked = pickQbnStorylet(s, 'forest', {}, () => 0.25);
+  assert.equal(picked.id, 'qbn_fox_shrine_welcome');
+  assert.ok(picked.text.length > 20);
+});
+
+test('4-in-6 faction clock turns advance agendas, trigger zone states, and spend favor', () => {
+  const world = buildOpenWorld(123);
+  const seeded = createSeededRng(99);
+  const res = runFourInSixFactionTurns(world.factions, () => seeded());
+  assert.equal(res.factions.length, world.factions.length);
+  const okPact = spendFactionFavor({ ...res.factions[0], standing: 4 }, 2, 'rumor');
+  assert.equal(okPact.ok, true);
+  assert.equal(okPact.nextStanding, 2);
+  const failPact = spendFactionFavor({ ...res.factions[0], standing: 0 }, 2, 'rumor');
+  assert.equal(failPact.ok, false);
+});
+
+test('pointcrawl incomparable routes and overloaded hazard die stay bounded', () => {
+  const world = buildOpenWorld(2026);
+  const routes = getPointcrawlRoutes(world.worldGraph, 'Aurelia Crossing', 'Helios-9 Arcology');
+  assert.equal(routes.length, 2);
+  assert.ok(routes[0].goldCost > 0 && routes[1].goldCost === 0);
+  const hz = rollOverloadedHazardDie(() => 0.99);
+  assert.equal(hz.roll, 6);
+  assert.equal(hz.kind, 'discovery');
+});
+
+test('companion gambits scale from 2 to 5 slots with Guild Rank and SimAdventurers roam', () => {
+  assert.equal(maxGambitSlotsForRank('Copper'), 2);
+  assert.equal(maxGambitSlotsForRank('Gold'), 4);
+  assert.equal(maxGambitSlotsForRank('Mithril'), 5);
+  assert.equal(GUILD_RANKS.length, 6);
+
+  const world = buildOpenWorld(321);
+  const sim0 = world.simAdventurers[0];
+  const simAction = evaluateCompanionGambit(
+    { name: sim0.name, preset: 'healer' },
+    { guildRank: 'Copper', character: { hp: 4, maxHp: 20 }, strain: { body: 0 }, combat: { round: 1 } },
+  );
+  assert.equal(simAction.rule.trigger, 'ally_low');
+  const roamed = advanceSimAdventurers(world.simAdventurers, world.worldGraph, () => 0.1);
+  assert.equal(roamed.length, world.simAdventurers.length);
+});
+
+test('salvage-to-shards strictly prevents infinite buy-craft-sell arbitrage and converts gp<->credits', () => {
+  const item = { id: 'sw_1', name: 'Iron Shortsword', type: 'weapon', rarity: 'common', value: 20, stats: { damage: 6 } };
+  const sy = salvageShardYield(item);
+  assert.ok(sy.shardValueEstimate <= item.value * 0.45);
+  assert.ok(ASPIRATIONAL_SINKS.some(k => k.cost === 600));
+
+  const forged = forgeAffixOnItem(item, 'keen_iron', { iron: 3 }, 30);
+  assert.equal(forged.ok, true);
+  assert.ok(forged.updatedItem.name.startsWith('Tempered '));
+  assert.equal(forged.updatedItem.stats.damage, 8);
+  assert.equal(getZoneMarketMultiplier('blockaded'), 1.35);
+  assert.equal(goldToCredits(10, 1.2), 12);
+  assert.equal(creditsToGold(12, 1.2), 10);
+});
+
+test('SillyTavern CCv3/CCv2 PNG card interop round-trips character metadata cleanly', () => {
+  const s = { ...base(), level: 4, currentLocation: 'Vespera Port', character: { ...base().character, name: 'Vexia', form: 'half-fox beastfolk' } };
+  const pngBytes = writeCharacterCardPng(buildMinimalPngBytes(), buildCharacterCardV3Payload(s));
+  const parsed = readCharacterCardPng(pngBytes);
+  assert.equal(parsed.data.name, 'Vexia');
+  assert.equal(parsed.data.extensions.arcaneText.form, 'half-fox beastfolk');
+  const sim = cardToSimAdventurer(parsed);
+  assert.equal(sim.name, 'Vexia');
+  assert.equal(sim.fromCard, true);
+});
+
+test('declarative JSON Def Patch Packs validate cleanly and mutate world defs safely', () => {
+  const rawPack = {
+    id: 'skyline_mod',
+    name: 'Skyline Expansion',
+    version: '1.1',
+    patches: [
+      { op: 'add', target: 'places', patch: { id: 'cloud_pier', name: 'Cloud Pier', environment: 'scifi' } },
+      { op: 'replace', target: 'races', id: 'human', patch: { bonus: '+1 Guild Rep' } },
+    ],
+  };
+  const check = validateModPack(rawPack);
+  assert.equal(check.ok, true);
+  const patched = applyJsonPatchPack({ places: [], races: [{ id: 'human', name: 'Human', bonus: '' }] }, check.pack);
+  assert.equal(patched.places.length, 1);
+  assert.equal(patched.races[0].bonus, '+1 Guild Rep');
+});
+
+test('printable HTML chronicle export & biome-adaptive ambient soundscape resolve cleanly', () => {
+  const html = buildPrintableChronicleHtml({
+    character: { name: 'Aurelius', race: 'Elf', class: 'Mage', form: 'Human' },
+    history: [{ type: 'action', text: 'Enter plaza' }, { type: 'narration', text: 'Lanterns glow.' }],
+    vows: [{ title: 'Protect Aurelia', progress: 4, max: 10 }],
+  });
+  assert.ok(html.includes('Aurelius'));
+  assert.ok(html.includes('Protect Aurelia'));
+  assert.ok(html.includes('@media print'));
+  assert.equal(resolveAutoAmbient('scifi', 'clear'), 'scifi');
+  assert.equal(resolveAutoAmbient('port', 'clear'), 'harbor');
+  assert.equal(resolveAutoAmbient('town', 'rainstorm'), 'rain');
+});
+
+test('Nova Furry XL Illustrious workflows, dynamic negative prompts, LoRA & img2img wire cleanly', () => {
+  const foxPrompt = generateCharacterPortraitPrompt({ name: 'Kael', race: 'Kitsune', class: 'Rogue', sex: 'Male' });
+  assert.ok(foxPrompt.includes('furry, anthro, fox'));
+  assert.ok(foxPrompt.includes('full body character portrait'));
+  const negFox = buildNovaFurryNegativePrompt(foxPrompt);
+  assert.ok(negFox.includes('human'));
+  assert.ok(!negFox.includes('multiple tails'));
+
+  const scifiScene = generateSceneImagePrompt('Neon alleys shimmer.', 'Kael', 'Helios-9 Arcology', 'rain', undefined, 'horned drakkin');
+  const negScifi = buildNovaFurryNegativePrompt(scifiScene);
+  assert.ok(!negScifi.includes('modern, futuristic'));
+
+  const wf = buildNovaFurryWorkflow(foxPrompt, {
+    width: 832,
+    height: 1216,
+    steps: 28,
+    cfg: 4.5,
+    loraName: 'fur_fantasy_il.safetensors',
+    loraStrength: 0.8,
+    hiresFix: false,
+    sourceImageFilename: 'base_kael.webp',
+    denoise: 0.55,
+  });
+  assert.equal(wf[1].class_type, 'CheckpointLoaderSimple');
+  assert.equal(wf[1].inputs.ckpt_name, 'novaFurryXL_ilV180A.safetensors');
+  assert.equal(wf[3].class_type, 'LoraLoader');
+  assert.equal(wf[6].class_type, 'LoadImage');
+  assert.equal(wf[8].inputs.denoise, 0.55);
+  assert.equal(wf[8].inputs.cfg, 4.5);
+
+  const wfHires = buildNovaFurryWorkflow(foxPrompt, { width: 832, height: 1216, steps: 24, cfg: 4.5, hiresFix: true });
+  assert.equal(wfHires[11].class_type, 'LatentUpscaleBy');
+  assert.equal(wfHires[11].inputs.scale_by, 1.25);
+  assert.equal(wfHires[12].class_type, 'KSampler');
+  assert.equal(wfHires[12].inputs.denoise, 0.42);
+  setComfySettings({ provider: 'nova_furry_xl' });
+});
+
+test('proseToBooruTags, randomSpeciesCoat, and mature/transformation fallback choices work accurately', () => {
+  const booru = proseToBooruTags('Steam fills the bathhouse pool as Kael leans in for a kiss.', 'Aurelia Crossing', 'rain', 'kitsune');
+  assert.ok(booru.includes('hot springs'));
+  assert.ok(booru.includes('intimate pose'));
+  assert.ok(booru.includes('rain'));
+
+  const foxCoat = randomSpeciesCoat('Kitsune', () => 0.1);
+  const dragonCoat = randomSpeciesCoat('Drakkin', () => 0.1);
+  assert.ok(foxCoat.includes('fur'));
+  assert.ok(dragonCoat.includes('scales'));
+
+  const bathChoices = fallbackActionChoices(base(), 'Warm steam fills the velvet bathhouse pool as their tail brushes yours.');
+  assert.equal(bathChoices.length, 3);
+  assert.ok(bathChoices.some(c => c.check === 'persuasion' || c.check === 'performance'));
+
+  const tfChoices = fallbackActionChoices(base(), 'A crimson hex causes sleek fur and claws to spread across your arms.');
+  assert.equal(tfChoices.length, 3);
+  assert.ok(tfChoices.some(c => c.command.includes('transformation')));
+});
+
+test('furry SimAdventurers, duo scene prompts, and prose form detection align seamlessly', () => {
+  const world = buildOpenWorld(555);
+  assert.ok(world.simAdventurers.every(s => s.species && s.coat));
+  const sim = world.simAdventurers[0];
+  const duoScene = generateSceneImagePrompt(
+    `${sim.name} steps beside you by the tavern hearth.`,
+    'Vael',
+    'Aurelia Crossing',
+    'clear',
+    undefined,
+    'Kitsune',
+    '',
+    'russet-copper fur',
+    [sim],
+  );
+  assert.ok(duoScene.includes('duo, 2characters'));
+  assert.ok(duoScene.includes(sim.name));
+
+  const sysWithComp = buildSystemPrompt({ title: 'T', startPrompt: 'GM' }, base().character, { ...base(), companions: [sim] });
+  assert.ok(sysWithComp.includes(sim.species));
+
+  assert.equal(detectCharacterForm('Warm sleek fur coats your frame as claws click, shifting you into a velvet pantherid.'), 'velvet pantherid');
+  assert.equal(detectCharacterForm('Molten scales unfurl across your shoulders as you transform into a horned drakkin.'), 'horned drakkin');
+});
+
+test('Qwen4-Heretic sampling presets, <think> stripping, and furry races/transformations align', () => {
+  const deep = setQwenTuning({ mode: 'deep_campaign' });
+  assert.equal(deep.thinking, true);
+  const body = buildChatBody({ provider: 'qwen', model: 'Qwen4-35B-A3B', noThinking: true }, { messages: [] });
+  assert.equal(body.reasoning_effort, 'low');
+  assert.equal(body.chat_template_kwargs.enable_thinking, true);
+  assert.ok(body.max_tokens >= 2200);
+  setQwenTuning({ mode: 'furry_rp' });
+
+  const stripped = stripNarrativeArtifacts('<think>planning furry ambush</think>\nMoonlight spills through cedar branches.');
+  assert.equal(stripped, 'Moonlight spills through cedar branches.');
+  const partialThink = stripNarrativeArtifacts('Partial intro\n<think>still thinking');
+  assert.equal(partialThink, 'Partial intro');
+
+  const parsedTags = parseStateBlock('Tail flicks.\n<<<ARCANE_STATE_DELTA>>>\n{"imageTags":"1girl, furry, kitsune, moonlight"}');
+  assert.ok(parsedTags.updates.some(u => u.type === 'IMAGE_TAGS' && u.value.includes('kitsune')));
+
+  const races = getRaces().map(r => r.name);
+  for (const name of ['Kitsune', 'Wolfkin', 'Felinid', 'Drakkin', 'Stagkin', 'Aven']) {
+    assert.ok(races.includes(name), `missing furry race ${name}`);
+  }
+  assert.ok(findTransformationStage('velvet pantherid'));
+  assert.ok(findTransformationStage('horned drakkin'));
 });
 
 let passed = 0;

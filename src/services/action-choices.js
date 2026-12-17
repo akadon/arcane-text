@@ -2,6 +2,7 @@ import { inferCheck } from './dice-engine';
 import { SKILLS, getSkillModifier } from './character-systems';
 import { getConnectedLocations } from './world-graph';
 import { curseForCheck } from './curses';
+import { getTransformationSkillBonus } from './transformations';
 
 export function getChoiceOddsLabel(choice, state = {}) {
   const rawCheck = String(choice?.check || '').toLowerCase().replace(/\s+/g, '_');
@@ -12,11 +13,11 @@ export function getChoiceOddsLabel(choice, state = {}) {
   const expertise = state.skillExpertise || [];
   let bonus = null;
   if (SKILLS[rawCheck]) {
-    bonus = getSkillModifier(rawCheck, stats, prof, skillProfs, expertise);
+    bonus = getSkillModifier(rawCheck, stats, prof, skillProfs, expertise) + getTransformationSkillBonus(state.character, rawCheck);
   } else if (rawCheck === 'attack' || rawCheck === 'athletics') {
-    bonus = Math.floor(((stats.str || 10) - 10) / 2) + prof;
+    bonus = Math.floor(((stats.str || 10) - 10) / 2) + prof + getTransformationSkillBonus(state.character, 'athletics');
   } else if (rawCheck === 'flee' || rawCheck === 'acrobatics') {
-    bonus = Math.floor(((stats.dex || 10) - 10) / 2);
+    bonus = Math.floor(((stats.dex || 10) - 10) / 2) + getTransformationSkillBonus(state.character, 'acrobatics');
   } else if (rawCheck === 'defense') {
     bonus = Math.floor(((stats.con || 10) - 10) / 2);
   }
@@ -66,6 +67,7 @@ const STALLING_PATTERNS = [
   /^(?:study|read|observe)\s+(?:the\s+)?(?:signs|area|scene|room|surroundings|land|nearest\s+person(?:['’]s)?\s+intent)\b/i,
   /^study\s+(?:how|what|the\s+way)\b/i,
   /^(?:wait|pause|hesitate|linger|rest here|stay put|do nothing|stand still|keep\s+(?:a\s+)?watch|take\s+stock)\b/i,
+  /^(?:watch\s+and\s+wait|watch\s+for\s+a\s+moment|wait\s+and\s+see)\b/i,
   /^(?:reconsider|ponder|think about|reflect on|consider\s+(?:your\s+)?options)\b/i,
   /^(?:move\s+(?:carefully|quietly)|stand\s+(?:still|there)|stay\s+(?:put|here))\b/i,
   /^(?:ask\s+(?:around|a\s+direct\s+question|a\s+question)|listen\s+(?:at|for)|search\s+for\s+something\s+out\s+of\s+place|sense\s+for\s+a\s+magical\s+trace|see\s+what\s+happens)\b/i,
@@ -148,6 +150,22 @@ const KEYWORD_CHOICES = [
       { icon: '📜', label: 'Decode the key names and dates', command: 'read the writing for names, places, or hidden debts', check: 'history' },
       { icon: '✨', label: 'Trigger or dispel the rune', command: 'probe the inscription’s magic to unlock or neutralize it', check: 'arcana' },
       { icon: '👁', label: 'Expose the writer’s real motive', command: 'deduce who wrote this and what trap or bargain it hides', check: 'insight' },
+    ],
+  },
+  {
+    pattern: /\b(bathhouse|hot spring|pool|pillow|kiss|embrace|flirt|tease|heat|scent|bedchamber|massage|alcove|sensual|undress)\b/i,
+    choices: [
+      { icon: '💬', label: 'Lean into the chemistry', command: 'step close, match their playful warmth, and escalate the intimacy', check: 'persuasion' },
+      { icon: '🎭', label: 'Tease and test their limits', command: 'let your tail brush against them and turn the flirting into a bold dare', check: 'performance' },
+      { icon: '👁', label: 'Read the hidden tension', command: 'catch the subtle shift in their breathing and uncover what they truly crave', check: 'insight' },
+    ],
+  },
+  {
+    pattern: /\b(transform|hex|fur|muzzle|claws|scales|wings|shift|changeling|balm|elixir|feral)\b/i,
+    choices: [
+      { icon: '🐾', label: 'Embrace the shifting form', command: 'let the transformation surge freely through your body and test your new senses', check: 'survival' },
+      { icon: '✨', label: 'Channel the hex’s magic', command: 'weave the shifting arcane energy toward an advantage in the scene', check: 'arcana' },
+      { icon: '💪', label: 'Harness beastly instincts', command: 'use your claws, fangs, or heightened reflexes to command the moment', check: 'athletics' },
     ],
   },
 ];
@@ -421,7 +439,9 @@ function contextCandidates(state, narrative) {
     for (const choice of group.choices) add(choice);
   }
 
-  const items = (state.inventory || []).filter(item => item?.name && lower.includes(String(item.name).toLowerCase())).slice(0, 2);
+  const items = (state.inventory || [])
+    .filter(item => item?.identified !== false && item?.name && lower.includes(String(item.name).toLowerCase()))
+    .slice(0, 2);
   for (const item of items) {
     add({ icon: '🎒', label: `Use ${item.name} here`, command: `put ${item.name} to direct use on the scene`, check: 'investigation' });
   }

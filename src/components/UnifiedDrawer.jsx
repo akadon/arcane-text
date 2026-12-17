@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { useGame } from '../context/GameContext';
+import { GAMBIT_PRESETS, GUILD_RANKS, maxGambitSlotsForRank } from '../services/companions';
+import { spendFactionFavor } from '../services/factions';
+import { ASPIRATIONAL_SINKS } from '../services/salvage-forge';
 import CharacterSheet from './CharacterSheet';
 import Spellbook from './Spellbook';
 import Inventory from './Inventory';
@@ -31,7 +34,7 @@ function saveNotes(username, text) {
 }
 
 export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenRest, onOpenSave, onOpenOracle, onOpenContext }) {
-  const { state } = useGame();
+  const { state, dispatch } = useGame();
   const [heroView, setHeroView] = useState('sheet');
   const [chronicleView, setChronicleView] = useState('threads');
   const [notes, setNotes] = useState(() => loadNotes(state.username));
@@ -98,6 +101,44 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
 
               {chronicleView === 'threads' && (
                 <div className="chronicle-threads">
+                  {(state.timelineBranches || []).length > 0 && (
+                    <div className="clock-list">
+                      <span className="quest-section-label">Chronicle Timelines ({state.activeBranchId || 'main'})</span>
+                      <div className="timeline-branch-row">
+                        {state.timelineBranches.map(b => {
+                          const isCurrent = b.id === (state.activeBranchId || 'main');
+                          return (
+                            <button
+                              key={b.id}
+                              type="button"
+                              className={`btn-tiny${isCurrent ? ' active' : ''}`}
+                              disabled={state.loading || isCurrent || !b.snapshot}
+                              onClick={() => {
+                                dispatch('SWITCH_TIMELINE', b.id);
+                                setTimeout(() => dispatch('SET_TOAST', null), 2400);
+                              }}
+                            >
+                              {isCurrent ? '✓ Active' : 'Switch'}: {b.label} (T{b.turn})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {(state.vows || []).length > 0 && (
+                    <div className="clock-list">
+                      <span className="quest-section-label">Sworn Vows</span>
+                      {state.vows.map(vow => (
+                        <div key={vow.id} className="clock-card">
+                          <div className="clock-card-head">
+                            <strong>{vow.title}</strong>
+                            <span>{vow.progress}/{vow.max || 10}</span>
+                          </div>
+                          <div className="clock-bar"><i style={{ width: `${Math.min(100, ((vow.progress || 0) / (vow.max || 10)) * 100)}%` }} /></div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {(state.worldClocks || []).length > 0 && (
                     <div className="clock-list">
                       <span className="quest-section-label">Living World Clocks</span>
@@ -155,14 +196,91 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
                 <p>Ask yes/no fate questions whenever you want chance to decide a world detail.</p>
                 <button type="button" className="btn-ghost" onClick={onOpenOracle}>Open Oracle (Ctrl+O)</button>
               </div>
+              {(state.companions || []).length > 0 && (
+                <div className="camp-card">
+                  <h4>Party &amp; Gambits ({maxGambitSlotsForRank(state.guildRank)} slots)</h4>
+                  {state.companions.map(comp => (
+                    <div key={comp.name} className="camp-companion-row">
+                      <div>
+                        <strong>{comp.name}</strong> <small>{comp.class || 'Ally'} · {comp.preset || 'vanguard'}</small>
+                      </div>
+                      <select
+                        className="btn-tiny"
+                        value={comp.preset || 'vanguard'}
+                        onChange={(e) => {
+                          const preset = e.target.value;
+                          dispatch('UPDATE_COMPANION', { name: comp.name, preset, gambits: GAMBIT_PRESETS[preset] });
+                        }}
+                      >
+                        <option value="vanguard">Vanguard</option>
+                        <option value="healer">Healer</option>
+                        <option value="trickster">Trickster</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(state.unlockedSystems?.guild || (state.turn || 0) >= 3 || (state.resources?.gold || 0) >= 150) && (
+                <div className="camp-card">
+                  <h4>Guild Rank ({state.guildRank || 'Copper'} · {state.guildPoints || 0} pts)</h4>
+                  <p>{(GUILD_RANKS.find(r => r.rank === (state.guildRank || 'Copper')) || GUILD_RANKS[0]).perk}</p>
+                  {ASPIRATIONAL_SINKS.map(sink => {
+                    const owned = Boolean((state.safehouse?.upgrades || []).includes(sink.id) || (sink.id === 'aurelia_safehouse' && state.safehouse?.owned));
+                    return (
+                      <div key={sink.id} className="camp-faction-row">
+                        <span title={sink.desc}>{sink.name}</span>
+                        {owned ? (
+                          <span className="sink-owned">Owned</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-tiny"
+                            disabled={(state.resources?.gold || 0) < sink.cost}
+                            onClick={() => {
+                              if (owned || (state.resources?.gold || 0) < sink.cost) return;
+                              dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -sink.cost });
+                              dispatch('UPGRADE_SAFEHOUSE', { upgrade: sink.id, level: (state.safehouse?.level || 0) + 1 });
+                              dispatch('ADD_GUILD_POINTS', 15);
+                              dispatch('ADD_SYSTEM', { text: `Purchased ${sink.name} (${sink.cost} gp)! ${sink.desc}` });
+                            }}
+                          >
+                            {sink.cost} gp
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {(state.factions || []).length > 0 && (
                 <div className="camp-card">
-                  <h4>Regional Factions</h4>
+                  <h4>Regional Factions &amp; Pact Rituals</h4>
                   <div className="camp-factions">
                     {state.factions.map(f => (
                       <div key={f.id || f.name} className="camp-faction-row">
-                        <strong>{f.name}</strong>
-                        <span>Standing {f.standing >= 0 ? `+${f.standing}` : f.standing}</span>
+                        <div>
+                          <strong>{f.name}</strong>
+                          {f.clock && <small> · Clock {f.clock.progress}/{f.clock.max}</small>}
+                        </div>
+                        <div className="camp-faction-actions">
+                          <span>{f.standing >= 0 ? `+${f.standing}` : f.standing}</span>
+                          <button
+                            type="button"
+                            className="btn-tiny"
+                            disabled={(f.standing || 0) < 2}
+                            title="Spend 2 Standing to reveal an unseen Atlas lead via Pact Ritual"
+                            onClick={() => {
+                              const res = spendFactionFavor(f, 2, 'hidden Atlas lead');
+                              if (!res.ok) return;
+                              dispatch('SET_FACTION_STANDING', { name: f.name, standing: -2 });
+                              const unseen = Object.values(state.worldGraph?.nodes || {}).find(n => n.status === 'unseen');
+                              if (unseen) dispatch('REVEAL_ATLAS_NODE', { name: unseen.name });
+                              dispatch('ADD_SYSTEM', { text: `${res.message}${unseen ? ` Charted: ${unseen.name}.` : ''}` });
+                            }}
+                          >
+                            Pact (2)
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

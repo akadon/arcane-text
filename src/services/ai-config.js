@@ -1,4 +1,36 @@
+import { getProviderCapabilities, QWEN_TUNING_PRESETS } from './ai-adapters';
+
 const DEFAULT_PROVIDER = 'qwen';
+const QWEN_TUNING_KEY = 'at_qwen_tuning';
+
+export function getQwenTuning() {
+  const fallback = { mode: 'furry_rp', ...QWEN_TUNING_PRESETS.furry_rp };
+  try {
+    const stored = JSON.parse(localStorage.getItem(QWEN_TUNING_KEY) || '{}');
+    const preset = QWEN_TUNING_PRESETS[stored.mode] || QWEN_TUNING_PRESETS.furry_rp;
+    return {
+      ...preset,
+      mode: preset.id,
+      ...(typeof stored.temperature === 'number' ? { temperature: stored.temperature } : {}),
+      ...(typeof stored.presence_penalty === 'number' ? { presence_penalty: stored.presence_penalty } : {}),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function setQwenTuning(patch = {}) {
+  const prev = getQwenTuning();
+  const mode = patch.mode && QWEN_TUNING_PRESETS[patch.mode] ? patch.mode : prev.mode;
+  const base = QWEN_TUNING_PRESETS[mode] || QWEN_TUNING_PRESETS.furry_rp;
+  const next = {
+    mode,
+    temperature: typeof patch.temperature === 'number' ? patch.temperature : (patch.mode ? base.temperature : prev.temperature),
+    presence_penalty: typeof patch.presence_penalty === 'number' ? patch.presence_penalty : (patch.mode ? base.presence_penalty : prev.presence_penalty),
+  };
+  try { localStorage.setItem(QWEN_TUNING_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  return getQwenTuning();
+}
 
 // Every provider speaks the OpenAI chat-completions shape. Local providers get a
 // placeholder key because their servers ignore the header. `local` marks an
@@ -13,7 +45,7 @@ export const PROVIDERS = {
     apiKey: 'local',
     local: true,
     noThinking: true,
-    description: 'Local Qwen4 server on 127.0.0.1:8080 (start it with G:\\start-model.bat)',
+    description: 'Local Qwen4-Heretic (Basalt-Ada) on 127.0.0.1:8080 (npm run qwen)',
   },
   ollama: {
     label: 'Ollama (Local)',
@@ -118,18 +150,29 @@ export function setApiKey(key) { setModelConfig({ apiKey: key }); }
 // `/llm/v1/chat/completions` -> `{ origin: <page origin>, base: '/llm' }`, so a
 // probe follows the same proxy prefix the chat request uses.
 function splitEndpoint(baseUrl) {
-  const u = new URL(baseUrl, window.location.href);
+  const fallbackOrigin = (typeof window !== 'undefined' && window.location?.href) || 'http://localhost';
+  const u = new URL(baseUrl, fallbackOrigin);
   const marker = u.pathname.indexOf('/v1/');
   const base = marker >= 0 ? u.pathname.slice(0, marker) : u.pathname.replace(/\/+$/, '');
   return { origin: u.origin, base };
 }
 
+let cachedServerService = null;
+
+export function getCachedServerService() {
+  return cachedServerService;
+}
+
+export function setCachedServerService(service) {
+  cachedServerService = service ? String(service).toLowerCase() : null;
+}
+
 // Probe the local endpoint behind the active config. Qwen/Basalt exposes
 // /health; Ollama and LM Studio expose /v1/models. A short timeout keeps the
 // settings panel responsive when nothing is running.
-export async function checkServerStatus({ baseUrl, provider, apiKey } = {}) {
+export async function checkServerStatus({ baseUrl, url: altUrl, provider, apiKey } = {}) {
   const cfg = getConfig();
-  const url = baseUrl || cfg.baseUrl;
+  const url = baseUrl || altUrl || cfg.baseUrl;
   const id = provider || cfg.provider;
   const key = apiKey !== undefined ? apiKey : cfg.apiKey;
   if (!url) return { online: false, reason: 'no endpoint configured' };
@@ -140,7 +183,8 @@ export async function checkServerStatus({ baseUrl, provider, apiKey } = {}) {
       const health = await fetch(`${origin}${base}/health`, { signal: AbortSignal.timeout(2500) });
       if (health.ok) {
         const data = await health.json().catch(() => ({}));
-        return { online: true, model: data.model, loaded: data.loaded, context: data.max_context ?? data.context ?? null };
+        if (data.service) setCachedServerService(data.service);
+        return { online: true, service: data.service || null, model: data.model, loaded: data.loaded, context: data.max_context ?? data.context ?? null };
       }
     }
     const res = await fetch(`${origin}${base}/v1/models`, { headers, signal: AbortSignal.timeout(2500) });
@@ -169,10 +213,34 @@ export async function detectLocalProvider() {
 
 // Shared request body: local Qwen models think by default and a short
 // max_tokens would be consumed by the reasoning pass, leaving empty content.
-export function buildChatBody(config, { messages, temperature = 0.8, max_tokens = 600, stream = false } = {}) {
-  const body = { model: config.model, messages, temperature, max_tokens };
+export function buildChatBody(config, { messages, temperature = 0.8, max_tokens = 600, stream = false, respectCallerParams = false } = {}) {
+  const caps = getProviderCapabilities(config.provider);
+  const tuning = config.provider === 'qwen' ? getQwenTuning() : null;
+  const finalTemp = (!respectCallerParams && tuning) ? tuning.temperature : temperature;
+  const finalMaxTokens = (!respectCallerParams && tuning) ? Math.max(max_tokens, tuning.minTokens || 600) : max_tokens;
+  const body = { model: config.model, messages, temperature: finalTemp, max_tokens: finalMaxTokens };
   if (stream) body.stream = true;
-  if (config.noThinking) {
+  const isBasalt = cachedServerService === 'basalt';
+  if (!isBasalt && (config.provider === 'qwen' || caps.supportsKvSlotSave)) {
+    body.cache_prompt = true;
+    body.id_slot = 0;
+  }
+  if (caps.supportsMinP && caps.defaults?.min_p !== undefined) {
+    body.min_p = caps.defaults.min_p;
+  }
+  if (caps.supportsTopK && (tuning?.top_k ?? caps.defaults?.top_k) !== undefined) {
+    body.top_k = tuning?.top_k ?? caps.defaults.top_k;
+  }
+  if (!respectCallerParams && (tuning?.top_p ?? caps.defaults?.top_p) !== undefined) {
+    body.top_p = tuning?.top_p ?? caps.defaults.top_p;
+  }
+  if (!respectCallerParams && (tuning?.presence_penalty ?? caps.defaults?.presence_penalty) !== undefined) {
+    body.presence_penalty = tuning?.presence_penalty ?? caps.defaults.presence_penalty;
+  }
+  if (config.provider === 'qwen' && tuning?.thinking && !respectCallerParams) {
+    body.reasoning_effort = tuning.reasoning_effort || 'low';
+    body.chat_template_kwargs = { enable_thinking: true };
+  } else if (config.noThinking || (tuning && tuning.thinking === false) || (config.provider === 'qwen' && respectCallerParams)) {
     body.reasoning_effort = 'none';
     body.chat_template_kwargs = { enable_thinking: false };
   }
@@ -213,7 +281,7 @@ function _saveUsage({ promptTokens, completionTokens, requests, modelCosts }) {
 export function estimateCost(model, promptTokens, completionTokens) {
   const modelKey = Object.keys(PRICING).find(k => model && model.includes(k));
   if (!modelKey) {
-    const isLocal = model && (model.includes('llama') || model.includes('local') || model.includes('mistral') || model.includes('phi') || model.includes('Qwen'));
+    const isLocal = model && /llama|local|mistral|phi|qwen/i.test(model);
     if (isLocal) return 0;
     return null;
   }
@@ -266,7 +334,7 @@ export async function apiCall(messages, { temperature = 0.8, max_tokens = 600 } 
     const res = await fetch(config.baseUrl, {
       method: 'POST',
       headers: buildHeaders(config),
-      body: JSON.stringify(buildChatBody(config, { messages, temperature, max_tokens })),
+      body: JSON.stringify(buildChatBody(config, { messages, temperature, max_tokens, respectCallerParams: true })),
       signal: controller.signal,
     });
     clearTimeout(timeout);

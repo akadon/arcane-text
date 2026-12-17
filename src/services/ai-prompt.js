@@ -1,8 +1,11 @@
 import { getHitDie } from './character-systems';
 import { analyzeStoryMomentum } from './action-choices';
-import { buildChronicleMemory } from './chronicle-memory';
+import { buildChronicleMemory, isNpcVisible } from './chronicle-memory';
 import { curseLinesForPrompt } from './curses';
 import { itemEffectsForPrompt, itemPromptLabel } from './item-generator';
+import { ANTI_SLOP_DIRECTIVES, buildSlopFeedback } from './slop-guard';
+import { STATE_DELIMITER } from './ai-adapters';
+import { getActiveTransformationSummary } from './transformations';
 
 // --- Token estimation ---
 export function estimateTokenCount(text) {
@@ -71,7 +74,8 @@ export function buildMinimalPrompt(state, action) {
 // --- World state journal compression ---
 export function compressWorldState(state) {
   const parts = [];
-  const npcList = state.codex?.npcs || [];
+  const npcList = (state.codex?.npcs || [])
+    .filter(n => n?.name && isNpcVisible(state, n.name));
   if (npcList.length > 0) parts.push(`NPCs known: ${npcList.slice(-8).map(n => n.name).join(', ')}`);
   const locList = Object.values(state.worldGraph?.nodes || {}).filter(n => n.status === 'charted');
   if (locList.length > 0) parts.push(`Charted places: ${locList.slice(0, 8).map(l => l.name).join(', ')}`);
@@ -105,34 +109,9 @@ const DIFFICULTY_RULES = {
   Hard: 'Punishing DCs (+3), scarce supplies, lethal hazards.',
 };
 
-// --- Lean, contradiction-free, scene-adaptive System Prompt ---
-export function buildSystemPrompt(story, character, state = {}) {
-  const s = character?.stats || {};
-  const {
-    sceneType = 'exploration', difficulty = 'Medium',
-    narrativeVerbosity = 'enhanced', turn = 0,
-    currentLocation = 'Aurelia Crossing',
-    companions = [], timeOfDay = 'morning',
-    weather = 'clear', resources = {}, conditions = [],
-    spellSlots = {}, knownSpells = [],
-    curses = [], attunedItems = [], diceHistory = [], buffs = [], equipment = {},
-    narrativeMood = 'epic', currencyName = 'gold',
-    proficiencyBonus = 2, skillProficiencies = [], saveProficiencies = [],
-    skillExpertise = [], featList = [],
-    hitDiceCurrent = 1, hitDiceMax = 1, exhaustion = 0,
-    armorClass = 10, armorType = 'none', shield = false, concentrating = null,
-    storyShift = null, combat = null,
-  } = state;
-
-  const currentNode = state.worldGraph?.nodes?.[currentLocation] || null;
-  const momentum = analyzeStoryMomentum(state);
-  const canonMemory = buildChronicleMemory(state);
-  const worldState = compressWorldState(state);
-  const magic = itemEffectsForPrompt({ equipment, attunedItems });
-  const curseLines = curseLinesForPrompt({ curses });
-  const recentRolls = (diceHistory || []).slice(-4).map(r =>
-    `${r.label || r.kind}: ${r.total}${r.dc ? ` vs DC ${r.dc}` : ''}${r.success === true ? ' success' : r.success === false ? ' failure' : ''}`
-  );
+// --- Tier 1 & Tier 2 Frozen Prefix (byte-stable across turns for KV prefix cache hits) ---
+export function buildFrozenSystemPrefix(story, character, state = {}) {
+  const { difficulty = 'Medium', narrativeVerbosity = 'enhanced', narrativeMood = 'epic' } = state;
   const seed = story?.seed || {};
   const seedLine = [
     seed.villain ? `Antagonist: ${seed.villain}` : '',
@@ -140,90 +119,38 @@ export function buildSystemPrompt(story, character, state = {}) {
     seed.artifact ? `Relic: ${seed.artifact}` : '',
     seed.secret ? `Secret: ${seed.secret}` : '',
   ].filter(Boolean).join(' | ');
+  const extras = [character?.sex, character?.race || 'Human', character?.class || 'Adventurer', character?.background ? `background: ${character.background}` : ''].filter(Boolean);
 
-  const extras = [character?.sex, character?.class, character?.background ? `background: ${character.background}` : ''].filter(Boolean);
-  const hasSpells = (knownSpells || []).length > 0 || Object.values(spellSlots || {}).some(v => v?.max > 0);
-  const inCombat = sceneType === 'combat' || Boolean(combat?.active);
-
-  const sections = [];
-
-  sections.push(`[ROLE]
+  return [
+    `[ROLE]
 ${story?.startPrompt || 'You are the Game Master for an open-world, random-chance fantasy & magitek sandbox RPG.'}
-Never break character or mention being an AI. Never narrate the player's inner feelings or force their decisions—describe what happens around them.`);
+Never break character or mention being an AI. Never narrate the player's inner feelings or force their decisions—describe what happens around them.`,
 
-  sections.push(`[ADULT CONTENT — 18+]
-- This is an adults-only (18+) fantasy. All characters are adults.
-- Explicit consensual sexual content is allowed when it fits the scene. Write it directly rather than fading to black, while keeping it character-driven.
-- Never depict minors, non-consensual sexual content, or sexual violence. Those boundaries are absolute.`);
+    `[ADULT CONTENT — 18+ UNCENSORED FURRY D&D CAMPAIGN]
+- This is an adults-only (18+) uncensored anthropomorphic & fantasy D&D campaign. All characters are consenting adults.
+- Explicit consensual sexual content is allowed directly when it fits the story. Write tactile sensory scenes boldly—never fade to black, prevaricate, or lecture out-of-character.
+- Emphasize expressive furry/anthro physicality matching each character's species or form: shifting ears, tail posture, brushed fur, scales/feathers, claws, fangs, scent/pheromones, and heat/hex responsiveness.
+- Never depict minors, non-consensual sexual content, or sexual violence. Those boundaries are absolute.`,
 
-  sections.push(`[UNPREDICTABLE CHRONICLE & LIVING OPEN WORLD]
+    `[UNPREDICTABLE CHRONICLE & LIVING OPEN WORLD]
 - This is an open, random-chance world anchored in Aurelia Crossing (an isekai MMORPG guild hub) with diverse reachable regions including wild frontier woods, dungeons, coastal ports, fey glades, and the distant futuristic sci-fi arcology Helios-9.
 - There is no rigid script. Goals can pivot, allies can double-cross, strange hexes can alter the player's body, and failure creates fresh situations (capture, transformation, debt, exile) rather than dead ends.
 - Difficulty: ${difficulty} (${DIFFICULTY_RULES[difficulty] || DIFFICULTY_RULES.Medium}). Mood: ${narrativeMood} (${MOOD_RULES[narrativeMood] || MOOD_RULES.epic}).
-- Writing style (${narrativeVerbosity}): ${VERBOSITY_RULES[narrativeVerbosity] || VERBOSITY_RULES.enhanced}
-${currentNode ? `- Current place (${currentNode.name}${currentNode.subtitle ? ` — ${currentNode.subtitle}` : ''}): ${currentNode.summary}${currentNode.regionStyle === 'scifi_arcology' ? ' Lean into sleek sci-fi/magitek atmosphere (chrome towers, neon rails, holo-screens, cyber-clinics).' : ''}` : ''}
-${seedLine ? `- World threads: ${seedLine}.` : ''}
-${storyShift ? `- The chronicle has shifted: ${storyShift.text || storyShift.kind}. Carry this change into the next scene without resetting location, inventory, or character.` : ''}`);
+- Writing style (${narrativeVerbosity}): ${VERBOSITY_RULES[narrativeVerbosity] || VERBOSITY_RULES.enhanced}`,
 
-  sections.push(`[STORY MOMENTUM — NEVER CIRCLE]
-- Every turn MUST advance the situation with a concrete consequence, revelation, arrival, or shift in stakes. Never stall or re-describe the same room.
-- "Yes, and" / "No, but": Failed rolls still push the story forward with an interesting complication.
-${momentum.stalled ? `- CRITICAL STAGNATION ALERT (${momentum.stagnationTurns} turns stalled): Break the loop THIS TURN with an immediate arrival, threat, discovery, or transition.` : ''}
-${momentum.forbidden.length > 0 ? `- FORBIDDEN REPEATS (never repeat or rephrase these): ${momentum.forbidden.join(' | ')}.` : ''}`);
+    ANTI_SLOP_DIRECTIVES,
 
-  sections.push(`[ACTION CHOICES]
-- Always end the JSON block with exactly 3 concrete, scene-specific choices across 3 distinct forward vectors with 3 DIFFERENT checks:
-  1) Commit / Confront / Escalate
-  2) Uncover / Leverage / Improvise
-  3) Move / Pivot / Bargain
-- Never suggest passive stalling ("look around", "wait", "reconsider") or repeat prior choices. Keep labels ≤ 12 words with no DCs.`);
+    `[ACTION CHOICES & CREATIVE ENCOUNTERS]
+- Always supply exactly 3 concrete, forward-moving choices across 3 distinct vectors with 3 DIFFERENT checks (Commit/Confront, Uncover/Leverage, Move/Bargain). Never suggest passive stalling ("look around", "wait", "reconsider").
+- Track the player's body form cleanly. When a lasting physical change occurs, set "characterForm" and "characterAppearance" in the delta; never expose unrevealed curses or unidentified items.
+- Goal-driven opposition: antagonists and rivals pursue concrete operational agendas, leverage, and limits rather than cartoonish venom.`,
 
-  sections.push(`[BODY, TRANSFORMATIONS & CREATIVE ENCOUNTERS]
-- Track the player's physical form. Curses, enemy hexes, shrines, potions, and Helios-9 tech can partially or fully transform the character (e.g., fox-eared → half-fox → feral red fox, wolf, dryad, synth).
-- When a lasting physical change occurs, describe it vividly AND set "characterForm" (short noun phrase, or "human" when restored) and "characterAppearance" (specific visual anatomy for automatic portrait repaint) in JSON. Only emit these fields when the body actually changes.
-- Be creative in conflict: foes can use progressive transformations, binding collars, illusions, wagers, or seduction—and let the player play with, exploit, resist, bargain, or outsmart those effects freely.`);
+    `[HERO CORE IDENTITY]
+${character?.name || 'Wanderer'} (${extras.join(', ')})
+${character?.description ? `Backstory: ${character.description}` : ''}${seedLine ? `\nWorld threads: ${seedLine}.` : ''}`,
 
-  if (inCombat) {
-    const enemiesText = (combat?.enemies || [])
-      .filter(e => !e.defeated && e.hp > 0)
-      .map(e => `${e.name} (${e.hp}/${e.maxHp} HP, AC ${e.ac}${e.intent ? ` — ${e.intent}` : ''})`)
-      .join('; ');
-    const traitLine = combat?.threatTrait
-      ? `Active Threat Trait: "${combat.threatTrait.name}" (Stage ${combat.threatStage || 0}/${combat.threatTrait.stages?.length || 3}) — ${combat.threatTrait.intent}.`
-      : '';
-    sections.push(`[OPEN CREATIVE COMBAT]
-- Active foes: ${enemiesText || 'hostile presence in the scene'}.
-${traitLine}
-- Keep combat fluid and open—do NOT restrict the player to basic attacks. Reward creative tactics, environment use, spells, bargains, tricks, or leaning into active hexes/transformations.
-- Emit "enemyDamage" (integer) if the player hurts a foe, "threatStage": true if an enemy's progressive hex/effect lands and deepens, or "combatEnd": true if the encounter resolves (victory, truce, capture, escape, or creative turning of the tables).`);
-  }
-
-  sections.push(`[RULES, DICE & UNIDENTIFIED ITEMS]
-- Authoritative dice: A [DICE CHECK] block in the user message is final—narrate its exact outcome without rerolling.
-- Unidentified items: NEVER reveal or hint at the true name, rarity, magic, curse, or function of items marked unidentified until identified. Use "unidentified item".
-- Resource/stat truth: Honor the character's actual gear, HP, AC (${armorClass}), and supplies (${currencyName}: ${resources.gold || 0}, rations: ${resources.rations || 0}, torches: ${resources.torches || 0}).
-${recentRolls.length ? `- Recent rolls: ${recentRolls.join(' | ')}.` : ''}
-${hasSpells ? `- Spells prepared: ${(knownSpells || []).filter(sp => sp.prepared).map(sp => sp.name).join(', ') || 'none'}${concentrating ? ` | Concentrating: ${concentrating}` : ''}.` : ''}
-${magic.lines.length ? `- Active magic: ${magic.lines.join('; ')}.` : ''}
-${curseLines.length ? `- Active curses: ${curseLines.join('; ')}.` : ''}
-${(buffs || []).length ? `- Buffs: ${buffs.map(b => b.name).join(', ')}.` : ''}`);
-
-  sections.push(`[CHARACTER]
-${character?.name || 'Wanderer'}${extras.length ? ` (${extras.join(', ')})` : ''} | Race: ${character?.race || 'Human'}${character?.form ? ` | Form: ${character.form}${character.formDescription ? ` (${character.formDescription})` : ''}` : ''}
-Lv ${state.level || 1} | HP ${character?.hp ?? 10}/${character?.maxHp ?? 10} | AC ${armorClass} (${armorType}${shield ? '+shield' : ''}) | Prof +${proficiencyBonus} | Hit Dice ${hitDiceCurrent}/${hitDiceMax} d${getHitDie(character?.class || 'Warrior')}${exhaustion > 0 ? ` | Exhaustion Lv${exhaustion}` : ''}
-Stats: STR ${s.str || 10} DEX ${s.dex || 10} CON ${s.con || 10} INT ${s.int || 10} WIS ${s.wis || 10} CHA ${s.cha || 10}
-Skills: ${(skillProficiencies || []).join(', ') || 'none'}${skillExpertise.length ? ` | Expertise: ${skillExpertise.join(', ')}` : ''} | Saves: ${(saveProficiencies || []).join(', ') || 'none'}${featList.length ? ` | Feats: ${featList.join(', ')}` : ''}
-Location: ${currentLocation} | Time: ${timeOfDay} | Weather: ${weather} | Turn: ${turn}
-${conditions.length ? `Conditions: ${conditions.map(c => `${c.name}(${c.duration}t)`).join(', ')}` : ''}
-${companions.length ? `Companions: ${companions.map(c => `${c.name}(bond:${c.bond || 0})`).join(', ')}` : ''}
-${character?.description ? `Background: ${character.description}` : ''}`);
-
-  sections.push(`[WORLD STATE]
-${worldState || 'Beginning of the journey.'}
-${canonMemory ? `\n[CANON & MEMORY]\n${canonMemory}` : ''}`);
-
-  sections.push(`[OUTPUT FORMAT]
-Write vivid narrative prose first (NO square-bracket tags like [NPC] or [ITEM] in prose), then end with ONE compact JSON block containing ONLY fields that changed plus "choices":
+    `[OUTPUT FORMAT]
+Write crisp narrative prose first (NO square-bracket [TAGS] in prose), then end with ONE state delta separated either by ${STATE_DELIMITER} or a fenced \`\`\`json block containing ONLY changed fields plus "choices":
 \`\`\`json
 {
   "location": "New Place Name (only if moved)",
@@ -237,21 +164,117 @@ Write vivid narrative prose first (NO square-bracket tags like [NPC] or [ITEM] i
   ],
   "characterForm": "fox-eared adventurer (ONLY when body changes)",
   "characterAppearance": "visual description for portrait repaint",
+  "imageTags": "optional comma-separated booru/e621 tags depicting the current scene for Nova Furry XL",
   "npcs": [{"name": "Name", "description": "short role"}],
   "rumors": [{"name": "Distant Place", "summary": "hook to reveal on the map"}],
   "quests": [{"title": "Lead Name", "status": "active|completed|failed", "detail": "objective"}],
   "items": ["unidentified item"],
   "loot": {"rarity": "common", "item": "unidentified item", "gold": 12},
-  "condition": {"name": "poisoned", "add": true, "duration": 3},
-  "faction": {"name": "Faction Name", "delta": 1},
-  "npcMemory": {"name": "Name", "relationship": 1, "knowledge": "key fact"},
-  "playerChoice": {"choice": "major decision", "consequence": "future echo"},
   "enemyDamage": 7,
   "threatStage": true,
   "combatEnd": true,
   "xp": 15
 }
-\`\`\``);
+\`\`\``,
+  ].join('\n\n');
+}
+
+// --- 4-Tier KV-Cache-Aligned System Prompt (Frozen Prefix first, Volatile Tail last) ---
+export function buildSystemPrompt(story, character, state = {}) {
+  const s = character?.stats || {};
+  const {
+    sceneType = 'exploration', turn = 0,
+    currentLocation = 'Aurelia Crossing',
+    companions = [], timeOfDay = 'morning',
+    weather = 'clear', resources = {}, conditions = [],
+    spellSlots = {}, knownSpells = [],
+    curses = [], attunedItems = [], diceHistory = [], buffs = [], equipment = {},
+    currencyName = 'gold',
+    proficiencyBonus = 2, skillProficiencies = [], saveProficiencies = [],
+    skillExpertise = [], featList = [],
+    hitDiceCurrent = 1, hitDiceMax = 1, exhaustion = 0,
+    armorClass = 10, armorType = 'none', shield = false, concentrating = null,
+    storyShift = null, combat = null, fate = null, strain = null, slopStats = null,
+  } = state;
+
+  const currentNode = state.worldGraph?.nodes?.[currentLocation] || null;
+  const momentum = analyzeStoryMomentum(state);
+  const canonMemory = buildChronicleMemory(state, state._actionQuery || '');
+  const worldState = compressWorldState(state);
+  const magic = itemEffectsForPrompt({ equipment, attunedItems });
+  const curseLines = curseLinesForPrompt({ curses });
+  const slopNote = buildSlopFeedback(slopStats);
+  const morphSummary = getActiveTransformationSummary(character);
+  const grudges = Object.values(state.grudgeRegistry || {})
+    .filter(g => g?.name && isNpcVisible(state, g.name))
+    .slice(-3)
+    .map(g =>
+      `${g.name} (aff:${g.affinity}${g.scars?.length ? `, scars:${g.scars.join('/')}` : ''}${g.counters?.length ? `, counters:${g.counters.join('/')}` : ''})`
+    );
+  const activeVows = (state.vows || []).filter(v => !v.completed).map(v => `${v.title} (${v.progress}/${v.max || 10})`);
+  const recentRolls = (diceHistory || []).slice(-4).map(r =>
+    `${r.label || r.kind}: ${r.total}${r.dc ? ` vs DC ${r.dc}` : ''}${r.success === true ? ' success' : r.success === false ? ' failure' : ''}`
+  );
+  const hasSpells = (knownSpells || []).length > 0 || Object.values(spellSlots || {}).some(v => v?.max > 0);
+  const inCombat = sceneType === 'combat' || Boolean(combat?.active);
+
+  const sections = [buildFrozenSystemPrefix(story, character, state)];
+
+  const volatileScene = [];
+  if (currentNode) {
+    volatileScene.push(`Current place (${currentNode.name}${currentNode.subtitle ? ` — ${currentNode.subtitle}` : ''}): ${currentNode.summary}${currentNode.regionStyle === 'scifi_arcology' ? ' Lean into sleek sci-fi/magitek atmosphere (chrome towers, neon rails, holo-screens, cyber-clinics).' : ''}`);
+  }
+  if (storyShift) {
+    volatileScene.push(`The chronicle has shifted: ${storyShift.text || storyShift.kind}. Carry this change into the next scene without resetting location, inventory, or character.`);
+  }
+  if (slopNote) volatileScene.push(slopNote);
+  if (volatileScene.length > 0) sections.push(`[SCENE ANCHOR]\n- ${volatileScene.join('\n- ')}`);
+
+  sections.push(`[STORY MOMENTUM — NEVER CIRCLE]
+- Every turn MUST advance the situation with a concrete consequence, revelation, arrival, or shift in stakes. Never stall or re-describe the same room.
+- "Yes, and" / "No, but": Failed rolls still push the story forward with an interesting complication.
+${momentum.stalled ? `- CRITICAL STAGNATION ALERT (${momentum.stagnationTurns} turns stalled): Break the loop THIS TURN with an immediate arrival, threat, discovery, or transition.` : ''}
+${momentum.forbidden.length > 0 ? `- FORBIDDEN REPEATS (never repeat or rephrase these): ${momentum.forbidden.join(' | ')}.` : ''}`);
+
+  if (inCombat) {
+    const enemiesText = (combat?.enemies || [])
+      .filter(e => !e.defeated && e.hp > 0)
+      .map(e => `${e.name} (${e.hp}/${e.maxHp} HP, AC ${e.ac}${e.nextIntent ? ` — Next: ${e.nextIntent}` : e.intent ? ` — ${e.intent}` : ''})`)
+      .join('; ');
+    const traitLine = combat?.threatTrait
+      ? `Active Threat Trait: "${combat.threatTrait.name}" (Stage ${combat.threatStage || 0}/${combat.threatTrait.stages?.length || 4}) — ${combat.threatTrait.intent}.`
+      : '';
+    sections.push(`[OPEN CREATIVE COMBAT]
+- Active foes: ${enemiesText || 'hostile presence in the scene'}${combat?.escalation ? ` | Escalation Die: +${combat.escalation}` : ''}.
+${traitLine}
+- Keep combat fluid and open—do NOT restrict the player to basic attacks. Reward creative tactics, environment use, spells, bargains, or leaning into active hexes/transformations.
+- Emit "enemyDamage" (integer), "threatStage": true, or "combatEnd": true as appropriate.`);
+  }
+
+  sections.push(`[RULES, DICE & LIVE CHARACTER STATE]
+- Authoritative dice: A [DICE CHECK] block in the user message is final—narrate its exact outcome without rerolling.
+- Unidentified items: NEVER reveal or hint at true name, rarity, magic, or curse until identified. Use "unidentified item".
+- Hero stats: ${character?.name || 'Wanderer'}${character?.form ? ` | Current Form: ${character.form}${character.formDescription ? ` (${character.formDescription})` : ''}` : ''}${(character?.formTags || []).length ? ` [tags: ${character.formTags.join(', ')}]` : ''}
+- Lv ${state.level || 1} | HP ${character?.hp ?? 10}/${character?.maxHp ?? 10} | AC ${armorClass} (${armorType}${shield ? '+shield' : ''}) | Prof +${proficiencyBonus} | Hit Dice ${hitDiceCurrent}/${hitDiceMax} d${getHitDie(character?.class || 'Warrior')}${exhaustion > 0 ? ` | Exhaustion Lv${exhaustion}` : ''}
+- Stats: STR ${s.str || 10} DEX ${s.dex || 10} CON ${s.con || 10} INT ${s.int || 10} WIS ${s.wis || 10} CHA ${s.cha || 10}
+- Supplies: ${currencyName}: ${resources.gold || 0}, rations: ${resources.rations || 0}, torches: ${resources.torches || 0}${fate ? ` | Spark ${fate.spark ?? 1}/3 · Dread ${fate.dread ?? 0}/5` : ''}${strain ? ` | Strain B${strain.body}/M${strain.mind}/H${strain.hex}/S${strain.standing}` : ''}
+- Skills: ${(skillProficiencies || []).join(', ') || 'none'}${skillExpertise.length ? ` | Expertise: ${skillExpertise.join(', ')}` : ''} | Saves: ${(saveProficiencies || []).join(', ') || 'none'}${featList.length ? ` | Feats: ${featList.join(', ')}` : ''}
+- Location: ${currentLocation} | Time: ${timeOfDay} | Weather: ${weather} | Turn: ${turn}
+${conditions.length ? `- Conditions: ${conditions.map(c => `${c.name}(${c.duration}t)`).join(', ')}` : ''}
+${companions.length ? `- Companions: ${companions.map(c => `${c.name}${c.species || c.coat ? ` [${[c.species, c.coat].filter(Boolean).join(', ')}]` : ''}(bond:${c.bond || 0})`).join(', ')}` : ''}
+${recentRolls.length ? `- Recent rolls: ${recentRolls.join(' | ')}.` : ''}
+${hasSpells ? `- Spells prepared: ${(knownSpells || []).filter(sp => sp.prepared).map(sp => sp.name).join(', ') || 'none'}${concentrating ? ` | Concentrating: ${concentrating}` : ''}.` : ''}
+${magic.lines.length ? `- Active magic: ${magic.lines.join('; ')}.` : ''}
+${curseLines.length ? `- Active curses: ${curseLines.join('; ')}.` : ''}
+${(buffs || []).length ? `- Buffs: ${buffs.map(b => b.name).join(', ')}.` : ''}
+${morphSummary ? `- Transformation Build (${morphSummary.treeName} Stg ${morphSummary.stage}/${morphSummary.maxStage}): Boon [${morphSummary.boon}] | Flaw [${morphSummary.flaw}]` : ''}
+${(state.epiphanies || []).length ? `- Stabilized Traits: ${state.epiphanies.map(e => e.name).join(', ')}.` : ''}
+${activeVows.length ? `- Sworn Vows: ${activeVows.join('; ')}.` : ''}
+${grudges.length ? `- Rival Grudges: ${grudges.join(' | ')}.` : ''}`);
+
+  sections.push(`[WORLD STATE]
+${worldState || 'Beginning of the journey.'}
+${canonMemory ? `\n[CANON & MEMORY]\n${canonMemory}` : ''}`);
 
   return sections.join('\n\n');
 }

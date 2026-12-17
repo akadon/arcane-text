@@ -1,5 +1,6 @@
 import { useGame } from '../context/GameContext';
 import { characterPortraitSignature } from '../services/media';
+import { useMediaSrc } from '../hooks/useMediaSrc';
 
 const TYPE_ICON = {
   weapon: '⚔', armor: '🛡', consumable: '🧪', quest: '📜', misc: '✦',
@@ -25,7 +26,7 @@ export default function MmoSidebar({ openPanel }) {
   const hpPct = Math.max(0, Math.min(100, ((character.hp || 0) / Math.max(1, character.maxHp || 1)) * 100));
   const xpNext = Math.max(1, (state.level || 1) * 100);
   const xpPct = Math.max(0, Math.min(100, ((state.xp || 0) / xpNext) * 100));
-  const portrait = state.characterPortrait?.url;
+  const portrait = useMediaSrc(state.characterPortrait);
   const portraitStale = portrait && state.characterPortrait?.promptSignature !== characterPortraitSignature(character);
   const portraitFallback = (character.class || '⚔').slice(0, 1).toUpperCase();
   const location = state.currentLocation || 'Aurelia Crossing';

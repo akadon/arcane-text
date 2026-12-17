@@ -18,17 +18,17 @@ export const SKILL_LABELS = Object.fromEntries(
 // Standard 5e difficulty classes.
 export const DCS = { very_easy: 5, easy: 10, medium: 15, hard: 20, very_hard: 25, nearly_impossible: 30 };
 
-export function rollDie(sides = 20) {
-  return Math.floor(Math.random() * sides) + 1;
+export function rollDie(sides = 20, random = Math.random) {
+  return Math.floor(random() * sides) + 1;
 }
 
 export function abilityMod(score) {
   return Math.floor(((score ?? 10) - 10) / 2);
 }
 
-export function rollD20({ mode = 'normal', modifier = 0 } = {}) {
-  const a = rollDie(20);
-  const b = rollDie(20);
+export function rollD20({ mode = 'normal', modifier = 0, random = Math.random } = {}) {
+  const a = rollDie(20, random);
+  const b = rollDie(20, random);
   let natural = a;
   if (mode === 'advantage') natural = Math.max(a, b);
   else if (mode === 'disadvantage') natural = Math.min(a, b);
@@ -44,7 +44,7 @@ export function rollD20({ mode = 'normal', modifier = 0 } = {}) {
 }
 
 // Parses and rolls dice expressions such as "2d6+3", "1d8 - 1", or "4".
-export function rollExpression(expression) {
+export function rollExpression(expression, random = Math.random) {
   const raw = String(expression ?? '').replace(/\s+/g, '').toLowerCase();
   if (!raw) return { expression: '0', total: 0, rolls: [], modifier: 0, detail: '0' };
   const terms = raw.match(/[+-]?[^+-]+/g) || [];
@@ -59,7 +59,7 @@ export function rollExpression(expression) {
     if (dice) {
       const count = Math.min(50, parseInt(dice[1] || '1', 10));
       const sides = Math.max(2, Math.min(1000, parseInt(dice[2], 10)));
-      const values = Array.from({ length: count }, () => rollDie(sides));
+      const values = Array.from({ length: count }, () => rollDie(sides, random));
       total += sign * values.reduce((a, b) => a + b, 0);
       rolls.push(...values.map(v => ({ sides, result: v, sign })));
       parts.push(`${sign < 0 ? '-' : '+'}${count}d${sides}`);
@@ -102,9 +102,9 @@ export function saveModifier(character, ability, {
   return { ability, abilityMod: mod, proficiency, modifier: mod + proficiency };
 }
 
-export function rollSkillCheck({ character, skill, dc = 15, mode = 'normal', bonus = 0, proficiencyBonus, skillProficiencies, skillExpertise }) {
+export function rollSkillCheck({ character, skill, dc = 15, mode = 'normal', bonus = 0, proficiencyBonus, skillProficiencies, skillExpertise, random = Math.random }) {
   const skillData = skillModifier(character, skill, { proficiencyBonus, skillProficiencies, skillExpertise });
-  const roll = rollD20({ mode, modifier: skillData.modifier + bonus });
+  const roll = rollD20({ mode, modifier: skillData.modifier + bonus, random });
   return {
     ...roll,
     kind: 'skill',
@@ -120,9 +120,9 @@ export function rollSkillCheck({ character, skill, dc = 15, mode = 'normal', bon
   };
 }
 
-export function rollSavingThrow({ character, ability, dc = 15, mode = 'normal', bonus = 0, proficiencyBonus, saveProficiencies }) {
+export function rollSavingThrow({ character, ability, dc = 15, mode = 'normal', bonus = 0, proficiencyBonus, saveProficiencies, random = Math.random }) {
   const saveData = saveModifier(character, ability, { proficiencyBonus, saveProficiencies });
-  const roll = rollD20({ mode, modifier: saveData.modifier + bonus });
+  const roll = rollD20({ mode, modifier: saveData.modifier + bonus, random });
   return {
     ...roll,
     kind: 'save',
@@ -161,15 +161,16 @@ export function describeCheck(check) {
 // Infers the most likely 5e skill from free-text actions. Returns null for
 // actions with no meaningful uncertain outcome.
 const CHECK_RULES = [
+  [/\b(animal handling|animal_handling|calm.*animal|ride|soothe.*beast)\b/, 'animal_handling'],
+  [/\b(sleight of hand|sleight_of_hand|pickpocket|palm|sleight|pick (a )?lock|lockpick|disarm.*trap|thieves'? tools)\b/, 'sleight_of_hand'],
   [/\b(sneak|stealth|hide|quietly|shadow|slip past)\b/, 'stealth'],
   [/\b(perceive|perception|listen|look around|spot|notice|scan|watch|search the area)\b/, 'perception'],
   [/\b(investigate|investigation|examine|inspect|search (for )?clue|deduce|study)\b/, 'investigation'],
-  [/\b(climb|jump|swim|lift|push|pull|athlet|grapple|force (open|the))\b/, 'athletics'],
-  [/\b(balance|tumble|acrobat|flip|squeeze through|dodge.*trap)\b/, 'acrobatics'],
-  [/\b(pickpocket|palm|sleight|pick (a )?lock|lockpick|disarm.*trap|thieves'? tools)\b/, 'sleight_of_hand'],
-  [/\b(persuade|convince|negotiate|plead|reason with|talk.*into)\b/, 'persuasion'],
-  [/\b(lie|deceive|bluff|disguise|trick|feign)\b/, 'deception'],
-  [/\b(intimidate|threaten|scare|menace|coerce)\b/, 'intimidation'],
+  [/\b(climb|jump|swim|lift|push|pull|athlet|athletics|grapple|force (open|the))\b/, 'athletics'],
+  [/\b(balance|tumble|acrobat|acrobatics|flip|squeeze through|dodge.*trap)\b/, 'acrobatics'],
+  [/\b(persuade|persuasion|convince|negotiate|plead|reason with|talk.*into)\b/, 'persuasion'],
+  [/\b(lie|deceive|deception|bluff|disguise|trick|feign)\b/, 'deception'],
+  [/\b(intimidate|intimidation|threaten|scare|menace|coerce)\b/, 'intimidation'],
   [/\b(insight|read (his|her|their|the).*(face|motive)|sense motive|tell if.*lying)\b/, 'insight'],
   [/\b(arcana|arcane|identify.*rune|magical.*nature|read.*rune)\b/, 'arcana'],
   [/\b(history|historical|remember.*lore|recall.*legend)\b/, 'history'],
@@ -177,8 +178,7 @@ const CHECK_RULES = [
   [/\b(religion|divine|pray|god|ritual)\b/, 'religion'],
   [/\b(medicine|bandage|heal|stabilize|treat.*wound)\b/, 'medicine'],
   [/\b(survival|navigate|camp|follow.*track|weather)\b/, 'survival'],
-  [/\b(animal handling|calm.*animal|ride|soothe.*beast)\b/, 'animal_handling'],
-  [/\b(sing|dance|perform|play.*instrument|entertain)\b/, 'performance'],
+  [/\b(sing|dance|perform|performance|play.*instrument|entertain)\b/, 'performance'],
 ];
 
 export function inferCheck(action, { difficulty = 'Medium' } = {}) {

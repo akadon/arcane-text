@@ -187,6 +187,35 @@ export function getConnectedLocations(graph, location) {
   return [...connected];
 }
 
+export function getPointcrawlRoutes(graph, from, to) {
+  const destNode = graph?.nodes?.[to] || {};
+  const danger = destNode.danger || 2;
+  const scifi = destNode.environment === 'scifi';
+  if (scifi) {
+    return [
+      { id: 'rift_rail', label: 'Rift Transit Gate (Safe)', goldCost: Math.max(3, danger * 2), risk: 'low', days: 1, note: 'Patrolled magitek checkpoint; toll fee' },
+      { id: 'under_conduit', label: 'Maintenance Conduit (Free)', goldCost: 0, risk: 'high', days: 1, note: 'Free smuggling tunnel; hex/drone ambush risk' },
+    ];
+  }
+  return [
+    { id: 'high_road', label: "King's Patrol Road (Safe)", goldCost: danger >= 3 ? 4 : 2, risk: 'low', days: 1, note: 'Guarded caravan road; small Vanguard toll' },
+    { id: 'wild_trail', label: 'Backcountry Shortcut (Free)', goldCost: 0, risk: 'high', days: 1, note: 'No toll; raises Hazard Die encounter & shrine odds' },
+  ];
+}
+
+export function rollOverloadedHazardDie(random = Math.random) {
+  const d6 = Math.floor(random() * 6) + 1;
+  const table = {
+    1: { kind: 'encounter', text: 'Hazard Die (1): A wandering threat or ambush intercepts the road!' },
+    2: { kind: 'omen', text: 'Hazard Die (2): Fresh spoor or distant arcane flares warn of an apex threat ahead.' },
+    3: { kind: 'weather', text: 'Hazard Die (3): Sudden weather/visibility shift slows movement along the route.' },
+    4: { kind: 'supply', text: 'Hazard Die (4): Rough footing burns 1 extra Ration or Torch along the way.' },
+    5: { kind: 'patrol', text: 'Hazard Die (5): You cross paths with a regional patrol or rumor-carrying traveler.' },
+    6: { kind: 'discovery', text: 'Hazard Die (6): You spot a hidden cache, shrine shortcut, or unmarked supply stash!' },
+  };
+  return { roll: d6, ...table[d6] };
+}
+
 export function projectGraphToViewport(graph, width, height, { focusLocation = '', zoom = 1, panX = 0, panY = 0, includeUnseen = false } = {}) {
   const allNodes = Object.values(graph?.nodes || {});
   const visibleNodes = includeUnseen

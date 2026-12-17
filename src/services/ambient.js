@@ -103,8 +103,33 @@ function build(id) {
   } else if (id === 'tavern') {
     layers.push(loopNoise(context, { type: 'bandpass', frequency: 500, q: 0.8, gain: 0.06, brown: true }));
     layers.push(loopNoise(context, { type: 'bandpass', frequency: 1400, q: 0.6, gain: 0.012 }));
+  } else if (id === 'scifi') {
+    layers.push(loopNoise(context, { type: 'lowpass', frequency: 320, gain: 0.045, brown: true }));
+    const synth = context.createOscillator();
+    const synthGain = context.createGain();
+    synth.type = 'triangle';
+    synth.frequency.value = 68;
+    synthGain.gain.value = 0.018;
+    synth.connect(synthGain).connect(master);
+    synth.start();
+    layers.push({ source: synth, volume: synthGain });
+  } else if (id === 'harbor') {
+    layers.push(loopNoise(context, { type: 'lowpass', frequency: 420, gain: 0.075, brown: true }));
+    layers.push(loopNoise(context, { type: 'bandpass', frequency: 980, q: 0.5, gain: 0.018 }));
   }
   return layers;
+}
+
+export function resolveAutoAmbient(environment = 'town', weather = 'clear') {
+  const w = String(weather || '').toLowerCase();
+  if (/rain|storm|downpour/.test(w)) return 'rain';
+  const e = String(environment || '').toLowerCase();
+  if (e === 'scifi') return 'scifi';
+  if (e === 'port' || e === 'coastal') return 'harbor';
+  if (e === 'dungeon' || e === 'ruins' || e === 'cave') return 'dungeon';
+  if (e === 'wilderness' || e === 'forest') return 'forest';
+  if (e === 'tavern') return 'tavern';
+  return 'campfire';
 }
 
 function scheduleEvents(id) {
@@ -121,6 +146,10 @@ function scheduleEvents(id) {
       ping(ctx, { frequency: 700 + Math.random() * 300, duration: 0.35, gain: 0.035, type: 'sine', slide: -400 });
     } else if (id === 'tavern' && Math.random() < 0.4) {
       ping(ctx, { frequency: 900 + Math.random() * 500, duration: 0.08, gain: 0.02, type: 'triangle' });
+    } else if (id === 'scifi' && Math.random() < 0.35) {
+      ping(ctx, { frequency: 1320 + Math.random() * 440, duration: 0.06, gain: 0.015, type: 'sine' });
+    } else if (id === 'harbor' && Math.random() < 0.22) {
+      ping(ctx, { frequency: 340 + Math.random() * 40, duration: 0.55, gain: 0.025, type: 'sine', slide: -12 });
     }
   }, 2200);
 }

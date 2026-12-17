@@ -269,9 +269,9 @@ const SHOPKEEPER_PERSONALITIES = [
   { desc: 'distracted scholar', opener: 'Hmm? Oh, a customer. Right.', closer: 'Fascinating. Do come back.' },
 ];
 
-export function generateShopkeeper() {
-  const name = SHOPKEEPER_NAMES[Math.floor(Math.random() * SHOPKEEPER_NAMES.length)];
-  const personality = SHOPKEEPER_PERSONALITIES[Math.floor(Math.random() * SHOPKEEPER_PERSONALITIES.length)];
+export function generateShopkeeper(random = Math.random) {
+  const name = SHOPKEEPER_NAMES[Math.floor(random() * SHOPKEEPER_NAMES.length)];
+  const personality = SHOPKEEPER_PERSONALITIES[Math.floor(random() * SHOPKEEPER_PERSONALITIES.length)];
   return {
     name,
     personality: personality.desc,
@@ -289,14 +289,19 @@ const REGION_MULTIPLIERS = {
   village:  1.2,
   wilderness: 1.5,
   dungeon:  2.0,
+  cave:     1.7,
   desert:   1.6,
   swamp:    1.4,
   mountain: 1.5,
   tundra:   1.7,
   coast:    0.95,
+  port:     0.95,
   forest:   1.1,
   ruins:    1.3,
   underdark: 2.0,
+  scifi:    1.15,
+  helios:   1.15,
+  vanguard: 0.95,
 };
 
 export function getRegionalPriceModifier(region) {
@@ -308,13 +313,21 @@ export function getRegionalPriceModifier(region) {
   return 1.0;
 }
 
+export function getChaDiscount(chaModifier = 0) {
+  // CHA modifier: positive CHA gives up to 20% discount; negative CHA increases cost up to +30%.
+  return Math.max(-0.3, Math.min(0.2, (chaModifier || 0) * 0.08));
+}
+
+export function getChaPricePct(chaModifier = 0) {
+  return Math.round(-getChaDiscount(chaModifier) * 100) || 0;
+}
+
 // --- Price Calculations ---
 export function getBuyPrice(itemKey, shop, chaModifier = 0) {
   const priceData = ITEM_PRICES[itemKey];
   if (!priceData) return null;
   const basePrice = priceData.gp;
-  // CHA modifier: each point above 0 reduces price by 10%; each point below 0 increases by 10%
-  const chaDiscount = (chaModifier || 0) * 0.1;
+  const chaDiscount = getChaDiscount(chaModifier);
   const regionalMult = shop?.regionalMultiplier || 1.0;
   const adjusted = basePrice * (1 - chaDiscount) * regionalMult;
   return Math.max(0.01, Math.round(adjusted * 100) / 100);
@@ -327,9 +340,9 @@ export function getSellPrice(itemKey) {
   return Math.max(0.01, Math.round(priceData.gp * 0.5 * 100) / 100);
 }
 
-export function hagglePrice(currentPrice, persuasionMod) {
+export function hagglePrice(currentPrice, persuasionMod, random = Math.random) {
   // DC 15 Persuasion check
-  const roll = Math.floor(Math.random() * 20) + 1 + (persuasionMod || 0);
+  const roll = Math.floor(random() * 20) + 1 + (persuasionMod || 0);
   const dc = 15;
   const success = roll >= dc;
   let finalPrice = currentPrice;
@@ -355,18 +368,18 @@ export function hagglePrice(currentPrice, persuasionMod) {
 }
 
 // --- Shop Generation ---
-export function generateShop(location, type) {
+export function generateShop(location, type, random = Math.random) {
   const shopType = SHOP_TYPES[type] || SHOP_TYPES.general_store;
   const regionalMultiplier = getRegionalPriceModifier(location);
-  const keeper = generateShopkeeper();
+  const keeper = generateShopkeeper(random);
 
   // Pick 6-14 random items from the shop's inventory
   const pool = [...shopType.inventory];
-  const itemCount = Math.min(pool.length, 6 + Math.floor(Math.random() * 9));
+  const itemCount = Math.min(pool.length, 6 + Math.floor(random() * 9));
   const selectedKeys = [];
   const used = new Set();
   while (selectedKeys.length < itemCount && used.size < pool.length) {
-    const idx = Math.floor(Math.random() * pool.length);
+    const idx = Math.floor(random() * pool.length);
     if (!used.has(pool[idx])) {
       used.add(pool[idx]);
       selectedKeys.push(pool[idx]);
@@ -467,4 +480,38 @@ export function searchItems(query) {
       name: key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
       ...data,
     }));
+}
+
+export function buildPurchasedItem(item = {}) {
+  const key = String(item.key || item.name || 'item').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const armorType = /plate|chain.?mail|ring.?mail|splint/i.test(key) ? 'heavy'
+    : /hide|chain.?shirt|scale|breastplate|half.?plate|nano/i.test(key) ? 'medium'
+    : /padded|leather|studded/i.test(key) ? 'light'
+    : 'none';
+  return {
+    id: `${key}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    key,
+    name: item.name || 'Purchased Item',
+    type: item.category === 'weapon' ? 'weapon'
+      : item.category === 'armor' ? 'armor'
+      : item.category === 'potion' || item.category === 'magic' ? 'consumable'
+      : (item.type || 'misc'),
+    slot: item.slot || (item.category === 'weapon' ? 'mainhand'
+      : item.category === 'armor' && (item.ac || 0) > 2 ? 'chest'
+      : key === 'shield' ? 'offhand'
+      : 'none'),
+    description: item.description || `${item.name || 'Purchased Item'} — ${item.damage || item.healing || item.ac ? `Stats: ${[item.damage ? `DMG ${item.damage}` : '', item.ac ? `AC ${item.ac}` : '', item.healing ? `Heal ${item.healing}` : ''].filter(Boolean).join(', ')}` : 'A purchased item.'}`,
+    rarity: item.rarity || 'common',
+    identified: true,
+    value: item.regionalPrice || item.basePrice || item.value || 0,
+    damageDie: item.damage || null,
+    damageType: item.type || null,
+    armorType: item.category === 'armor' ? armorType : undefined,
+    shield: key === 'shield',
+    stats: {
+      damage: item.damage ? parseInt(item.damage.match(/\d+/)?.[0] || 0, 10) : (item.stats?.damage || 0),
+      armor: item.ac || item.stats?.armor || 0,
+      healing: item.healing ? parseInt(item.healing.match(/\d+/)?.[0] || 0, 10) : (item.stats?.healing || 0),
+    },
+  };
 }

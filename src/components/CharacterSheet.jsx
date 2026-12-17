@@ -2,6 +2,7 @@ import { useGame } from '../context/GameContext';
 import { CONDITIONS_REF } from '../services/systems';
 import { itemDisplayName } from '../services/item-generator';
 import { SKILLS, getSkillModifier } from '../services/character-systems';
+import { getTransformationSkillBonus } from '../services/transformations';
 
 export default function CharacterSheet() {
   const { state } = useGame();
@@ -106,7 +107,7 @@ export default function CharacterSheet() {
         <summary className="char-section-label">Skills</summary>
         <div className="skills-grid">
           {Object.entries(SKILLS).map(([key, skill]) => {
-            const mod = getSkillModifier(key, c.stats, state.proficiencyBonus, state.skillProficiencies, state.skillExpertise);
+            const mod = getSkillModifier(key, c.stats, state.proficiencyBonus, state.skillProficiencies, state.skillExpertise) + getTransformationSkillBonus(c, key);
             const isProf = (state.skillProficiencies || []).includes(key);
             const isExpert = (state.skillExpertise || []).includes(key);
             return (

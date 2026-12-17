@@ -1,10 +1,10 @@
 import { analyzeStoryMomentum } from '../services/action-choices';
-import { pickCreativeThreat, pickVignette } from './story-deck';
+import { pickCreativeThreat, pickQbnStorylet } from './story-deck';
 
 /**
  * Pre-Turn Fate & Chance Director.
- * Runs BEFORE AI narration so random world surprises, rumors, clock ticks,
- * and creative threats are woven seamlessly into the GM's prose.
+ * Combines QBN Storylets, Mythic GME 2e Chaos Factor, RimWorld Adaptation scaling,
+ * World Clocks, and Open Creative Threats before AI narration runs.
  */
 export function rollDirectorEvent(state = {}, action = '', random = Math.random) {
   const turn = state.turn || 0;
@@ -12,10 +12,11 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
   const node = state.worldGraph?.nodes?.[location] || null;
   const biome = node?.environment || state.locationEnvironment || 'world';
   const danger = node?.danger || 1;
+  const chaosFactor = state.chaosFactor ?? 5;
+  const adaptation = state.adaptationFactor ?? 1.0;
   const momentum = analyzeStoryMomentum(state);
   const inCombat = Boolean(state.combat?.active);
 
-  // During active combat, the director focuses on creative enemy escalation rather than side rumors.
   if (inCombat) {
     const activeThreat = state.combat?.threatTrait || null;
     if (activeThreat) {
@@ -29,8 +30,9 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
 
   const isTravel = /\b(travel|head|go|journey|walk|ride|depart|leave|enter|visit)\b/i.test(String(action || ''));
   const roll = random();
+  const chaosRoll = Math.floor(random() * 10) + 1;
+  const chaosTriggered = chaosRoll <= chaosFactor;
 
-  // If the scene has stalled, ALWAYS break stagnation with a concrete world interruption.
   if (momentum.stalled) {
     const unseen = Object.values(state.worldGraph?.nodes || {}).find(n => n.status === 'unseen');
     if (unseen && roll < 0.45) {
@@ -40,7 +42,7 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
         brief: `BREAK STAGNATION: A traveler or clue breaks the quiet with an urgent rumor pointing toward "${unseen.name}" (${unseen.summary}).`,
       };
     }
-    const vignette = pickVignette(biome, {
+    const vignette = pickQbnStorylet(state, biome, {
       faction: node?.faction || state.factions?.[0]?.name,
       place: unseen?.name || location,
     }, random);
@@ -50,11 +52,45 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
     };
   }
 
-  // Traveling between regions has higher chance of discovery, encounter, or ambush.
-  const eventChance = isTravel ? 0.55 : Math.min(0.45, 0.22 + danger * 0.04);
+  const dread = state.fate?.dread ?? 0;
+  const eventChance = isTravel ? 0.58 : Math.min(0.62, 0.22 + danger * 0.04 + (chaosTriggered ? 0.08 : 0) + (dread >= 3 ? 0.14 : 0));
   if (turn < 1 || roll > eventChance) return null;
 
   const subRoll = random();
+
+  // 0. Spend accumulated Director Dread (>= 3) to unleash a visible Dread complication or ambush!
+  if (dread >= 3 && subRoll < 0.35) {
+    const threat = pickCreativeThreat(biome, random);
+    const baseHp = 22 + (state.level || 1) * 7 + danger * 5;
+    const enemyHp = Math.max(15, Math.round(baseHp * adaptation));
+    return {
+      kind: 'dread_escalation',
+      dreadSpent: 2,
+      threat,
+      spawnCombat: {
+        active: true,
+        round: 1,
+        escalation: 1,
+        openCreative: true,
+        environment: location,
+        threatTrait: threat,
+        threatStage: 0,
+        enemies: [
+          {
+            id: `enemy_dread_${turn}`,
+            name: `${threat.enemyName} (Dread Stalker)`,
+            hp: enemyHp,
+            maxHp: enemyHp,
+            ac: 12 + Math.min(5, danger),
+            cr: Math.max(2, danger + 1),
+            intent: threat.intent,
+            defeated: false,
+          },
+        ],
+      },
+      brief: `DREAD ESCALATION (Director spent 2 Dread): Mounting tension snaps! ${threat.enemyName} ambushes with a twisted "${threat.name}" tactic (${threat.intent}).`,
+    };
+  }
 
   // 1. Reveal a distant unseen location on the Atlas as a rumored pin
   const unseenNodes = Object.values(state.worldGraph?.nodes || {}).filter(n => n.status === 'unseen');
@@ -81,23 +117,25 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
     };
   }
 
-  // 3. Creative Threat / Encounter on dangerous ground or travel
+  // 3. Creative Threat / Encounter scaled by RimWorld Adaptation Factor
   if ((danger >= 2 || isTravel) && subRoll < 0.72) {
     const threat = pickCreativeThreat(biome, random);
-    const enemyHp = 18 + (state.level || 1) * 7 + danger * 4;
+    const baseHp = 18 + (state.level || 1) * 7 + danger * 4;
+    const enemyHp = Math.max(12, Math.round(baseHp * adaptation));
     return {
       kind: 'creative_encounter',
       threat,
       spawnCombat: {
         active: true,
         round: 1,
+        escalation: 0,
         openCreative: true,
         environment: location,
         threatTrait: threat,
         threatStage: 0,
         enemies: [
           {
-            id: `enemy_${Date.now().toString(36)}`,
+            id: `enemy_${turn}_${Math.floor(random() * 10000)}`,
             name: threat.enemyName,
             hp: enemyHp,
             maxHp: enemyHp,
@@ -108,18 +146,18 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
           },
         ],
       },
-      brief: `CHANCE ENCOUNTER: ${threat.enemyName} confronts the player! Special creative trait — "${threat.name}": ${threat.intent}. Keep it open so the player can fight, trick, bargain, or play with the effect.`,
+      brief: `CHANCE ENCOUNTER${chaosTriggered ? ' [CHAOS SCENE]' : ''}: ${threat.enemyName} confronts the player! Special creative trait — "${threat.name}": ${threat.intent}. Keep it open so the player can fight, trick, bargain, or play with the effect.`,
     };
   }
 
-  // 4. Open-world vignette (merchant, courier, shrine omen, rival, wager)
-  const vignette = pickVignette(biome, {
+  // 4. Weighted QBN Storylet (form-tag, weather, and biome aware)
+  const storylet = pickQbnStorylet(state, biome, {
     faction: node?.faction || state.factions?.[0]?.name,
     place: location,
   }, random);
   return {
-    kind: vignette.kind || 'opportunity',
-    brief: `RANDOM WORLD EVENT: Weave this naturally into the scene: ${vignette.text}`,
+    kind: storylet.kind || 'opportunity',
+    brief: `${chaosTriggered ? 'ALTERED SCENE (Mythic Chaos): ' : 'RANDOM WORLD EVENT: '}Weave this naturally into the scene: ${storylet.text}`,
   };
 }
 
