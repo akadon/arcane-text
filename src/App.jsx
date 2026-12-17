@@ -4,10 +4,14 @@ import TopBar from './components/TopBar';
 import SetupScreen from './components/SetupScreen';
 import GameScreen from './components/GameScreen';
 import SettingsDrawer from './components/SettingsDrawer';
+import ContentGate from './components/ContentGate';
 
 export default function App() {
   const { state, dispatch } = useGame();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adultAccepted, setAdultAccepted] = useState(() => {
+    try { return sessionStorage.getItem('at_age_ack') === '1'; } catch { return false; }
+  });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
@@ -46,6 +50,12 @@ ${state.history.map(e => e.type === 'action' ? `<div class="action">&gt; ${e.tex
           onSave={() => dispatch('SET_MODAL', 'save')}
           onExport={handleExport}
         />
+      )}
+      {!adultAccepted && (
+        <ContentGate onAccept={() => {
+          try { sessionStorage.setItem('at_age_ack', '1'); } catch { /* private mode */ }
+          setAdultAccepted(true);
+        }} />
       )}
     </div>
   );

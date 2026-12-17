@@ -26,6 +26,7 @@ export default function CharacterSheet() {
         <div className="char-name">{c.name}</div>
         <div className="char-subtitle">
           {[c.sex, c.race, c.class].filter(Boolean).join(' · ')} · Level {state.level}
+          {c.form ? ` · Form: ${c.form}` : ''}
         </div>
         {c.background && (
           <div className="char-background">{c.background}</div>

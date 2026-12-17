@@ -1,35 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const STEPS = [
   {
-    title: 'Welcome to Arcane Text',
-    text: 'An AI Game Master narrates your adventure. You type commands — anything you can imagine — and the story unfolds around you. No two playthroughs are the same.',
-    icon: '📖',
+    title: 'Welcome to Aurelia Crossing',
+    text: 'One living, random-chance open world. Begin in Aurelia Crossing’s adventurer hub and roam anywhere—from beast-cursed woods and sunken dungeons to fey courts and the distant sci-fi spires of Helios-9 Arcology.',
+    icon: '🧭',
   },
   {
-    title: 'Commands & Slash Palette',
-    text: 'Type anything: "search the room", "attack the goblin", "persuade the guard". Type / for the command palette. Use "frame [description]" to set the scene, "oracle [question]" to ask fate, "hint" when stuck.',
+    title: 'Free Action & 1–3 Paths',
+    text: 'Press 1, 2, or 3 for fast forward choices with live skill odds, or type anything you want. Type / for quick commands, "oracle [question]" to ask fate, or click any pin or ? rumor on the Atlas to travel.',
     icon: '⌨',
   },
   {
-    title: 'Dice & Combat',
-    text: 'Combat uses d20 rolls against your stats. Fumbles on natural 1s, critical effects on 20s. DCs and modifiers are shown so you understand the mechanics. Death saves trigger when you reach 0 HP.',
-    icon: '🎲',
+    title: 'Open Creative Encounters',
+    text: 'Encounters never lock you into a rigid menu. Strike, cast spells, bargain, trick foes, or lean into creative hexes and progressive transformations—your portrait updates automatically as your form shifts.',
+    icon: '🐾',
   },
   {
-    title: 'Panels & Shortcuts',
-    text: 'C = Character, I = Inventory, Q = Quests, L = Codex, M = Map, J = Journal, Ctrl+S = Save, Ctrl+Z = Undo, Ctrl+H = Hints, Ctrl+O = Oracle, Ctrl+A = Achievements. Click the status bar for character sheet.',
-    icon: '📋',
-  },
-  {
-    title: 'Resources & Survival',
-    text: 'Manage rations, torches, ammo, and gold. Rest in safe places to recover. Craft items from monster parts and materials. Weather affects visibility and combat. Conditions like poisoned or frightened change what you can do.',
-    icon: '🎒',
-  },
-  {
-    title: 'Privacy',
-    text: 'Everything lives in your browser. No accounts, no tracking, no servers. Only the AI requests leave your machine — and even those contain just the story context.',
-    icon: '🔒',
+    title: 'Wanderer Drawer & Shortcuts',
+    text: 'C = Hero & Spells, I = Pack, Q = Chronicle (Clocks, Quests, Codex & Notes), R = Camp & Factions, M = Full Atlas, Ctrl+S = Save, Ctrl+Z = Undo, Ctrl+O = Oracle, ? = Help.',
+    icon: '📜',
   },
 ];
 
@@ -37,9 +27,17 @@ export default function TutorialOverlay({ onClose }) {
   const [idx, setIdx] = useState(0);
   const step = STEPS[idx];
 
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div className="modal-overlay">
-      <div className="modal-content tutorial-modal">
+      <div className="modal-content tutorial-modal" role="dialog" aria-modal="true" aria-label="Tutorial">
         <div className="tutorial-body">
           <span className="tutorial-icon">{step.icon}</span>
           <h2 className="tutorial-title">{step.title}</h2>

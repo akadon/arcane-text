@@ -1,25 +1,77 @@
+import { getHPOnLevelUp, getProficiencyBonus } from '../services/character-systems';
+import { emptyWorldGraph, recordLocationVisit, revealAtlasNode } from '../services/world-graph';
+import { buildOpenWorld } from '../engine/world-genesis';
+import { advanceAllFactions } from '../services/factions';
+
 const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 
-// Unarmored 10 + DEX, plus the armor value of everything equipped. Magic armor
-// only counts once attuned; an unrevealed curse does not penalize AC yet.
+function itemIsActiveForAC(item, attunedItems) {
+  if (!item) return false;
+  if (item.identified === false) return false;
+  if (item.requiresAttunement && !attunedItems.includes(item.id)) return false;
+  return true;
+}
+
+function armorCategory(item) {
+  const text = `${item.armorType || ''} ${item.key || ''} ${item.name || ''}`.toLowerCase();
+  if (/plate|chain.?mail|ring.?mail|splint/.test(text)) return 'heavy';
+  if (/hide|chain.?shirt|scale|breastplate|half.?plate/.test(text)) return 'medium';
+  if (/padded|leather|studded/.test(text)) return 'light';
+  return 'none';
+}
+
+// Armor sets the base AC (DEX capped by category); shields add +2; magic
+// bonuses, buffs and revealed curses are added on top. Unknown items and
+// unattuned magic items contribute nothing.
 function armorClassWithEquipment(state, equipment, curses = state.curses || [], attunedItems = state.attunedItems || [], buffs = state.buffs || []) {
+  let base = 10;
+  let dexCap = Infinity;
+  let misc = 0;
+  let hasBodyArmor = false;
+
+  for (const [slot, item] of Object.entries(equipment || {})) {
+    if (!itemIsActiveForAC(item, attunedItems)) continue;
+    const shield = item.shield || /shield/i.test(item.name || '') || /shield/i.test(item.key || '') || (slot === 'offhand' && item.category === 'shield');
+    if (shield) {
+      misc += 2;
+      continue;
+    }
+    const statsArmor = Number(item.stats?.armor || 0);
+    const explicitBase = Number(item.armorBase || 0);
+    const bodyArmor = slot === 'chest' || slot === 'body' || item.armorBase || (item.type === 'armor' && statsArmor >= 10);
+    if (bodyArmor) {
+      const candidate = explicitBase || (statsArmor >= 10 ? statsArmor : 0);
+      if (candidate > base) {
+        base = candidate;
+        hasBodyArmor = true;
+        const category = armorCategory(item);
+        dexCap = category === 'heavy' ? 0 : category === 'medium' ? 2 : Infinity;
+      } else if (statsArmor > 0 && !explicitBase) {
+        misc += statsArmor;
+      }
+    } else {
+      misc += statsArmor;
+    }
+    misc += Number(item.acBonus || 0);
+  }
+
+  const setArmor = (buffs || []).find(buff => buff.acMode === 'set' && buff.base);
+  if (setArmor && !hasBodyArmor) {
+    base = Math.max(base, Number(setArmor.base) || 0);
+    dexCap = Infinity;
+  }
+
   const dexBonus = Object.values(equipment || {}).reduce((sum, item) => {
-    if (!item) return sum;
-    if (item.magic && item.requiresAttunement && !attunedItems.includes(item.id)) return sum;
+    if (!itemIsActiveForAC(item, attunedItems)) return sum;
     return sum + (item.statBonuses || [])
       .filter(bonus => bonus.stat === 'dex')
       .reduce((inner, bonus) => inner + (bonus.value || 0), 0);
   }, 0);
-  const dexMod = Math.floor((((state.character?.stats?.dex || 10) + dexBonus) - 10) / 2);
-  const armorBonus = Object.values(equipment || {}).reduce((sum, item) => {
-    if (!item) return sum;
-    if (item.magic && item.requiresAttunement && !attunedItems.includes(item.id)) return sum;
-    return sum + (item.stats?.armor || 0) + (item.acBonus || 0);
-  }, 0);
+  const dexMod = Math.min(dexCap, Math.floor((((state.character?.stats?.dex || 10) + dexBonus) - 10) / 2));
   const cursePenalty = (curses || []).reduce((sum, curse) =>
     sum + (curse.revealed && curse.effect?.kind === 'ac' ? (curse.effect.value || 0) : 0), 0);
-  const buffBonus = (buffs || []).reduce((sum, buff) => sum + (buff.ac || 0), 0);
-  return 10 + dexMod + armorBonus + cursePenalty + buffBonus;
+  const buffBonus = (buffs || []).reduce((sum, buff) => sum + (buff.acMode === 'set' ? 0 : (buff.ac || 0)), 0);
+  return base + dexMod + misc + cursePenalty + buffBonus;
 }
 
 function curseFromItem(item) {
@@ -41,6 +93,8 @@ const initialCharacter = {
   class: '',
   background: '',
   description: '',
+  form: '',
+  formDescription: '',
   hp: 100,
   maxHp: 100,
   stats: { ...baseStats },
@@ -56,6 +110,10 @@ export const initialState = {
   turn: 0,
   flags: {},
   currentLocation: 'Unknown',
+  locationEnvironment: null,
+  worldGraph: { current: '', nodes: {}, edges: [] },
+  worldClocks: [],
+  combat: null,
   inventory: [],
   equipment: {},
   quests: { active: [], completed: [], failed: [] },
@@ -106,7 +164,13 @@ export const initialState = {
   establishedRules: {},
   npcVoices: {},
   socialCombat: null,
+  actionChoices: [],
+  recentChoiceHistory: [],
   sceneIllustrations: [],
+  characterPortrait: null,
+  storyShift: null,
+  storyShiftTurn: null,
+  storyShiftCount: 0,
   playerGoals: [],
   curses: [],
   attunedItems: [],
@@ -148,13 +212,16 @@ export function reducer(state, action) {
       return { ...state, username: action.payload };
 
     case 'START_GAME': {
-      const { story, character, startingItems, difficulty } = action.payload;
+      const { story: incomingStory, character, startingItems, difficulty, openWorldSeed } = action.payload;
+      const generated = buildOpenWorld(openWorldSeed || Date.now());
+      const story = incomingStory || generated.story;
+      const useOpenWorld = !incomingStory || incomingStory.id?.startsWith('open_world_');
       const itemsWithIds = (startingItems || []).map(item => ({
         ...item,
         id: makeId(item.name) + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
         equipped: false,
       }));
-      const startLocation = story?.startLocation || 'Unknown';
+      const startLocation = story?.startLocation || generated.startLocation;
       const startingEquipment = {};
       for (const item of itemsWithIds) {
         if (item.slot && item.slot !== 'none' && !startingEquipment[item.slot]) {
@@ -162,8 +229,19 @@ export function reducer(state, action) {
         }
       }
       const startingInventory = itemsWithIds.filter(item => !Object.values(startingEquipment).includes(item));
-      const dexMod = Math.floor(((character?.stats?.dex || 10) - 10) / 2);
-      const startingArmor = Object.values(startingEquipment).reduce((sum, item) => sum + (item.stats?.armor || 0), 0);
+      const initialCharacter = { form: '', formDescription: '', ...character };
+      const initialAc = armorClassWithEquipment({ ...state, character: initialCharacter }, startingEquipment, [], [], []);
+      const seed = story?.seed || {};
+      const seededFactions = useOpenWorld
+        ? generated.factions
+        : (seed.faction ? [{ name: seed.faction, standing: 0, archetype: 'story_faction' }] : []);
+      const seededLore = seed.artifact
+        ? [{ id: `seed_${makeId(seed.artifact)}`, theme: seed.artifact, pieces: 3, found: 0, text: '', discovered: false }]
+        : [];
+      const initialAtlas = useOpenWorld
+        ? generated.worldGraph
+        : emptyWorldGraph(startLocation, story?.environment || null);
+      const initialClocks = useOpenWorld ? generated.worldClocks : [];
       return {
         ...initialState,
         screen: 'game',
@@ -174,12 +252,16 @@ export function reducer(state, action) {
         theme: state.theme,
         fontSize: state.fontSize,
         story,
-        character,
-        armorClass: 10 + dexMod + startingArmor,
+        character: initialCharacter,
+        armorClass: initialAc,
         history: [],
         turn: 0,
         flags: {},
         currentLocation: startLocation,
+        locationEnvironment: useOpenWorld ? generated.locationEnvironment : (story?.environment || null),
+        worldGraph: initialAtlas,
+        worldClocks: initialClocks,
+        combat: null,
         inventory: startingInventory,
         equipment: startingEquipment,
         quests: { active: [], completed: [], failed: [] },
@@ -211,7 +293,7 @@ export function reducer(state, action) {
         achievements: [],
         oracleHistory: [],
         undoStack: [],
-        factions: [],
+        factions: seededFactions,
         calendar: { day: 1, month: 1, year: 1, holiday: null },
         npcMemory: {},
         spellSlots: { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } },
@@ -219,10 +301,16 @@ export function reducer(state, action) {
         readyAction: null,
         downtimeActivities: [],
         moraleState: {},
-        loreFragments: [],
+        loreFragments: seededLore,
         activeTraps: [],
         legacyWorld: {},
-        campaignArc: { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false },
+        campaignArc: {
+          tension: seed.villain ? 1 : 0,
+          milestones: [],
+          antagonistName: seed.villain || '',
+          antagonistLevel: seed.villain ? 3 : 0,
+          actClimax: false,
+        },
         playerChoices: [],
         establishedRules: {},
         npcVoices: {},
@@ -312,10 +400,24 @@ export function reducer(state, action) {
         history: [...state.history, { type: 'day_break', text: '', turn: state.turn }],
       };
 
-    case 'UPDATE_CHARACTER':
+    case 'UPDATE_CHARACTER': {
+      const character = { ...state.character, ...action.payload };
+      const healed = typeof character.hp === 'number' && character.hp > 0;
       return {
         ...state,
-        character: { ...state.character, ...action.payload },
+        character,
+        deathSaves: healed ? { successes: 0, failures: 0, stable: false } : state.deathSaves,
+      };
+    }
+
+    case 'UPDATE_CHARACTER_FORM':
+      return {
+        ...state,
+        character: {
+          ...state.character,
+          form: action.payload.form || '',
+          formDescription: action.payload.description || '',
+        },
       };
 
     case 'UPDATE_STAT': {
@@ -333,8 +435,72 @@ export function reducer(state, action) {
     case 'CLEAR_KNOWN_SPELLS':
       return { ...state, knownSpells: [] };
 
-    case 'SET_LOCATION':
-      return { ...state, currentLocation: action.payload };
+    case 'SET_LOCATION': {
+      const payloadObj = action.payload && typeof action.payload === 'object';
+      const nextLoc = payloadObj ? (action.payload.name || state.currentLocation) : action.payload;
+      const existingNodeEnv = state.worldGraph?.nodes?.[nextLoc]?.environment || null;
+      const nextEnv = payloadObj ? (action.payload.environment || existingNodeEnv || state.locationEnvironment) : existingNodeEnv;
+      const summary = payloadObj ? (action.payload.summary || '') : '';
+      return {
+        ...state,
+        currentLocation: nextLoc,
+        locationEnvironment: nextEnv,
+        worldGraph: recordLocationVisit(state.worldGraph, state.currentLocation, nextLoc, {
+          turn: state.turn || 0,
+          environment: nextEnv,
+          summary,
+        }),
+      };
+    }
+
+    case 'REVEAL_ATLAS_NODE': {
+      const p = typeof action.payload === 'string' ? { name: action.payload } : (action.payload || {});
+      return {
+        ...state,
+        worldGraph: revealAtlasNode(state.worldGraph, p.name, { summary: p.summary, environment: p.environment }),
+      };
+    }
+
+    case 'ADVANCE_WORLD_CLOCK': {
+      const { id, delta = 1 } = action.payload || {};
+      return {
+        ...state,
+        worldClocks: (state.worldClocks || []).map(c => {
+          if (c.id !== id) return c;
+          const next = Math.max(0, Math.min(c.max, (c.progress || 0) + delta));
+          return { ...c, progress: next, completed: next >= c.max };
+        }),
+      };
+    }
+
+    case 'REPLACE_WORLD_CLOCK': {
+      const { id, nextClock } = action.payload || {};
+      if (!nextClock?.id) return state;
+      return {
+        ...state,
+        worldClocks: (state.worldClocks || []).map(c => (c.id === id ? nextClock : c)),
+      };
+    }
+
+    case 'ADD_WORLD_CLOCK': {
+      const clock = action.payload;
+      if (!clock?.id || (state.worldClocks || []).some(c => c.id === clock.id)) return state;
+      return { ...state, worldClocks: [...(state.worldClocks || []), clock].slice(-8) };
+    }
+
+    case 'SET_COMBAT':
+      return { ...state, combat: action.payload, sceneType: action.payload?.active ? 'combat' : state.sceneType };
+
+    case 'UPDATE_COMBAT':
+      if (!state.combat) return state;
+      return { ...state, combat: { ...state.combat, ...action.payload } };
+
+    case 'END_COMBAT':
+      return { ...state, combat: null, sceneType: state.sceneType === 'combat' ? 'exploration' : state.sceneType };
+
+    case 'ADVANCE_FACTIONS_DAY':
+      if (!state.factions?.length) return state;
+      return { ...state, factions: advanceAllFactions(state.factions) };
 
     case 'ADD_ITEM': {
       const item = action.payload;
@@ -369,14 +535,24 @@ export function reducer(state, action) {
       };
     }
 
-    case 'REMOVE_ITEM':
+    case 'REMOVE_ITEM': {
+      const itemId = action.payload;
       return {
         ...state,
-        inventory: state.inventory.filter(i => i.id !== action.payload),
+        inventory: state.inventory.filter(i => i.id !== itemId),
         equipment: Object.fromEntries(
-          Object.entries(state.equipment).filter(([, v]) => v !== action.payload)
+          Object.entries(state.equipment).filter(([, item]) => item?.id !== itemId)
+        ),
+        attunedItems: (state.attunedItems || []).filter(id => id !== itemId),
+        armorClass: armorClassWithEquipment(
+          state,
+          Object.fromEntries(Object.entries(state.equipment || {}).filter(([, item]) => item?.id !== itemId)),
+          state.curses,
+          (state.attunedItems || []).filter(id => id !== itemId),
+          state.buffs,
         ),
       };
+    }
 
     case 'EQUIP_ITEM': {
       const { slot, itemId } = action.payload;
@@ -398,7 +574,7 @@ export function reducer(state, action) {
         inventory: newInv,
         equipment,
         curses,
-        armorClass: armorClassWithEquipment(state, equipment, curses, state.attunedItems),
+        armorClass: armorClassWithEquipment(state, equipment, curses, state.attunedItems, state.buffs),
       };
     }
 
@@ -414,7 +590,7 @@ export function reducer(state, action) {
         ...state,
         inventory: [...state.inventory, item],
         equipment: newEquip,
-        armorClass: armorClassWithEquipment(state, newEquip, state.curses, state.attunedItems),
+        armorClass: armorClassWithEquipment(state, newEquip, state.curses, state.attunedItems, state.buffs),
       };
     }
 
@@ -433,7 +609,7 @@ export function reducer(state, action) {
         curses,
         equipment: Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, it?.id === itemId ? { ...it, attuned: true, identified: true } : it])),
         inventory: state.inventory.map(it => it.id === itemId ? { ...it, attuned: true, identified: true } : it),
-        armorClass: armorClassWithEquipment(state, state.equipment, curses, attunedItems),
+        armorClass: armorClassWithEquipment(state, state.equipment, curses, attunedItems, state.buffs),
       };
     }
 
@@ -448,7 +624,7 @@ export function reducer(state, action) {
         attunedItems,
         equipment: Object.fromEntries(Object.entries(state.equipment).map(([slot, it]) => [slot, it?.id === itemId ? { ...it, attuned: false } : it])),
         inventory: state.inventory.map(it => it.id === itemId ? { ...it, attuned: false } : it),
-        armorClass: armorClassWithEquipment(state, state.equipment, state.curses, attunedItems),
+        armorClass: armorClassWithEquipment(state, state.equipment, state.curses, attunedItems, state.buffs),
       };
     }
 
@@ -468,7 +644,7 @@ export function reducer(state, action) {
         curses,
         equipment,
         inventory,
-        armorClass: armorClassWithEquipment(state, equipment, curses, state.attunedItems),
+        armorClass: armorClassWithEquipment(state, equipment, curses, state.attunedItems, state.buffs),
       };
     }
 
@@ -478,7 +654,7 @@ export function reducer(state, action) {
       return {
         ...state,
         curses,
-        armorClass: armorClassWithEquipment(state, state.equipment, curses, state.attunedItems),
+        armorClass: armorClassWithEquipment(state, state.equipment, curses, state.attunedItems, state.buffs),
       };
     }
 
@@ -499,7 +675,7 @@ export function reducer(state, action) {
         equipment,
         inventory,
         attunedItems,
-        armorClass: armorClassWithEquipment(state, equipment, curses, attunedItems),
+        armorClass: armorClassWithEquipment(state, equipment, curses, attunedItems, state.buffs),
       };
     }
 
@@ -514,7 +690,7 @@ export function reducer(state, action) {
         equipment,
         inventory,
         attunedItems: [],
-        armorClass: armorClassWithEquipment(state, equipment, curses, []),
+        armorClass: armorClassWithEquipment(state, equipment, curses, [], state.buffs),
       };
     }
 
@@ -530,6 +706,8 @@ export function reducer(state, action) {
         id: payload.id || payload.name || `buff_${Date.now().toString(36)}`,
         name: payload.name || 'Spell effect',
         ac: payload.ac || 0,
+        acMode: payload.acMode || 'add',
+        base: payload.base || null,
         rounds: payload.rounds || 10,
         duration: payload.duration || null,
         concentration: !!payload.concentration,
@@ -551,27 +729,30 @@ export function reducer(state, action) {
       return { ...state, buffs: [], armorClass: armorClassWithEquipment(state, state.equipment, state.curses, state.attunedItems, []) };
 
     case 'ADD_QUEST': {
-      const quest = action.payload;
+      const quest = { ...action.payload, title: String(action.payload?.title || '').trim() };
+      if (!quest.title) return state;
+      const titleKey = (title) => String(title || '').trim().toLowerCase();
+      const key = titleKey(quest.title);
       const existing = [...state.quests.active, ...state.quests.completed, ...state.quests.failed]
-        .find(q => q.title === quest.title);
+        .find(q => titleKey(q.title) === key);
       if (existing) {
-        if (quest.status === 'completed' && state.quests.active.find(q => q.title === quest.title)) {
+        if (quest.status === 'completed' && state.quests.active.find(q => titleKey(q.title) === key)) {
           const importance = existing.importance || quest.importance;
           return {
             ...state,
             quests: {
               ...state.quests,
-              active: state.quests.active.filter(q => q.title !== quest.title),
+              active: state.quests.active.filter(q => titleKey(q.title) !== key),
               completed: [...state.quests.completed, { ...existing, ...quest, importance }],
             },
           };
         }
-        if (quest.status === 'failed' && state.quests.active.find(q => q.title === quest.title)) {
+        if (quest.status === 'failed' && state.quests.active.find(q => titleKey(q.title) === key)) {
           return {
             ...state,
             quests: {
               ...state.quests,
-              active: state.quests.active.filter(q => q.title !== quest.title),
+              active: state.quests.active.filter(q => titleKey(q.title) !== key),
               failed: [...state.quests.failed, { ...existing, ...quest }],
             },
           };
@@ -581,7 +762,7 @@ export function reducer(state, action) {
           quests: {
             ...state.quests,
             active: state.quests.active.map(q =>
-              q.title === quest.title ? { ...q, ...quest } : q
+              titleKey(q.title) === key ? { ...q, ...quest } : q
             ),
           },
         };
@@ -614,26 +795,33 @@ export function reducer(state, action) {
     }
 
     case 'ADD_XP': {
-      const amount = action.payload;
-      let xp = state.xp + amount;
-      let level = state.level;
+      const amount = Math.floor(Number(action.payload));
+      if (!Number.isFinite(amount) || amount <= 0) return state;
+      let xp = (state.xp || 0) + amount;
+      let level = state.level || 1;
       let bonusHp = 0;
+      const className = state.character?.class || 'Adventurer';
+      const conMod = Math.floor((((state.character?.stats?.con || 10) - 10) / 2));
 
       while (xp >= level * 100) {
         xp -= level * 100;
         level++;
-        bonusHp += 10;
+        bonusHp += getHPOnLevelUp(className, conMod);
       }
 
       if (level > state.level) {
+        const maxHp = state.character.maxHp + bonusHp;
         return {
           ...state,
           xp,
           level,
+          proficiencyBonus: getProficiencyBonus(level),
+          hitDiceMax: level,
+          hitDiceCurrent: Math.min(level, (state.hitDiceCurrent || 0) + (level - state.level)),
           character: {
             ...state.character,
-            maxHp: state.character.maxHp + bonusHp,
-            hp: state.character.hp + bonusHp,
+            maxHp,
+            hp: Math.min(maxHp, state.character.hp + bonusHp),
           },
         };
       }
@@ -661,6 +849,15 @@ export function reducer(state, action) {
 
     case 'SET_TOAST':
       return { ...state, toast: action.payload };
+
+    case 'SET_ACTION_CHOICES': {
+      const nextChoices = Array.isArray(action.payload) ? action.payload.slice(0, 3) : [];
+      const added = nextChoices
+        .map(c => (c?.command || c?.label ? { label: c.label || '', command: c.command || '' } : null))
+        .filter(Boolean);
+      const history = [...(state.recentChoiceHistory || []), ...added].slice(-12);
+      return { ...state, actionChoices: nextChoices, recentChoiceHistory: history };
+    }
 
     // --- Companions ---
 
@@ -702,7 +899,8 @@ export function reducer(state, action) {
       return { ...state, weather: action.payload };
 
     case 'INCREMENT_DAY':
-      return { ...state, day: state.day + 1, timeOfDay: 'morning', calendar: { ...state.calendar, day: state.calendar.day + 1 } };
+      // The calendar is advanced once, explicitly, via ADVANCE_CALENDAR.
+      return { ...state, day: state.day + 1, timeOfDay: 'morning' };
 
     case 'ADD_CRAFTING_MATERIAL':
       if (state.craftingMaterials.find(m => m.name === action.payload.name)) return state;
@@ -715,13 +913,15 @@ export function reducer(state, action) {
       return { ...state, ambientSound: action.payload };
 
     case 'DAMAGE_CHARACTER': {
-      const { amount, bodyPart } = action.payload;
-      const newHp = Math.max(0, state.character.hp - amount);
+      const { amount, bodyPart } = action.payload || {};
+      const damage = Math.max(0, Number(amount) || 0);
+      const newHp = Math.max(0, state.character.hp - damage);
       const statuses = [...(state.character.status || [])];
       if (bodyPart) statuses.push({ bodyPart: bodyPart.part, effect: bodyPart.effect, turns: 1 });
       return {
         ...state,
         character: { ...state.character, hp: newHp, status: statuses },
+        deathSaves: newHp <= 0 ? { successes: 0, failures: 0, stable: false } : state.deathSaves,
       };
     }
 
@@ -770,8 +970,8 @@ export function reducer(state, action) {
 
     case 'TICK_CONDITIONS': {
       const ticked = state.conditions
-        .map(c => ({ ...c, duration: c.duration - 1 }))
-        .filter(c => c.duration > 0);
+        .map(c => ({ ...c, duration: typeof c.duration === 'number' ? c.duration - 1 : c.duration }))
+        .filter(c => typeof c.duration !== 'number' || c.duration > 0);
       return { ...state, conditions: ticked };
     }
 
@@ -805,9 +1005,11 @@ export function reducer(state, action) {
     // --- Progress Tracks (#16) ---
 
     case 'ADD_PROGRESS_TRACK': {
-      const exists = state.progressTracks.find(t => t.id === action.payload.id);
+      const payload = action.payload || {};
+      if (!payload.id) return state;
+      const exists = state.progressTracks.find(t => t.id === payload.id);
       if (exists) return state;
-      return { ...state, progressTracks: [...state.progressTracks, { ...action.payload, progress: 0 }] };
+      return { ...state, progressTracks: [...state.progressTracks, { name: payload.id, ...payload, max: Math.max(1, Number(payload.max) || 100), progress: 0 }] };
     }
 
     case 'UPDATE_PROGRESS_TRACK': {
@@ -857,6 +1059,13 @@ export function reducer(state, action) {
         turn: src.turn,
         character: { ...src.character, stats: { ...src.character.stats } },
         currentLocation: src.currentLocation,
+        locationEnvironment: src.locationEnvironment,
+        worldGraph: src.worldGraph ? JSON.parse(JSON.stringify(src.worldGraph)) : null,
+        worldClocks: [...(src.worldClocks || [])],
+        combat: src.combat ? JSON.parse(JSON.stringify(src.combat)) : null,
+        actionChoices: [...(src.actionChoices || [])],
+        recentChoiceHistory: [...(src.recentChoiceHistory || [])],
+        factions: [...(src.factions || [])],
         inventory: [...src.inventory],
         equipment: { ...src.equipment },
         quests: { active: [...src.quests.active], completed: [...src.quests.completed], failed: [...src.quests.failed] },
@@ -958,11 +1167,28 @@ export function reducer(state, action) {
 
     // --- NPC Memory (#1) ---
     case 'NPC_MEMORY': {
-      const { name, text, speaker, knowledge } = action.payload;
+      const { name, text, speaker, knowledge, location } = action.payload;
       const existing = state.npcMemory[name] || { conversationHistory: [], lastMet: state.turn, relationship: 0, knowledgeAbout: [] };
       const newHistory = [...existing.conversationHistory, { text, speaker: speaker || name, turn: state.turn }].slice(-30);
-      const newKnowledge = knowledge ? [...existing.knowledgeAbout.filter(k => k !== knowledge), knowledge].slice(-20) : existing.knowledgeAbout;
-      return { ...state, npcMemory: { ...state.npcMemory, [name]: { ...existing, conversationHistory: newHistory, lastMet: state.turn, knowledgeAbout: newKnowledge } } };
+      const clearingKnowledge = Object.prototype.hasOwnProperty.call(action.payload, 'knowledge') && !knowledge;
+      const newKnowledge = clearingKnowledge
+        ? []
+        : knowledge
+          ? [...existing.knowledgeAbout.filter(k => k !== knowledge), knowledge].slice(-20)
+          : existing.knowledgeAbout;
+      return {
+        ...state,
+        npcMemory: {
+          ...state.npcMemory,
+          [name]: {
+            ...existing,
+            location: location || existing.location || state.currentLocation,
+            conversationHistory: newHistory,
+            lastMet: state.turn,
+            knowledgeAbout: newKnowledge,
+          },
+        },
+      };
     }
 
     case 'UPDATE_NPC_RELATIONSHIP': {
@@ -1043,14 +1269,15 @@ export function reducer(state, action) {
     // --- Lore Discovery (#11) ---
     case 'ADD_LORE_FRAGMENT': {
       if (state.loreFragments.find(l => l.id === action.payload.id)) return state;
-      return { ...state, loreFragments: [...state.loreFragments, { id: action.payload.id, theme: action.payload.theme || 'general', text: '', discovered: false, pieces: action.payload.pieces || 3, found: 0 }] };
+      return { ...state, loreFragments: [...state.loreFragments, { id: action.payload.id, theme: action.payload.theme || 'general', text: action.payload.text || '', discovered: false, pieces: action.payload.pieces || 3, found: 0 }] };
     }
 
     case 'REVEAL_LORE_PIECE': {
+      const payload = typeof action.payload === 'string' ? { id: action.payload } : (action.payload || {});
       return { ...state, loreFragments: state.loreFragments.map(l => {
-        if (l.id !== action.payload) return l;
-        const found = l.found + 1;
-        return { ...l, found, text: l.text || action.payload.text || '', discovered: found >= l.pieces };
+        if (l.id !== payload.id) return l;
+        const found = Math.min(l.pieces, l.found + 1);
+        return { ...l, found, text: l.text || payload.text || '', discovered: found >= l.pieces };
       }) };
     }
 
@@ -1130,9 +1357,43 @@ export function reducer(state, action) {
 
     // --- Scene Illustrations (#15) ---
     case 'ADD_SCENE_ILLUSTRATION': {
-      if (state.sceneIllustrations.find(s => s.prompt === action.payload.prompt)) return state;
-      return { ...state, sceneIllustrations: [...state.sceneIllustrations.slice(-20), { description: action.payload.description, prompt: action.payload.prompt }] };
+      const payload = action.payload || {};
+      const entry = {
+        id: payload.id || `image_${Date.now().toString(36)}`,
+        description: payload.description || '',
+        prompt: payload.prompt || '',
+        url: payload.url || '',
+        style: payload.style || '',
+        aspect: payload.aspect || '',
+        kind: payload.kind || 'scene',
+        location: payload.location || '',
+        turn: payload.turn ?? state.turn,
+        createdAt: payload.createdAt || new Date().toISOString(),
+      };
+      if (entry.url && state.sceneIllustrations.some(s => s.url === entry.url)) return state;
+      return { ...state, sceneIllustrations: [...state.sceneIllustrations.slice(-29), entry] };
     }
+
+    case 'REMOVE_SCENE_ILLUSTRATION': {
+      const key = action.payload;
+      return {
+        ...state,
+        sceneIllustrations: state.sceneIllustrations.filter(s => s.id !== key && s.url !== key && s.prompt !== key),
+      };
+    }
+
+    case 'SET_CHARACTER_PORTRAIT':
+      return { ...state, characterPortrait: action.payload };
+
+    case 'STORY_SHIFT':
+      return {
+        ...state,
+        story: action.payload.story || state.story,
+        narrativeMood: action.payload.narrativeMood || state.narrativeMood,
+        storyShift: { ...action.payload, turn: state.turn },
+        storyShiftTurn: state.turn,
+        storyShiftCount: (state.storyShiftCount || 0) + 1,
+      };
 
     // --- Scene Framing (#14) ---
     case 'SET_SCENE_FRAME': {
@@ -1219,6 +1480,19 @@ export function reducer(state, action) {
 
     case 'SET_CONCENTRATING':
       return { ...state, concentrating: action.payload };
+
+    case 'CLEAR_CONCENTRATION': {
+      const buffs = (state.buffs || []).filter(buff => !buff.concentration);
+      return {
+        ...state,
+        concentrating: null,
+        buffs,
+        armorClass: armorClassWithEquipment(state, state.equipment, state.curses, state.attunedItems, buffs),
+      };
+    }
+
+    case 'COVER':
+      return { ...state, cover: Math.max(0, Math.min(5, Number(action.payload) || 0)) };
 
     case 'LEVEL_UP': {
       const newLevel = state.level + 1;

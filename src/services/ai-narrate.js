@@ -1,6 +1,8 @@
 import { getConfig, apiCall, buildChatBody, buildHeaders, PROVIDERS } from './ai-config';
 import { buildSystemPrompt } from './ai-prompt';
 import { itemPromptLabel } from './item-generator';
+import { analyzeStoryMomentum } from './action-choices';
+import { buildChronicleMemory } from './chronicle-memory';
 
 // --- Sleep helper ---
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -69,6 +71,7 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
     const stream = narrateStream(state, action, {
       check: options.check,
       spellCast: options.spellCast,
+      directorEvent: options.directorEvent,
       onChunk: (chunk, fullText) => {
         if (aborted || completed) return;
         lastFullText = fullText;
@@ -124,11 +127,34 @@ export function narrateStreamWithRetry(state, action, options = {}, maxRetries =
   };
 }
 
-// --- narrateStream ---
-export function narrateStream(state, action, { onChunk, onDone, onError, check, spellCast } = {}) {
-  const config = getConfig();
-  const { baseUrl } = config;
-  const { story, character, history, turn, currentLocation, inventory,
+function historyWithinBudget(history, maxChars = 6000) {
+  const entries = [];
+  let used = 0;
+  let omitted = false;
+  for (let i = (history || []).length - 1; i >= 0; i--) {
+    const entry = history[i];
+    const text = `${entry.type === 'action' ? '> ' : ''}${entry.text || ''}`;
+    if (used + text.length > maxChars && entries.length > 0) {
+      omitted = true;
+      break;
+    }
+    const clipped = text.length > maxChars ? text.slice(-maxChars) : text;
+    entries.unshift(clipped);
+    used += clipped.length;
+    if (used >= maxChars) {
+      omitted = i > 0;
+      break;
+    }
+  }
+  return `${omitted ? '… earlier turns omitted for space …\n' : ''}${entries.join('\n')}`;
+}
+
+const VERBOSITY_MAX_TOKENS = { classic: 350, enhanced: 800, literary: 1400 };
+const DIFFICULTY_TEMPS = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
+
+function buildTurnPrompt(state, action, { check, spellCast, directorEvent } = {}) {
+  const {
+    story, character, history, turn, currentLocation, inventory,
     sceneType, difficulty, narrativeVerbosity, act, quests,
     companions, reputation, timeOfDay, weather,
     resources, conditions, progressTracks, factions, calendar,
@@ -137,16 +163,23 @@ export function narrateStream(state, action, { onChunk, onDone, onError, check, 
     loreFragments, activeTraps,
     campaignArc, playerChoices,
     establishedRules, npcVoices,
-    socialCombat } = state;
+    socialCombat, combat, combatState, equipment, armorClass, playerGoals, sessionRecap, storyShift,
+  } = state;
 
-  const recentHistory = history.slice(-15).map(h =>
-    `${h.type === 'action' ? '> ' : ''}${h.text}`
-  ).join('\n');
+  const recentHistory = historyWithinBudget(history);
+  const momentum = analyzeStoryMomentum(state);
+  const canonMemory = buildChronicleMemory(state);
 
-  const invList = inventory.map(i => `${itemPromptLabel(i)}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
-
-  const verbosityMap = { classic: 350, enhanced: 800, literary: 1400 };
-  const tempMap = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
+  const invList = (inventory || []).map(i => `${itemPromptLabel(i)}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
+  const equippedList = Object.entries(equipment || {})
+    .filter(([, item]) => item)
+    .map(([slot, item]) => `${itemPromptLabel(item)} [${slot}]`)
+    .join(', ') || 'nothing';
+  const activeCombat = combat?.active ? combat : combatState;
+  const combatLine = activeCombat
+    ? `Round ${activeCombat.round || 1}; you ${activeCombat.playerHp ?? character.hp}/${activeCombat.playerMaxHp ?? character.maxHp} HP; enemies: ${(activeCombat.enemies || []).filter(e => !e.defeated && e.hp > 0).map(e => `${e.name} ${e.hp}/${e.maxHp} HP AC ${e.ac}`).join(', ') || 'none'}${activeCombat.threatTrait ? `; active threat: ${activeCombat.threatTrait.name} (${activeCombat.threatStage || 0}/${activeCombat.threatTrait.stages?.length || 3})` : ''}.`
+    : 'none';
+  const goalsLine = (playerGoals || []).filter(g => g.status === 'active').map(g => g.title).join('; ') || 'none';
 
   const systemPrompt = buildSystemPrompt(story, character, {
     ...state,
@@ -166,6 +199,51 @@ export function narrateStream(state, action, { onChunk, onDone, onError, check, 
 
   const sceneFrame = flags?.scene_frame ? `\nScene frame requested by player: "${flags.scene_frame}". Honor this tone.` : '';
   const playerBackground = character.description ? `\nThe player's backstory: ${character.description}. Weave elements of this into the world where natural.` : '';
+  const momentumHint = [
+    momentum.activeLead ? `Active story lead: ${momentum.activeLead}.` : '',
+    momentum.stalled ? `STAGNATION WARNING (${momentum.stagnationTurns} turns stalled): Advance the plot decisively this turn and transition or escalate.` : '',
+    momentum.forbidden.length > 0 ? `Do NOT repeat or rephrase these recent actions/choices: ${momentum.forbidden.join(' | ')}.` : '',
+  ].filter(Boolean).join('\n');
+
+  const directorLine = directorEvent?.brief
+    ? `\n[DIRECTOR EVENT — WEAVE NATURALLY INTO THIS SCENE]\n${directorEvent.brief}\n`
+    : '';
+
+  const userContent = `[TURN ${turn + 1}]
+Location: ${currentLocation}. Time: ${timeOfDay || 'morning'}. Weather: ${weather || 'clear'}.
+Inventory: ${invList}.
+Equipped: ${equippedList}. AC: ${armorClass ?? 10}.
+Combat: ${combatLine}
+Player goals: ${goalsLine}${sessionRecap ? `\nSession recap: ${sessionRecap}` : ''}${storyShift ? `\nChronicle shift: ${storyShift.text || storyShift.kind}` : ''}
+Active quests: ${(quests?.active || []).map(q => q.title).join(', ') || 'none'}.
+Resources: Rations ${resources?.rations || 0}, Torches ${resources?.torches || 0}, Gold ${resources?.gold || 0}, Ammo ${resources?.ammo || 0}.
+Conditions: ${(conditions || []).map(c => c.name).join(', ') || 'none'}.
+Spell slots: ${spellSlots ? Object.entries(spellSlots).filter(([, s]) => s.max > 0).map(([k, s]) => `${k}:${s.max - s.used}/${s.max}`).join(' ') : 'none'}.
+Prepared spells: ${(knownSpells || []).filter(s => s.prepared).map(s => s.name).join(', ') || 'none'}.
+${readyAction ? `Ready: ${readyAction.action} when ${readyAction.trigger}. ` : ''}${socialCombat ? `In social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}]. ` : ''}
+${playerBackground}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}${directorLine}
+${canonMemory ? `Canon memory:\n${canonMemory}\n` : ''}${momentumHint ? `${momentumHint}\n` : ''}Recent history:
+${recentHistory || 'Game just started.'}
+
+Player action: ${action}
+
+Respond as Game Master following all rules. Advance the story with a concrete consequence and provide 3 new forward-moving choices with distinct checks in the JSON block.`;
+
+  return {
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+    temperature: DIFFICULTY_TEMPS[difficulty] || 0.8,
+    max_tokens: VERBOSITY_MAX_TOKENS[narrativeVerbosity] || 700,
+  };
+}
+
+// --- narrateStream ---
+export function narrateStream(state, action, { onChunk, onDone, onError, check, spellCast, directorEvent } = {}) {
+  const config = getConfig();
+  const { baseUrl } = config;
+  const { messages, temperature, max_tokens } = buildTurnPrompt(state, action, { check, spellCast, directorEvent });
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90000);
@@ -181,27 +259,9 @@ export function narrateStream(state, action, { onChunk, onDone, onError, check, 
         headers: { ...buildHeaders(config), Accept: 'text/event-stream' },
         body: JSON.stringify(buildChatBody(config, {
           stream: true,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: `[TURN ${turn + 1}]
-Location: ${currentLocation}. Time: ${timeOfDay || 'morning'}. Weather: ${weather || 'clear'}.
-Inventory: ${invList}.
-Active quests: ${(quests?.active || []).map(q => q.title).join(', ') || 'none'}.
-Resources: Rations ${resources?.rations || 0}, Torches ${resources?.torches || 0}, Gold ${resources?.gold || 0}, Ammo ${resources?.ammo || 0}.
-Conditions: ${(conditions || []).map(c => c.name).join(', ') || 'none'}.
-Spell slots: ${spellSlots ? Object.entries(spellSlots).filter(([,s]) => s.max > 0).map(([k,s]) => `${k}:${s.max - s.used}/${s.max}`).join(' ') : 'none'}.
-Prepared spells: ${(knownSpells || []).filter(s => s.prepared).map(s => s.name).join(', ') || 'none'}.
-${readyAction ? `Ready: ${readyAction.action} when ${readyAction.trigger}. ` : ''}${socialCombat ? `In social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}]. ` : ''}
-${playerBackground}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}
-Recent history:
-${recentHistory || 'Game just started.'}
-
-Player action: ${action}
-
-Respond as Game Master following all rules.` },
-          ],
-          temperature: tempMap[difficulty] || 0.8,
-          max_tokens: verbosityMap[narrativeVerbosity] || 700,
+          messages,
+          temperature,
+          max_tokens,
         })),
         signal: controller.signal,
       });
@@ -212,33 +272,63 @@ Respond as Game Master following all rules.` },
         throw new Error(`API error ${res.status}: ${err}`);
       }
 
+      const contentType = res.headers?.get?.('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const payload = await res.json();
+        const content = payload?.choices?.[0]?.message?.content || payload?.choices?.[0]?.delta?.content || '';
+        if (content) {
+          fullText = content;
+          onChunk?.(content, fullText);
+        }
+        onDone?.(fullText);
+        return;
+      }
+
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let rawResponse = '';
+
+      const consumeSseLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data: ')) return;
+        const data = trimmed.slice(6);
+        if (data === '[DONE]') return;
+        try {
+          const parsed = JSON.parse(data);
+          const content = parsed.choices?.[0]?.delta?.content ?? parsed.choices?.[0]?.message?.content;
+          if (content) {
+            fullText += content;
+            onChunk?.(content, fullText);
+          }
+        } catch { /* skip malformed chunks */ }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        const chunkText = decoder.decode(value, { stream: true });
+        rawResponse += chunkText;
+        buffer += chunkText;
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data: ')) continue;
-          const data = trimmed.slice(6);
-          if (data === '[DONE]') continue;
-
-          try {
-            const parsed = JSON.parse(data);
-            const content = parsed.choices?.[0]?.delta?.content;
-            if (content) {
-              fullText += content;
-              onChunk?.(content, fullText);
-            }
-          } catch { /* skip malformed chunks */ }
+          consumeSseLine(line);
         }
+      }
+      if (buffer.trim()) consumeSseLine(buffer);
+
+      if (!fullText && rawResponse.trim().startsWith('{')) {
+        try {
+          const payload = JSON.parse(rawResponse);
+          const content = payload?.choices?.[0]?.message?.content || payload?.choices?.[0]?.delta?.content || '';
+          if (content) {
+            fullText = content;
+            onChunk?.(content, fullText);
+          }
+        } catch { /* not JSON */ }
       }
 
       onDone?.(fullText);
@@ -263,63 +353,7 @@ Respond as Game Master following all rules.` },
 }
 
 // --- narrate ---
-export async function narrate(state, action, { check, spellCast } = {}) {
-  const { story, character, history, turn, currentLocation, inventory,
-    sceneType, difficulty, narrativeVerbosity, act, quests,
-    companions, reputation, timeOfDay, weather,
-    resources, conditions, progressTracks, factions, calendar,
-    flags, npcMemory, spellSlots, knownSpells,
-    readyAction, downtimeActivities, moraleState,
-    loreFragments, activeTraps,
-    campaignArc, playerChoices,
-    establishedRules, npcVoices,
-    socialCombat } = state;
-
-  const recentHistory = history.slice(-15).map(h =>
-    `${h.type === 'action' ? '> ' : ''}${h.text}`
-  ).join('\n');
-
-  const invList = inventory.map(i => `${itemPromptLabel(i)}${i.equipped ? ' (equipped)' : ''}`).join(', ') || 'nothing';
-
-  const verbosityMap = { classic: 350, enhanced: 800, literary: 1400 };
-  const tempMap = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
-
-  const systemPrompt = buildSystemPrompt(story, character, {
-    ...state,
-    sceneType, difficulty, narrativeVerbosity, act, turn,
-    currentLocation, companions: companions || [], reputation: reputation || {},
-    timeOfDay: timeOfDay || 'morning', weather: weather || 'clear',
-    resources, conditions, progressTracks,
-    factions: factions || [], calendar: calendar || {},
-    quests, flags,
-    npcMemory, spellSlots, knownSpells,
-    readyAction, downtimeActivities, moraleState,
-    loreFragments, activeTraps,
-    campaignArc, playerChoices,
-    establishedRules, npcVoices,
-    socialCombat,
-  });
-
-  const sceneFrame = flags?.scene_frame ? `\nScene frame requested by player: "${flags.scene_frame}". Honor this tone.` : '';
-  const playerBackground = character.description ? `\nThe player's backstory: ${character.description}. Weave elements of this into the world where natural.` : '';
-
-  return apiCall([
-    { role: 'system', content: systemPrompt },
-    { role: 'user', content: `[TURN ${turn + 1}]
-Location: ${currentLocation}. Time: ${timeOfDay || 'morning'}. Weather: ${weather || 'clear'}.
-Inventory: ${invList}.
-Active quests: ${(quests?.active || []).map(q => q.title).join(', ') || 'none'}.
-Resources: Rations ${resources?.rations || 0}, Torches ${resources?.torches || 0}, Gold ${resources?.gold || 0}, Ammo ${resources?.ammo || 0}.
-Conditions: ${(conditions || []).map(c => c.name).join(', ') || 'none'}.
-Spell slots: ${spellSlots ? Object.entries(spellSlots).filter(([,s]) => s.max > 0).map(([k,s]) => `${k}:${s.max - s.used}/${s.max}`).join(' ') : 'none'}.
-Prepared spells: ${(knownSpells || []).filter(s => s.prepared).map(s => s.name).join(', ') || 'none'}.
-${readyAction ? `Ready: ${readyAction.action} when ${readyAction.trigger}. ` : ''}${socialCombat ? `In social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}]. ` : ''}
-${playerBackground}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}
-Recent history:
-${recentHistory || 'Game just started.'}
-
-Player action: ${action}
-
-Respond as Game Master following all rules.` },
-  ], { temperature: tempMap[difficulty] || 0.8, max_tokens: verbosityMap[narrativeVerbosity] || 700 });
+export async function narrate(state, action, { check, spellCast, directorEvent } = {}) {
+  const { messages, temperature, max_tokens } = buildTurnPrompt(state, action, { check, spellCast, directorEvent });
+  return apiCall(messages, { temperature, max_tokens });
 }

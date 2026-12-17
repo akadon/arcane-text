@@ -89,7 +89,7 @@ export const CLASSES = [
     icon: '⚔',
     items: [
       { name: 'Longsword', type: 'weapon', slot: 'mainhand', stats: { damage: 8 }, description: 'A well-balanced steel blade.', rarity: 'common' },
-      { name: 'Wooden Shield', type: 'armor', slot: 'offhand', stats: { armor: 5 }, description: 'A sturdy oak shield bearing your crest.', rarity: 'common' },
+      { name: 'Wooden Shield', type: 'armor', slot: 'offhand', stats: { armor: 2 }, description: 'A sturdy oak shield bearing your crest.', rarity: 'common' },
     ],
   },
   {

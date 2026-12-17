@@ -1,188 +1,86 @@
 # Arcane Text
 
-AI-driven text adventure engine in the browser. You are the protagonist; an LLM is your Game Master.
+AI-driven open-world text adventure RPG in the browser. You play freely in one persistent, random-chance realm while a local Qwen4 LLM (or any OpenAI-compatible model) serves as your Game Master and ComfyUI Ideogram 4.6 renders character portraits and scene art.
 
-## Features
+## Living Open World
 
-### AI Game Master
-- **Streaming narration** — AI responses stream in real-time with retry logic for network resilience
-- **Engine-owned mechanics** — dice, HP, spell slots, item charges, attunement and curses are resolved by the game engine; the narrator receives the results and cannot reroll or double-apply them
-- **Multi-provider support** — Local Qwen4, Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter or any OpenAI-compatible endpoint
-- **Token optimization** — Smart context compression filters irrelevant NPCs/locations, importance-based history summarization, lightweight prompt mode (~50% token reduction)
-- **Cost tracking** — Per-provider pricing, cumulative usage stats, cost estimation
-- **Session recap** — Auto-generated summary of previous session on resume
-- **AI Workspace (W)** — Transparent context viewer shows exactly what the AI sees: system prompt, compressed world state, recent history, token estimates. Edit NPC memories and established rules directly.
-- **Narrative mood** — Select tone: Epic, Grim, Lighthearted, Tense, Mysterious, Heroic — affects AI prose style
+- **Single Persistent World (No Story Picker)** — Every new character launches directly into **Aurelia Crossing**, a lively isekai/adventurer hub with a Guild Hall, Bounty Board, Market Plaza, Hearthstone Inn, and four frontier gates.
+- **Reachable Regions & Contrasting Cities** — Travel freely between charted locations and rumored `?` pins across the Living World Atlas:
+  - **Aurelia Crossing** — Adventurer Guild hub (`Adventurer's Vanguard`)
+  - **Whispering Timberline** — Beast-haunted frontier forest & fox-shrines (`Wildheart Circle`)
+  - **Hollowbone Crypts** — Sunken dungeon vaults (`Crimson Veil Syndicate`)
+  - **Vespera Port** — Smugglers' lantern harbor (`Crimson Veil Syndicate`)
+  - **Drowned Bellmire** — Flooded gothic marsh & sunken chapel (`Wildheart Circle`)
+  - **Moonthorn Glade** — Fey border court & glamour markets (`Wildheart Circle`)
+  - **Crystal Rift Caverns** — Bioluminescent aether mines (`Helios Directorate`)
+  - **Helios-9 Arcology** — Futuristic sci-fi / magitek spire-city across the eastern Rift with neon rails, synth-clinics, and its own **Helios Tech Exchange** shop (`Helios Directorate`)
+  - Plus **3 procedural frontier locations** sampled from the 120-place catalog on each new world seed.
+- **Pre-Turn Fate Director (`src/engine/director.js`)** — Before each AI turn, the engine rolls dynamic world events: breaking stagnation, charting new Atlas rumors, advancing **Living World Clocks** (which trigger regional climaxes and follow-up clocks at completion), spawning open creative encounters, or injecting world vignettes.
+- **Open Creative Combat & Transformations (`CombatBanner`)** — Encounters never lock you into a rigid Turn Menu. Fight, cast spells, improvise, bargain, disengage, or play directly with progressive threats (such as `Vixen's Wild Hex`, `Silver-Wolf Bloodmark`, `Gilded Yoke`, `Thorn-Court Glamour`, `Helios Nanite Bloom`, and `Glass-Double Snare`) that reshape your character form stage-by-stage and automatically repaint your portrait.
 
-### Character Creation
-- Player name, character name, sex (male/female/non-binary)
-- **6 races** — Human, Elf, Dwarf, Half-Elf, Tiefling, Orc (custom races supported)
-- **6 classes** — Warrior, Mage, Rogue, Cleric, Ranger, Warlock
-- **8 backgrounds** — Noble, Outlander, Scholar, Street Urchin, Soldier, Acolyte, Merchant, Mysterious Past
-- **18 subclasses** — Full level-progression features across all 6 classes
-- **Live stat preview** — STR/DEX/CON/INT/WIS/CHA update in real time
-- **D&D 5e/2024 rules** — Proficiency bonus, 18 skills, 6 saving throws, hit dice, armor class, exhaustion, 13 damage types, concentration, cover, feats, multiclassing, subclasses, 45 eldritch invocations, 11 fighting styles, weapon mastery (8 properties)
-- **Diverse NPC names** — 6 cultures (Northern, Imperial, Eastern, Desert, Wild, Underworld), 200+ unique names with titles and surnames
+## Character Forge & D&D 5e Rules
 
-### Combat (D&D 5e Tactical)
-- **Initiative system** — d20 + DEX mod descending order
-- **Full action economy** — Attack, Defend (+2 AC), Dodge (disadvantage on attacks), Disengage (no AoO), Dash (double move), Help, Ready
-- **Weapon mastery** — 8 properties (Graze, Cleave, Topple, Vex, Nick, Push, Sap, Slow)
-- **Monster AI** — Wounded flee (20%), special abilities, lowest-AC targeting, defending-player avoidance, boss threat assessment, opportunity attacks
-- **Spell combat rules** — spell attacks roll against enemy AC, save spells roll the target's d20 against your save DC, and damage is only applied on a hit or failed save
-- **Death saves** — a dedicated death-save overlay with 3 successes before 3 failures, natural 20/1 handling, Medicine stabilization, potion use, and load-save recovery
-- **Rest & Recovery (🏕)** — short rest spends a hit die and restores half your slots; long rest heals, restores slots and half your hit dice, advances the day, and resolves curse nightmares/dawn effects
-- **Conditions** — D&D standard conditions with duration tracking
-- **CR-balanced encounter builder** — Generate balanced encounters by environment (forest, dungeon, cave, mountain, swamp, desert, urban, coastal, ruins)
+- **Single-Screen Character Forge** — 1-click **Randomize Wanderer**, custom race text input, `6` core races, `6` classes, `8` backgrounds, difficulty selector, starter `Healing Draught`, and collapsible point-buy stats (`62`-point pool, `8–16` base stats with smart class `Recommend`) and backstory.
+- **Character Customizer** — Add custom races, classes, and backgrounds or import/export JSON from the title screen.
+- **Full D&D 5e Core Mechanics** — Engine-owned d20 skill checks (`18` skills + `6` saves), proficiency bonus, hit dice, armor-base AC with DEX caps & `+2` shields, conditions, curses (`Remove Curse` spell or 50 gp temple rite), 3-item attunement cap, unidentified loot protection, Spellbook with slots & concentration, Death Saves, Short/Long Rest recovery, Crafting buttons in Pack, and `15` Achievements.
+- **Anti-Loop 1–3 Action Choices** — Every turn presents 3 forward-moving paths with live skill modifier/disadvantage odds and `1–3` hotkeys while rejecting passive stalls (`"look around"`, `"wait"`) and multi-turn repeats.
 
-### Content Library
-- **120 places** across 20 environments (town, city, temple, forest, dungeon, cave, mountain, swamp, desert, coast, ruins, tavern, market, graveyard, tower, mine, island, fey, fortress, underworld)
-- **240 items** across weapons, armor, shields, rings, amulets, cloaks, boots, gloves, belts, helms, wands, staves, potions, scrolls and trinkets — including cursed, holy, potion and armor variants
-- **300 curses** across 20 families and 15 themes, including slavery/ownership, feminization, feral, partial transformation and pet/companion archetypes, plus obedience, beast marks, mirrors, vows, hunger, nightmares, greed, whispers, shadows and blooms
-- **500 stories** across 25 genres and 20 premises; the setup story picker searches and paginates them and offers **Surprise Me**
-- **Partial by design** — entries keep open placeholders (`{owner}`, `{secret}`, `{master}`, `{form}`, `{faction}`, etc.) so the AI fills the details on the fly instead of dumping fixed lore
-- **Chat access** — `/content places|items|curses|stories [search]` samples the library; `/place [environment]` generates a place, adds it to the codex and asks the AI to narrate it
+## Interface & Controls
 
-### World Systems
-- **Hexcrawl map** — Procedural hex map generation (10x8), terrain types with distinct colors, exploration fog of war, POIs with icons and names, directional travel with random encounters
-- **Faction strategy AI** — 7 archetypes (Kingdom, Cult, Thieves Guild, Mercenary Company, Academic Order, Druidic Circle, Noble House) with GOAP-based goal/action planning, independent resource management, territory control, daily news feed
-- **Calendar** — 10 months, 303 days/year, 4 seasons, 8 moon phases, holidays
-- **Economy** — 8 shop types, 80+ items with D&D 5e prices, 15 region types with price modifiers (0.9-2.0x), CHA discount, haggling (DC 15)
-- **46 monsters** — Full bestiary with CR, HP, AC, damage, abilities, loot tiers
-- **NPC relationships** — -10 to +10 favorability with 21 labeled tiers (Nemesis → Legendary Bond), proactive NPC reactions based on relationship scores, automatic detection of friendly/hostile player actions
-- **Auto-sync inventory** — Natural language detection of item acquisition/usage from AI narration, not just explicit tags
-- **Configurable currency** — Name your world's currency (gold, credits, crowns, etc.)
-
-### Narrative & Interaction
-- **Player journal (N)** — Private freeform notes, never sent to AI, persistent across sessions
-- **Inline clickable references** — Items (blue), NPCs (purple), locations (green) detected in narration and clickable for details
-- **Inventory gating** — Frontend checks block "use/drink/equip X" if item not in inventory
-- **Day/night cycle** — Time advances with rests, day breaks heal 30% HP, consume resources, advance calendar
-- **Environmental storytelling** — Clue and hazard generation per environment type
-- **Monster part harvesting** — Defeated monsters yield crafting components (hides, fangs, essences, organs)
-- **Crafting system** — Recipes from gathered materials and monster parts
-
-### Panels & Overlays
-- **Quickbar** — Every panel and modal is one click away from the top bar (character, inventory, spellbook, quests, codex, map, journal, rest, dice, save, hints, oracle, AI context)
-- **Panel drawer (C/I/B/Q/L)** — Slide-in right panel: Character, Inventory, Spellbook, Quests, Codex with NPC relationship badges
-- **Context viewer (W)** — Slide-in AI workspace: system prompt, compressed state, recent history, NPC memory editor, established rules viewer
-- **Player journal (N)** — Slide-in freeform notes panel
-- **Shop panel** — Buy/sell tabs, store browser, 2-column item grid, transaction log, haggling
-- **Combat overlay** — Initiative order with HP bars, combat log, and clickable Attack/Defend/Dodge/Disengage/Dash/Flee actions
-- **HUD corner** — Always-visible alerts: wounds, conditions, hostile NPCs
-- **Status footer** — Compact strip: HP, Level, Day, Time, Weather, Gold, Conditions, Death saves, Location
-- **Slash command palette (/)** — Context-aware (combat/dialogue/exploration/downtime) command menu with keyboard navigation
-- **Ambient audio** — Procedural rain, campfire, dungeon, forest and tavern beds with a volume control
-
-### Dice & Oracle
-- **Dice roller (D)** — d4, d6, d8, d10, d12, d20, d100, advantage/disadvantage, modifiers, custom expressions (`2d6+3`), skill checks and saving throws, persistent roll history
-- **Engine-rolled checks in chat** — risky actions automatically roll the right 5e skill against a DC; the result is shown in chat, stored in the dice ledger, and sent to the AI as a final, non-rerollable outcome
-- **Oracle** — Yes/no questions of fate with likelihood modifiers (certain → impossible), twist results
-- **Fumbles & wild magic** — Natural 1 fumble table, spell wild magic surges
-
-### Magic Items, Curses & Spellbook
-- **Procedural magic items** — six rarities (common → legendary), weapons, armor, shields, rings, amulets, cloaks, boots, gloves, belts, helms, wands, staves, potions, scrolls and trinkets
-- **Affixes & charges** — +N weapons/armor, elemental damage, resistances, skill/stat bonuses, spell-charged wands and staves, consumable potions/scrolls
-- **Attunement** — three-item cap, attune/unattune from the Inventory; attuned effects (including AC, DEX/STR bonuses, weapon bonuses, saves, skills and damage resistances) only apply while worn and attuned
-- **Curses** — hidden curses with warning clues: bloodthirst, binding, greed, nightmares, frailty, whispers and life drain. Curses trigger on kills, rests, dawn and affected checks; Remove Curse (spell or temple rite) breaks them
-- **Spellbook (B)** — known spells, prepared state, slots, spell attack bonus/save DC, cast from the panel or chat, upcasting, cantrip scaling, concentration, damage/healing/save/buff effects
-- **Loot** — generated magic items from combat, `/loot`, `roll item`, `roll loot`, `roll curse`, and the Dice Tray
-- **Item cards** — rarity, effects, charges, value, history, curse warnings, Identify/Attune/Use/Drop actions
-- **Unidentified loot** — generated items start unidentified. The story may say only that an item or container was found; names, rarity, effects, charges, value, curses and magic are hidden until Identify or attunement. Inspecting the item shows only container, color, smell and visible markings; the narrator is explicitly forbidden from hinting (“you sense it is magical”, “it looks valuable”, “it might heal”)
-
-### Voice & Media
-- **TTS output** — Web Speech API narration with stop control
-- **Voice input** — Speech-to-text with interim display, microphone toggle
-- **Image generation** — Pollinations.ai scene illustration from narrative context
-
-### Technical
-- React 19, Vite 8, local Qwen4 / OpenAI-compatible providers
-- useReducer context with 100+ action types
-- localStorage save/load with v6 migration (dice ledger, curses, attunement, buffs), 8 save slots
-- Responsive CSS with dark/light themes, mobile breakpoints (768px, 480px)
-- Service worker PWA with cache-first strategy
-- Error boundary, 45s API timeout with AbortController
-- Code-split services: ai (6 modules), combat, economy, factions, hexcrawl, encounters, relationships, narrative parser
-
-## Local AI (Qwen4)
-
-The default Game Master is the local Qwen4 server — no API key, no cloud calls.
-
-1. Start the model: `G:\start-model.bat` (Basalt server on `127.0.0.1:8080`).
-2. Start the app: `npm install` then `npm run dev`.
-3. Open `http://localhost:5173`. The settings drawer (`☰`) shows the AI status; it should read **Online · Qwen4-35B-A3B · 512K ctx**.
-
-The dev and preview servers proxy `/llm/*` to `127.0.0.1:8080`, so the browser never hits CORS. Requests to the local model disable the reasoning pass — short game turns would otherwise spend their whole token budget thinking and return empty content.
-
-Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or any OpenAI-compatible endpoint) can be selected in the same settings panel, with per-provider endpoint, model, and API key.
-
-## Tech Stack
-- React 19, Vite 8
-- Local Qwen4 (OpenAI-compatible), DeepSeek Chat API, Ollama, LM Studio
-- Plain CSS (custom properties, dark/light theming)
-- Web Speech API (TTS + STT)
-- Pollinations.ai (image generation)
-
-## Quick Reference
+- **3-Pane Layout**:
+  - **Left Sidebar (`MmoSidebar`)** — Clickable portrait (with `18+` framing, transformation label, and automatic repaint indicator), HP/XP bars, wallet & low-supply warnings, **Quick Use** consumables, `4` drawer triggers (`Hero`, `Pack`, `Chronicle`, `Camp`), `Shop` / `Save` utilities, and active World Clock pulse card.
+  - **Center Chronicle (`NarrativeDisplay` + `ActionChoices` + `CommandInput`)** — Multi-paragraph narration with dialogue highlighting, clickable item/NPC/location references, scene art preview banner, combat banner, 3 forward choice cards, undo/edit-regenerate/voice input, and slash command palette (`/`).
+  - **Right Atlas (`ContextMap`)** — Pan/zoom Fog-of-War SVG Atlas with environment-aware backdrops (`world`, `town`, `cave`, and cyan neon `scifi` Arcology), rumored `?` pins, active `⏳` World Clock badges, connected-route chips, and 1-click travel.
+- **Unified 4-Tab Drawer (`C / I / Q / R`)** — Consolidates `Hero` (Character Sheet & Spellbook), `Pack` (Inventory & one-click Crafting), `Chronicle` (World Clocks, Quests, Codex & private Notes), and `Camp` (Rest, Save, Oracle, and Regional Factions).
+- **Dark & Light Themes** — Toggleable from the top bar alongside Font Size (`Small / Medium / Large`), Narrative Detail (`Brief / Standard / Rich`), Difficulty, Mood, Ambient WebAudio (`rain`, `campfire`, `dungeon`, `forest`, `tavern`), and HTML Chronicle Export.
 
 ### Keyboard Shortcuts
 | Key | Action |
 |-----|--------|
-| `C` | Character sheet |
-| `I` | Inventory |
-| `B` | Spellbook |
-| `D` | Dice tray |
-| `Q` | Quest log |
-| `L` | Codex / Lore |
-| `W` | AI Workspace (context viewer) |
-| `N` | Player journal |
-| `M` | World map |
-| `J` | Journal / History |
-| `Ctrl+S` | Save / Load |
-| `Ctrl+H` | Hints |
-| `Ctrl+Z` | Undo last turn |
-| `Esc` | Close any panel |
-| `/` | Command palette |
-| `↑↓` | Command history |
+| `1` / `2` / `3` | Trigger forward choice card |
+| `C` | Hero & Spellbook drawer |
+| `I` | Pack & Crafting drawer |
+| `Q` | Chronicle (Clocks, Quests, Codex, Notes) |
+| `R` | Camp (Rest, Save, Oracle, Factions) |
+| `M` | Expand Living World Atlas |
+| `W` | AI Workspace (inspect system prompt, token count, NPC memory, rules) |
+| `Ctrl+O` | Oracle of Fate (yes/no likelihood dice) |
+| `Ctrl+S` | Manual Save / Load (8 slots + autosave, v7 schema with v0–v6 auto-migration) |
+| `Ctrl+Z` | Undo last turn (restores open-world Atlas, combat, and clocks) |
+| `Ctrl+A` | Achievements |
+| `Ctrl+H` | Hints panel |
+| `?` | Shortcuts & guide |
+| `Esc` | Close active panel or modal |
 
-### Commands
-| Command | Action |
-|---------|--------|
-| `/relations` | NPC relationship summary |
-| `/factions` | Active faction status |
-| `/explore` | Generate hex world map |
-| `/explore [dir]` | Travel on hex map |
-| `/encounter [env]` | CR-balanced encounter |
-| `/harvest [monster]` | Harvest monster parts |
-| `/mood [type]` | Set narrative mood |
-| `/currency [name]` | Rename currency |
-| `/relations` | View NPC standings |
-| `relations` | Ditto |
-| `goal [text]` | Set character goal |
-| `goals` | List active goals |
-| `oracle [question]` | Ask fate a question |
-| `hint` | Get hints when stuck |
-| `rest` | Rest and recover |
-| `craft [name]` | Craft an item |
-| `prepare [spell]` | Prepare/unprepare a spell |
-| `spells` | View spellbook and slots |
-| `cast [spell]` | Cast a prepared spell (cantrips at will) |
-| `cast [spell] at level [N]` | Upcast using a higher slot |
-| `check [skill] [adv/dis]` | Roll a skill check |
-| `save [str/dex/con/int/wis/cha]` | Roll a saving throw |
-| `roll 2d6+3` | Roll a dice expression |
-| `roll item [rarity]` | Generate and add a random magic item |
-| `roll loot [rarity]` | Generate a treasure drop |
-| `roll curse` | Generate an unidentified cursed item |
-| `identify [item]` | Identify an item (curses stay hidden) |
-| `attune [item]` / `unattune [item]` | Manage attunement |
-| `remove curse` | Break a curse via spell slot or a 50 gp temple rite |
-| `shop` | Browse shops in the current location |
-| `content [places/items/curses/stories] [search]` | Browse the partial content library |
-| `place [environment]` | Generate and visit a random place |
-| `lore` | View discovered lore fragments |
-| `downtime [activity]` | Start a downtime activity |
-| `persuade [target]` | Social combat |
-| `frame [description]` | Frame next scene |
-| `illustrate` | Generate scene illustration |
-| `voice of [npc]` | Check NPC voice profile |
+## Local AI & Image Setup
+
+1. **Install dependencies:**
+   ```text
+   npm install
+   ```
+2. **Start local Qwen4 Game Master** (`127.0.0.1:8080`, proxied at `/llm/*`):
+   ```text
+   npm run qwen
+   ```
+3. **Optional — Install & start local Ideogram 4.6 Dev via ComfyUI** (`127.0.0.1:8188`, proxied at `/comfy/*`):
+   ```text
+   npm run setup:comfy
+   npm run comfy
+   ```
+4. **Start the web app** (`http://localhost:5173`):
+   ```text
+   npm run dev
+   ```
+
+The app keeps **one GPU model resident at a time**: Qwen automatically unloads after idle timeouts or before ComfyUI renders an image, and warms back up once artwork finishes. Other providers (Ollama, LM Studio, DeepSeek, OpenAI, OpenRouter, or custom OpenAI-compatible URLs) can be selected in Settings (`☰`).
+
+## Development & Test Commands
+
+```text
+npm run lint         # ESLint across the entire repo
+npm run verify       # 28 core engine, reducer, open-world, migration, and parser checks
+npm run test:model   # Qwen load dedupe, cache, 409 conflict, and unload lifecycle tests
+npm run build        # Production Vite bundle check
+npm run mock-llm     # Lightweight local OpenAI mock server on 127.0.0.1:8080
+npm run test:ui      # Playwright end-to-end HUD test (expects running dev server)
+```

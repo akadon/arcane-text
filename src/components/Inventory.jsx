@@ -4,6 +4,14 @@ import { getCraftableRecipes } from '../services/systems';
 import { identifyItem, itemAppearanceSummary } from '../services/item-generator';
 import { canUnequipItem } from '../services/curses';
 
+function createCraftedItem(recipe) {
+  return {
+    ...recipe.produces,
+    id: `craft_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    identified: true,
+  };
+}
+
 export default function Inventory() {
   const { state, dispatch } = useGame();
   const [filter, setFilter] = useState('All');
@@ -25,6 +33,18 @@ export default function Inventory() {
     : filter === 'Unknown'
       ? allItems.filter(i => i.identified === false)
       : allItems.filter(i => i.identified !== false && i.type?.toLowerCase() === filter.toLowerCase());
+
+  const itemIcon = (item) => {
+    if (item.identified === false) return '❔';
+    if (item.category === 'shield' || item.slot === 'offhand') return '🛡';
+    if (item.category === 'ring') return '💍';
+    if (item.category === 'amulet') return '📿';
+    if (item.type === 'weapon') return '⚔';
+    if (item.type === 'armor') return '🛡';
+    if (item.type === 'consumable') return '🧪';
+    if (item.type === 'quest') return '📜';
+    return '✦';
+  };
 
   const getEquippedForSlot = (slot) => equipment[slot];
 
@@ -84,6 +104,19 @@ export default function Inventory() {
     setExpanded(null);
   };
 
+  const handleCraft = (recipe) => {
+    if (!recipe) return;
+    recipe.requires.forEach(mat => {
+      const found = materials.find(m => m.name.toLowerCase().includes(mat.toLowerCase()));
+      if (found) dispatch('REMOVE_CRAFTING_MATERIAL', found.name);
+    });
+    const produced = createCraftedItem(recipe);
+    dispatch('ADD_ITEM', produced);
+    dispatch('ADD_SYSTEM', { text: `Crafted ${produced.name}!` });
+    dispatch('SET_TOAST', `Crafted ${produced.name}`);
+    setTimeout(() => dispatch('SET_TOAST', null), 2200);
+  };
+
   const craftableRecipes = getCraftableRecipes(materials);
 
   return (
@@ -120,6 +153,7 @@ export default function Inventory() {
                       <span className="craft-recipe-result">
                         → {r.produces.name} {r.produces.stats?.damage ? `⚔${r.produces.stats.damage}` : ''}{r.produces.stats?.armor ? `🛡${r.produces.stats.armor}` : ''}{r.produces.stats?.healing ? `❤${r.produces.stats.healing}` : ''}
                       </span>
+                      <button type="button" className="btn-tiny" onClick={() => handleCraft(r)}>Craft</button>
                     </div>
                   ))}
                 </div>
@@ -161,7 +195,8 @@ export default function Inventory() {
             >
               <div className="inv-item-header">
                 <span className="inv-item-name">
-                  {unidentified ? '❔ Unidentified item' : `${item.icon ? `${item.icon} ` : ''}${item.name}`}
+                  <span className="inv-item-icon">{itemIcon(item)}</span>
+                  {unidentified ? 'Unidentified item' : `${item.icon ? `${item.icon} ` : ''}${item.name}`}
                 </span>
                 {!unidentified && item.rarity && <span className={`rarity rarity-${item.rarity.replace(/\s+/g, '-')}`}>{item.rarity}</span>}
                 {!unidentified && attuned && <span className="attuned-badge">Attuned</span>}

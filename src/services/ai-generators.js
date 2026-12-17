@@ -1,5 +1,36 @@
 import { apiCall } from './ai-config';
 
+// Extract a complete JSON value even when it contains nested objects/arrays
+// or braces inside strings. The old non-greedy regex stopped at the first
+// inner `}`, which made every generated item with `stats:{…}` unparseable.
+function extractJson(text, opener, closer) {
+  const start = String(text || '').indexOf(opener);
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === opener) depth++;
+    else if (ch === closer) {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+function freshItemId() {
+  return `item_ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
 // --- Session summary cache ---
 let _sessionSummaryCache = null;
 let _sessionSummaryKey = null;
@@ -95,12 +126,22 @@ export async function generateLocationDescription(locationName, context) {
 export async function generateItem(state, narrative) {
   try {
     const text = await apiCall([
-      { role: 'system', content: 'You are an item generator for a text adventure. Return ONE item as JSON: {"id":"kebab-id","name":"Item Name","type":"weapon|armor|consumable|quest|misc","slot":"mainhand|offhand|head|chest|ring|none","stats":{"damage":0,"armor":0,"healing":0},"description":"short description","rarity":"common|uncommon|rare|epic"}' },
-      { role: 'user', content: `Generate an item based on this narrative: "${narrative.slice(0, 300)}". Character: ${state.character.name}, ${state.character.race}.` },
+      { role: 'system', content: 'You are an item generator for a text adventure. Return ONE item as JSON: {"id":"unique-item-id","name":"Item Name","type":"weapon|armor|consumable|quest|misc","slot":"mainhand|offhand|head|chest|ring|none","stats":{"damage":0,"armor":0,"healing":0},"description":"short description","rarity":"common|uncommon|rare|epic"}' },
+      { role: 'user', content: `Generate an item based on this narrative: "${narrative.slice(0, 300)}". Character: ${state.character.name}, ${state.character.race}. Use a fresh unique id.` },
     ], { temperature: 0.9, max_tokens: 200 });
-    const json = text.match(/\{[\s\S]*?\}/);
-    if (json) return JSON.parse(json[0]);
-  } catch { /* silent */ }
+    const json = extractJson(text, '{', '}');
+    if (!json) return null;
+    const parsed = JSON.parse(json);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      ...parsed,
+      id: freshItemId(),
+      name: parsed.name || 'Curious Item',
+      stats: parsed.stats && typeof parsed.stats === 'object' ? { damage: 0, armor: 0, healing: 0, ...parsed.stats } : { damage: 0, armor: 0, healing: 0 },
+    };
+  } catch (err) {
+    if (import.meta.env.DEV) console.warn('[item] generation failed:', err?.message || err);
+  }
   return null;
 }
 
@@ -111,8 +152,8 @@ export async function generateCodexEntries(state, narrative) {
       { role: 'system', content: 'Extract any notable NPCs, locations, factions, or terms from this narrative. Return JSON array: [{"category":"npcs|locations|factions|terms","name":"...","description":"short desc"}]' },
       { role: 'user', content: narrative.slice(0, 500) },
     ], { temperature: 0.5, max_tokens: 300 });
-    const json = text.match(/\[[\s\S]*?\]/);
-    if (json) return JSON.parse(json[0]);
+    const json = extractJson(text, '[', ']');
+    if (json) return JSON.parse(json);
   } catch { /* silent */ }
   return [];
 }

@@ -111,7 +111,7 @@ export const SPELLS = {
   }),
   'mage armor': spell({
     name: 'Mage Armor', level: 1, school: 'Abjuration', classes: ['mage'],
-    effect: { kind: 'buff', ac: 13, duration: '8 hours' },
+    effect: { kind: 'buff', ac: 0, acMode: 'set', base: 13, duration: '8 hours' },
     description: 'An invisible force surrounds you; base AC becomes 13 + DEX.',
   }),
   'burning hands': spell({

@@ -1,5 +1,8 @@
+import { emptyWorldGraph, recordLocationVisit } from './world-graph';
+import { buildOpenWorld } from '../engine/world-genesis';
+
 const PREFIX = 'at_saves_';
-const SAVE_VERSION = 6;
+const SAVE_VERSION = 7;
 
 export const Store = {
   key(username) {
@@ -28,6 +31,11 @@ export const Store = {
       turn: state.turn,
       flags: state.flags,
       currentLocation: state.currentLocation,
+      locationEnvironment: state.locationEnvironment || null,
+      worldGraph: state.worldGraph || emptyWorldGraph(state.currentLocation, state.locationEnvironment),
+      worldClocks: state.worldClocks || [],
+      combat: state.combat || null,
+      storySnapshot: state.story?.id?.startsWith('open_world_') ? state.story : null,
       inventory: state.inventory,
       equipment: state.equipment,
       quests: state.quests,
@@ -35,6 +43,9 @@ export const Store = {
       level: state.level,
       xp: state.xp,
       sceneType: state.sceneType || 'exploration',
+      narrativeMood: state.narrativeMood || 'epic',
+      currencyName: state.currencyName || 'gold',
+      sessionRecap: state.sessionRecap || '',
       act: state.act || 1,
       difficulty: state.difficulty || 'Medium',
       narrativeVerbosity: state.narrativeVerbosity || 'enhanced',
@@ -71,7 +82,13 @@ export const Store = {
       establishedRules: state.establishedRules || {},
       npcVoices: state.npcVoices || {},
       socialCombat: state.socialCombat || null,
+      actionChoices: state.actionChoices || [],
+      recentChoiceHistory: (state.recentChoiceHistory || []).slice(-12),
       sceneIllustrations: state.sceneIllustrations || [],
+      characterPortrait: state.characterPortrait || null,
+      storyShift: state.storyShift || null,
+      storyShiftTurn: state.storyShiftTurn ?? null,
+      storyShiftCount: state.storyShiftCount || 0,
       playerGoals: state.playerGoals || [],
       curses: state.curses || [],
       attunedItems: state.attunedItems || [],
@@ -116,7 +133,21 @@ export const Store = {
   },
 
   save(username, slot, state) {
-    const data = this.get(username);
+    const key = this.key(username);
+    const raw = localStorage.getItem(key);
+    let data = {};
+    if (raw) {
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        // Never write an empty bucket over a corrupt one; that would destroy
+        // every slot for this user. Surface the problem instead.
+        throw new Error('Save data is corrupt; refusing to overwrite it');
+      }
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('Save data has an invalid shape');
+    }
     data[`slot_${slot}`] = this._pack(state);
     this.set(username, data);
   },
@@ -214,6 +245,32 @@ export const Store = {
       data.diceHistory = data.diceHistory || [];
       data.buffs = data.buffs || [];
     }
+    if (data.version < 7) {
+      data.version = 7;
+      const openWorld = buildOpenWorld(1337);
+      const existingGraph = data.worldGraph?.nodes ? data.worldGraph : null;
+      let mergedGraph = existingGraph
+        ? {
+          ...openWorld.worldGraph,
+          current: data.currentLocation || existingGraph.current || openWorld.startLocation,
+          nodes: { ...openWorld.worldGraph.nodes, ...existingGraph.nodes },
+          edges: [...openWorld.worldGraph.edges, ...(existingGraph.edges || [])],
+        }
+        : (data.codex?.locations || []).reduce(
+          (g, loc) => recordLocationVisit(g, g.current, loc.name, { summary: loc.description || '' }),
+          recordLocationVisit(openWorld.worldGraph, openWorld.startLocation, data.currentLocation || openWorld.startLocation),
+        );
+      data.worldGraph = mergedGraph;
+      data.worldClocks = Array.isArray(data.worldClocks) && data.worldClocks.length > 0
+        ? data.worldClocks
+        : openWorld.worldClocks;
+      if (!Array.isArray(data.factions) || data.factions.length === 0) {
+        data.factions = openWorld.factions;
+      }
+      data.combat = data.combat || null;
+    }
+    data.actionChoices = Array.isArray(data.actionChoices) ? data.actionChoices.slice(0, 3) : [];
+    data.recentChoiceHistory = Array.isArray(data.recentChoiceHistory) ? data.recentChoiceHistory.slice(-12) : [];
     return data;
   },
 
@@ -245,6 +302,8 @@ export const Store = {
       establishedRules: {},
       npcVoices: {},
       socialCombat: null,
+      actionChoices: [],
+      recentChoiceHistory: [],
       sceneIllustrations: [],
       playerGoals: [],
       curses: [],
@@ -274,14 +333,25 @@ export const Store = {
 
   restore(data, stories) {
     const migrated = this.migrate(data);
-    const story = stories.find(s => s.id === migrated.storyId) || stories[0];
+    const story = migrated.storySnapshot
+      || (stories || []).find(s => s.id === migrated.storyId)
+      || buildOpenWorld(1337).story;
     return {
       story,
-      character: migrated.character,
+      character: { form: '', formDescription: '', ...migrated.character },
       history: migrated.history || [],
       turn: migrated.turn || 0,
       flags: migrated.flags || {},
       currentLocation: migrated.currentLocation || 'Unknown',
+      locationEnvironment: migrated.locationEnvironment || null,
+      worldGraph: migrated.worldGraph?.nodes
+        ? migrated.worldGraph
+        : (migrated.codex?.locations || []).reduce(
+          (g, loc) => recordLocationVisit(g, g.current, loc.name, { summary: loc.description || '' }),
+          emptyWorldGraph(migrated.currentLocation || 'Unknown', migrated.locationEnvironment),
+        ),
+      worldClocks: migrated.worldClocks || [],
+      combat: migrated.combat || null,
       inventory: migrated.inventory || [],
       equipment: migrated.equipment || {},
       quests: migrated.quests || { active: [], completed: [], failed: [] },
@@ -289,6 +359,9 @@ export const Store = {
       level: migrated.level || 1,
       xp: migrated.xp || 0,
       sceneType: migrated.sceneType || 'exploration',
+      narrativeMood: migrated.narrativeMood || 'epic',
+      currencyName: migrated.currencyName || 'gold',
+      sessionRecap: migrated.sessionRecap || '',
       act: migrated.act || 1,
       difficulty: migrated.difficulty || 'Medium',
       narrativeVerbosity: migrated.narrativeVerbosity || 'enhanced',
@@ -324,7 +397,13 @@ export const Store = {
       establishedRules: migrated.establishedRules || {},
       npcVoices: migrated.npcVoices || {},
       socialCombat: migrated.socialCombat || null,
+      actionChoices: migrated.actionChoices || [],
+      recentChoiceHistory: migrated.recentChoiceHistory || [],
       sceneIllustrations: migrated.sceneIllustrations || [],
+      characterPortrait: migrated.characterPortrait || null,
+      storyShift: migrated.storyShift || null,
+      storyShiftTurn: migrated.storyShiftTurn ?? null,
+      storyShiftCount: migrated.storyShiftCount || 0,
       playerGoals: migrated.playerGoals || [],
       curses: migrated.curses || [],
       attunedItems: migrated.attunedItems || [],

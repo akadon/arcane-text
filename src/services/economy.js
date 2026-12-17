@@ -82,6 +82,16 @@ export const SHOP_TYPES = {
       'hot_bath', 'stabling', 'messenger_service',
     ],
   },
+  cyber_clinic: {
+    name: 'Helios Tech Exchange',
+    icon: '⚡',
+    scifiOnly: true,
+    inventory: [
+      'cyber_stimpack', 'nanite_purge_injector', 'arc_blaster',
+      'monomolecular_blade', 'nano_weave_coat', 'chrono_visor',
+      'rift_cell', 'aether_grenade',
+    ],
+  },
 };
 
 // --- Item Prices (D&D 5e PHB reference) ---
@@ -229,6 +239,16 @@ export const ITEM_PRICES = {
   herbalism_kit:   { gp: 5,  category: 'tools' },
   poisoner_kit:    { gp: 50, category: 'tools' },
   herb_bundle:     { gp: 2,  category: 'supplies' },
+
+  // === Helios-9 Sci-Fi / Magitek Goods ===
+  cyber_stimpack:        { gp: 40,  category: 'potion', healing: '2d6+4', rarity: 'uncommon' },
+  nanite_purge_injector: { gp: 85,  category: 'potion', rarity: 'uncommon' },
+  arc_blaster:           { gp: 65,  category: 'weapon', damage: '1d10', type: 'lightning', properties: ['ranged 80/240'], rarity: 'uncommon' },
+  monomolecular_blade:   { gp: 45,  category: 'weapon', damage: '1d8',  type: 'slashing',  properties: ['finesse', 'light'], rarity: 'uncommon' },
+  nano_weave_coat:       { gp: 120, category: 'armor',  ac: 14, rarity: 'uncommon' },
+  chrono_visor:          { gp: 160, category: 'magic',  rarity: 'rare' },
+  rift_cell:             { gp: 35,  category: 'supplies', rarity: 'uncommon' },
+  aether_grenade:        { gp: 55,  category: 'potion', damage: '2d8 force', rarity: 'uncommon' },
 };
 
 // --- Shopkeeper Generation ---

@@ -1,73 +1,82 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ScenarioEditor from './ScenarioEditor';
 import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
 import { getStories, getRaces, getClasses, getBackgrounds, SEXES } from '../data/gameData';
 import { getStartingHP } from '../services/character-systems';
-
-function StoryCard({ story, selected, onSelect }) {
-  return (
-    <button
-      className={`story-card ${selected ? 'selected' : ''}`}
-      onClick={() => onSelect(story)}
-    >
-      <h3>{selected ? '✦ ' : ''}{story.title}</h3>
-      <span className="story-meta">{story.genre} &middot; {story.difficulty}</span>
-      <p>{story.description}</p>
-    </button>
-  );
-}
-
-const STEPS = [
-  { id: 'race', label: 'Race' },
-  { id: 'class', label: 'Class' },
-  { id: 'background', label: 'Background' },
-  { id: 'stats', label: 'Stats' },
-  { id: 'identity', label: 'Identity' },
-  { id: 'story', label: 'Story' },
-];
+import { getModelLoaded, preloadModel, supportsModelControl } from '../services/model-control';
+import { generateName } from '../services/names';
 
 const STAT_NAMES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+const STAT_LABELS = {
+  str: 'Strength',
+  dex: 'Dexterity',
+  con: 'Constitution',
+  int: 'Intelligence',
+  wis: 'Wisdom',
+  cha: 'Charisma',
+};
+const POINT_POOL = 62;
+const STAT_MIN = 8;
+const STAT_MAX = 16;
+
+function recommendedAllocFor(cls) {
+  const primary = Object.entries(cls?.stats || {}).filter(([, v]) => v > 0).map(([k]) => k);
+  const alloc = { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }; // sum = 48 (+14 -> 62)
+  if (primary.length === 1) {
+    const p = primary[0];
+    alloc[p] += 8;
+    alloc[p === 'dex' ? 'con' : 'dex'] += 4;
+    alloc[p === 'con' ? 'wis' : 'con'] += 2;
+  } else if (primary.length === 2) {
+    alloc[primary[0]] += 6;
+    alloc[primary[1]] += 2;
+    if (!primary.includes('dex')) alloc.dex += 4;
+    else alloc.wis += 2;
+    if (!primary.includes('con')) alloc.con += 2;
+    else alloc.dex += 2;
+  } else if (primary.length >= 3) {
+    const sorted = [...primary].sort((a, b) => (cls.stats[b] || 0) - (cls.stats[a] || 0));
+    alloc[sorted[0]] += 6;
+    alloc[sorted[1]] += 4;
+    alloc[sorted[2]] += 2;
+    if (!primary.includes('dex')) alloc.dex += 2;
+    else alloc.con += 2;
+  } else {
+    return { str: 10, dex: 12, con: 11, int: 10, wis: 10, cha: 9 };
+  }
+  return alloc;
+}
 
 export default function SetupScreen() {
   const { state, dispatch } = useGame();
   const [step, setStep] = useState('login');
   const [playerName, setPlayerName] = useState(state.username || '');
-  const [stepIdx, setStepIdx] = useState(0);
+  const preloadStartedRef = useRef(false);
 
-  // Creation fields
-  const [charName, setCharName] = useState('');
-  const [sex, setSex] = useState('male');
-  const [race, setRace] = useState('Human');
-  const [customRace, setCustomRace] = useState('');
-  const [cls, setCls] = useState(() => getClasses()[0]);
-  const [background, setBackground] = useState(() => getBackgrounds()[0]);
-  const [selectedStory, setSelectedStory] = useState(() => getStories()[0]);
-  const [difficulty, setDifficulty] = useState('Medium');
-  const [showEditor, setShowEditor] = useState(false);
-  const [customTale, setCustomTale] = useState('');
-  const [storyQuery, setStoryQuery] = useState('');
-  const [storyPage, setStoryPage] = useState(0);
-  const [baseAlloc, setBaseAlloc] = useState({ str: 6, dex: 6, con: 6, int: 7, wis: 7, cha: 8 });
-  const POINT_POOL = 40;
-  const STAT_MIN = 5;
-  const STAT_MAX = 18;
-
-  // Merge base + custom data
-  const stories = useMemo(() => getStories(), []);
-  const filteredStories = useMemo(() => {
-    const q = storyQuery.trim().toLowerCase();
-    if (!q) return stories;
-    return stories.filter(story =>
-      `${story.title} ${story.genre || ''} ${story.description || ''} ${(story.tags || []).join(' ')}`.toLowerCase().includes(q)
-    );
-  }, [stories, storyQuery]);
-  const storyPageSize = 12;
-  const storyPageCount = Math.max(1, Math.ceil(filteredStories.length / storyPageSize));
-  const visibleStories = filteredStories.slice(storyPage * storyPageSize, (storyPage + 1) * storyPageSize);
   const races = useMemo(() => getRaces(), []);
   const classes = useMemo(() => getClasses(), []);
   const backgrounds = useMemo(() => getBackgrounds(), []);
+
+  const [charName, setCharName] = useState('');
+  const [sex, setSex] = useState('female');
+  const [race, setRace] = useState(() => races[0]?.name || 'Human');
+  const [customRace, setCustomRace] = useState('');
+  const [cls, setCls] = useState(() => classes[0]);
+  const [background, setBackground] = useState(() => backgrounds[0]);
+  const [difficulty, setDifficulty] = useState('Medium');
+  const [showEditor, setShowEditor] = useState(false);
+  const [customTale, setCustomTale] = useState('');
+  const [statsTouched, setStatsTouched] = useState(false);
+  const [baseAlloc, setBaseAlloc] = useState(() => recommendedAllocFor(classes[0]));
+
+  useEffect(() => {
+    if (step === 'login' || preloadStartedRef.current || !supportsModelControl()) return;
+    preloadStartedRef.current = true;
+    getModelLoaded().then(loaded => {
+      if (loaded === false) preloadModel();
+    });
+  }, [step]);
 
   const existingSaves = useMemo(() => {
     const key = `at_saves_${playerName.trim() || state.username || 'default'}`;
@@ -75,7 +84,8 @@ export default function SetupScreen() {
       const saves = JSON.parse(localStorage.getItem(key) || '{}');
       return Object.entries(saves)
         .filter(([k]) => k.startsWith('slot_'))
-        .map(([k, v]) => ({ slot: k.replace('slot_', ''), ...v }));
+        .map(([k, v]) => ({ slot: k.replace('slot_', ''), ...v }))
+        .sort((a, b) => new Date(b.savedAt || 0) - new Date(a.savedAt || 0));
     } catch {
       return [];
     }
@@ -86,14 +96,14 @@ export default function SetupScreen() {
 
   const racialStats = useMemo(() => {
     if (!isPresetRace) return {};
-    const r = races.find(r => r.name === race);
+    const r = races.find(item => item.name === race);
     return r?.stats || {};
   }, [race, isPresetRace, races]);
 
   const computedStats = useMemo(() => {
     const result = {};
     for (const k of STAT_NAMES) {
-      result[k] = (baseAlloc[k] || STAT_MIN) + (racialStats[k] || 0) + (cls.stats[k] || 0) + (background.stats[k] || 0);
+      result[k] = (baseAlloc[k] || STAT_MIN) + (racialStats[k] || 0) + (cls?.stats?.[k] || 0) + (background?.stats?.[k] || 0);
     }
     return result;
   }, [baseAlloc, racialStats, cls, background]);
@@ -101,128 +111,100 @@ export default function SetupScreen() {
   const hpBonus = (isPresetRace && race === 'Dwarf') ? 15 : 0;
   const startingHp = useMemo(() => {
     const conMod = Math.floor(((computedStats.con ?? 10) - 10) / 2);
-    return Math.max(10, getStartingHP(cls.name, conMod) + hpBonus);
-  }, [computedStats.con, cls.name, hpBonus]);
+    return Math.max(10, getStartingHP(cls?.name || 'Warrior', conMod) + hpBonus);
+  }, [computedStats.con, cls?.name, hpBonus]);
+
+  const pointsSpent = useMemo(() => STAT_NAMES.reduce((sum, k) => sum + (baseAlloc[k] || STAT_MIN), 0), [baseAlloc]);
+  const pointsRemaining = POINT_POOL - pointsSpent;
 
   const autoTale = useMemo(() => {
-    const name = charName.trim() || playerName.trim() || '...';
-    const pronoun = sex === 'male' ? 'man' : sex === 'female' ? 'woman' : 'wanderer';
-    const labels = { str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' };
-    const raceName = effectiveRace.toLowerCase();
-    const className = cls.name.toLowerCase();
-    const bgName = background.name.toLowerCase();
+    const name = charName.trim() || playerName.trim() || 'A wanderer';
+    const pronoun = sex === 'male' ? 'man' : sex === 'female' ? 'woman' : 'traveler';
+    return `${name} is a ${effectiveRace.toLowerCase()} ${cls?.name?.toLowerCase() || 'adventurer'} (${pronoun}) with a ${background?.name?.toLowerCase() || 'mysterious'} past, arriving at the bustling adventurer hub of Aurelia Crossing with no fixed destiny—ready for whatever contracts, rumors, curses, or distant frontiers fate throws ahead.`;
+  }, [charName, playerName, sex, effectiveRace, cls?.name, background?.name]);
 
-    // Stat analysis
-    const classStats = Object.entries(cls.stats).filter(([, v]) => v > 0).map(([k]) => k);
-    const sorted = STAT_NAMES.map(k => ({ stat: k, base: baseAlloc[k] || STAT_MIN, final: computedStats[k] })).sort((a, b) => b.base - a.base);
-    const highest = sorted[0];
-    const dumpedClass = classStats.find(k => (baseAlloc[k] || STAT_MIN) <= 6);
-    const strongNonClass = sorted.find(s => !classStats.includes(s.stat) && s.base >= 14);
-    const maxed = sorted.filter(s => s.final >= 18);
-    const weak = sorted.filter(s => s.base <= 5);
-
-    // Background flavor
-    const bgFlavors = {
-      noble: 'The weight of an old name and older expectations still rests on your shoulders. The family crest opens doors — and draws daggers.',
-      outlander: 'The wilds taught you more than any master ever could: the tracks of beasts, the taste of stormwater, the silence before a predator strikes.',
-      scholar: 'Years among dusty tomes taught you that the most dangerous things in the world are not swords, but secrets. You carry a half-finished theory that could change everything.',
-      urchin: 'The streets taught you what no academy could: shadows are shelter, whispers are weapons, and trust is the most expensive currency.',
-      soldier: 'You left pieces of yourself on a dozen battlefields. The war is over now, but your hands still remember the weight of a blade and the cost of following orders.',
-      acolyte: 'The temple raised you in the old faith. You have seen what the divine can heal — and what it can destroy.',
-      merchant: 'Trade routes taught you a hundred tongues and one truth: everything has a price. You know how to read a contract, a face, and a room about to turn hostile.',
-      mysterious: `The past is a locked door. You carry a strange amulet and a torn letter in an unknown hand. The answers are out there — perhaps in ${selectedStory.id === 'kiara' ? 'Thornwall, where the old names are still whispered' : 'the world that awaits'}.`,
-    };
-    const bgFlavor = bgFlavors[background.id] || '';
-
-    // Build tale
-    let tale = `You are ${name}, a ${pronoun} of ${raceName} blood. `;
-
-    // Natural gifts & flaws
-    if (maxed.length >= 2) {
-      tale += `Gifted beyond measure in ${labels[maxed[0].stat]} and ${labels[maxed[1].stat]}, you seemed destined for greatness. `;
-    } else if (maxed.length === 1) {
-      tale += `Your ${labels[maxed[0].stat]} was the talk of your village — a prodigy's gift that set you apart from the day you could walk. `;
-    } else if (highest.base >= 15) {
-      tale += `From an early age your ${labels[highest.stat]} set you apart from your peers. `;
-    } else if (highest.base >= 13) {
-      tale += `Capable and steady, you showed early promise in ${labels[highest.stat]}. `;
+  const selectClass = (nextCls) => {
+    setCls(nextCls);
+    if (!statsTouched) {
+      setBaseAlloc(recommendedAllocFor(nextCls));
     }
+  };
 
-    if (weak.length >= 2) {
-      tale += `But your ${labels[weak[0].stat]} and ${labels[weak[1].stat]} were always your undoing — gaps no amount of effort could close. `;
-    } else if (weak.length === 1 && weak[0].base <= 5) {
-      tale += `Yet your ${labels[weak[0].stat]} lagged far behind, a flaw you learned to hide but never to fix. `;
-    }
+  const adjustStat = (stat, delta) => {
+    const cur = baseAlloc[stat];
+    const next = cur + delta;
+    if (next < STAT_MIN || next > STAT_MAX) return;
+    if (delta > 0 && pointsRemaining < delta) return;
+    setStatsTouched(true);
+    setBaseAlloc(prev => ({ ...prev, [stat]: next }));
+  };
 
-    // Class struggle
-    if (dumpedClass && strongNonClass && strongNonClass.stat !== dumpedClass) {
-      tale += `Drawn to the ${className}'s calling, you threw yourself into its teachings — but the path demanded ${labels[dumpedClass]}, the one virtue you could never summon. Your natural ${labels[strongNonClass.stat]} carried you far, but not far enough. The order turned you away, or you turned from it; either way, the door closed. `;
-    } else if (dumpedClass) {
-      tale += `The ${className}'s path called to you, but the demands of ${labels[dumpedClass]} proved too great. You struggled where others flowed, and eventually the calling became a wound. `;
-    } else if (classStats.length >= 2 && sorted.filter(s => classStats.includes(s.stat) && s.base >= 14).length === classStats.length) {
-      tale += `The ${className}'s life was not a choice so much as an inevitability — your gifts aligned too perfectly with its demands to consider any other road. `;
-    }
+  const recommendStats = () => {
+    setStatsTouched(false);
+    setBaseAlloc(recommendedAllocFor(cls));
+  };
 
-    // Background turn
-    if (dumpedClass || (weak.length > 0 && background.id !== 'mysterious')) {
-      tale += `So you turned instead to the life of a ${bgName}. `;
-    } else {
-      tale += `Shaped by your years as a ${bgName}, `;
-    }
-
-    tale += bgFlavor + ' ';
-
-    // Closing
-    const world = selectedStory.id === 'kiara' ? 'the fallen kingdom of Tenma' : 'a world of untold adventure';
-    tale += `Now, in ${world}, your next chapter begins.`;
-
-    return tale;
-  }, [charName, playerName, sex, effectiveRace, cls.name, cls.stats, background.id, background.name, selectedStory.id, baseAlloc, computedStats, STAT_MIN]);
-
-  const handleLogin = () => {
-    if (!playerName.trim()) return;
-    dispatch('SET_USERNAME', playerName.trim());
+  const randomizeWanderer = () => {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const nextRace = pick(races);
+    const nextClass = pick(classes);
+    const nextBg = pick(backgrounds);
+    const nextSex = pick(SEXES);
+    setRace(nextRace.name);
+    setCustomRace('');
+    setCls(nextClass);
+    setBackground(nextBg);
+    setSex(nextSex.id);
+    setCharName(generateName(nextRace.id || 'human'));
+    setBaseAlloc(recommendedAllocFor(nextClass));
+    setStatsTouched(false);
+    setCustomTale('');
   };
 
   const handleContinue = (data) => {
     if (!data) return;
-    dispatch('SET_USERNAME', playerName.trim());
+    dispatch('SET_USERNAME', playerName.trim() || state.username || 'Wanderer');
     const restored = Store.restore(data, getStories());
     restored.gameStarted = true;
     dispatch('RESTORE_STATE', restored);
   };
 
   const handleCreateNew = () => {
-    if (!playerName.trim()) return;
-    dispatch('SET_USERNAME', playerName.trim());
-    if (!charName.trim()) setCharName(playerName.trim());
+    const clean = playerName.trim();
+    if (!clean) return;
+    dispatch('SET_USERNAME', clean);
+    if (!charName.trim()) setCharName(clean);
     setStep('create');
   };
 
   const startGame = () => {
-    const finalCharName = charName.trim() || playerName.trim();
-    let raceName;
-    if (customRace.trim()) {
-      raceName = customRace.trim();
-    } else {
-      const raceData = races.find(r => r.name === race) || races[0];
-      raceName = raceData.name;
-    }
-
+    const finalCharName = charName.trim() || playerName.trim() || 'Wanderer';
     const sexLabel = SEXES.find(s => s.id === sex)?.label || sex;
     const desc = customTale.trim() || autoTale;
-
-    const startingItems = [...cls.items, ...background.items];
+    const startingItems = [
+      ...(cls?.items || []),
+      ...(background?.items || []),
+      {
+        name: 'Healing Draught',
+        type: 'consumable',
+        slot: 'none',
+        stats: { healing: 12 },
+        identified: true,
+        rarity: 'common',
+        description: 'A guild-issue crimson tonic that heals wounds quickly in combat or exploration.',
+      },
+    ];
 
     dispatch('START_GAME', {
-      story: selectedStory,
+      story: null, // Always launches a fresh living Open World centered on Aurelia Crossing
+      openWorldSeed: Date.now(),
       difficulty,
       character: {
         name: finalCharName,
         sex: sexLabel,
-        race: raceName,
-        class: cls.name,
-        background: background.name,
+        race: effectiveRace,
+        class: cls?.name || 'Warrior',
+        background: background?.name || 'Mysterious Past',
         description: desc,
         hp: startingHp,
         maxHp: startingHp,
@@ -233,53 +215,20 @@ export default function SetupScreen() {
     });
   };
 
-  const pointsSpent = useMemo(() => {
-    let sum = 0;
-    for (const k of STAT_NAMES) sum += baseAlloc[k] || STAT_MIN;
-    return sum;
-  }, [baseAlloc]);
-
-  const pointsRemaining = POINT_POOL - pointsSpent;
-
-  const adjustStat = (stat, delta) => {
-    const cur = baseAlloc[stat];
-    const next = cur + delta;
-    if (next < STAT_MIN || next > STAT_MAX) return;
-    if (delta > 0 && pointsRemaining < delta) return;
-    setBaseAlloc(prev => ({ ...prev, [stat]: next }));
-  };
-
   const statModifier = (val) => {
     const mod = Math.floor((val - 10) / 2);
     return mod >= 0 ? `+${mod}` : `${mod}`;
   };
 
-  const recommendStats = () => {
-    const primary = Object.entries(cls.stats).filter(([, v]) => v > 0).map(([k]) => k);
-    const alloc = { str: 5, dex: 5, con: 5, int: 5, wis: 5, cha: 5 };
-    if (primary.length === 1) {
-      alloc[primary[0]] = 15;
-    } else if (primary.length === 2) {
-      alloc[primary[0]] = 10;
-      alloc[primary[1]] = 10;
-    } else if (primary.length >= 3) {
-      const sorted = [...primary].sort((a, b) => (cls.stats[b] || 0) - (cls.stats[a] || 0));
-      alloc[sorted[0]] = 9;
-      alloc[sorted[1]] = 8;
-      alloc[sorted[2]] = 8;
-    }
-    setBaseAlloc(alloc);
-  };
-
-  // ========================
-  // LOGIN SCREEN
-  // ========================
   if (step === 'login') {
     return (
       <div className="setup-screen">
         <div className="setup-header">
           <h1 className="setup-title">Arcane Text</h1>
-          <p className="setup-subtitle">AI-Driven Text Adventure Engine</p>
+          <p className="setup-subtitle">Living Open-World Text RPG</p>
+          <p className="content-gate-small setup-adult-note">
+            18+ adult fantasy sandbox. One persistent open world anchored in Aurelia Crossing—roam freely into wilds, dungeons, fey courts, or distant sci-fi arcologies.
+          </p>
         </div>
 
         <div className="setup-panel setup-panel-narrow">
@@ -290,7 +239,7 @@ export default function SetupScreen() {
               type="text"
               value={playerName}
               onChange={e => setPlayerName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleLogin()}
+              onKeyDown={e => e.key === 'Enter' && handleCreateNew()}
               placeholder="What should we call you?"
               autoFocus
             />
@@ -300,7 +249,7 @@ export default function SetupScreen() {
             <div className="continue-section">
               <div className="continue-header">
                 <span className="continue-icon">📂</span>
-                <span>Welcome back, <strong>{playerName.trim()}</strong></span>
+                <span>Continue Journey · <strong>{playerName.trim() || state.username}</strong></span>
               </div>
               <div className="save-slots-mini">
                 {existingSaves.map((data) => (
@@ -314,10 +263,9 @@ export default function SetupScreen() {
                       <span className="load-save-race"> the {data.character?.race || '?'}</span>
                     </span>
                     <span className="save-meta">
-                      {data.character?.class ? `${data.character.class} · ` : ''}
-                      Turn {data.turn}, Lv {data.level} · {data.storyTitle || data.story?.title}
+                      {data.currentLocation || 'Aurelia Crossing'} · Lv {data.level || 1} · Turn {data.turn || 0}
                     </span>
-                    <span className="save-date">{new Date(data.savedAt).toLocaleDateString()}</span>
+                    <span className="save-date">{data.savedAt ? new Date(data.savedAt).toLocaleDateString() : ''}</span>
                   </button>
                 ))}
               </div>
@@ -333,7 +281,7 @@ export default function SetupScreen() {
           </button>
 
           <button className="btn-ghost editor-link" onClick={() => setShowEditor(true)}>
-            ⚙ Customize content
+            ⚙ Customize races, classes &amp; backgrounds
           </button>
 
           {showEditor && <ScenarioEditor onClose={() => setShowEditor(false)} />}
@@ -342,364 +290,196 @@ export default function SetupScreen() {
     );
   }
 
-  // ========================
-  // WIZARD STEPS
-  // ========================
-  const currentStep = STEPS[stepIdx];
+  return (
+    <div className="setup-screen create-screen forge-screen">
+      <div className="setup-header">
+        <h1 className="setup-title">Character Forge</h1>
+        <p className="setup-subtitle">
+          Starting Hub: <strong>Aurelia Crossing</strong> · Open World · No fixed story
+        </p>
+      </div>
 
-  const goNext = () => {
-    if (stepIdx < STEPS.length - 1) setStepIdx(stepIdx + 1);
-  };
-  const goBack = () => {
-    if (stepIdx > 0) setStepIdx(stepIdx - 1);
-  };
-
-  const renderStatPreview = (compact) => (
-    <div className={`stat-preview-bar ${compact ? 'stat-preview-compact' : ''}`}>
-      {STAT_NAMES.map(s => (
-        <div key={s} className="stat-preview-item">
-          <span className="stat-preview-name">{s.toUpperCase()}</span>
-          <span className="stat-preview-val">{computedStats[s]}</span>
+      <div className="setup-panel forge-panel">
+        <div className="forge-top-bar">
+          <button type="button" className="btn-ghost" onClick={() => setStep('login')}>&larr; Back</button>
+          <button type="button" className="btn-ghost forge-rand-btn" onClick={randomizeWanderer}>
+            🎲 Randomize Wanderer
+          </button>
         </div>
-      ))}
-    </div>
-  );
 
-  const renderStepContent = () => {
-    switch (currentStep.id) {
-      // --- RACE ---
-      case 'race':
-        return (
-          <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Choose Your Race</h2>
-            <p className="wizard-step-desc">Your race determines your innate abilities and traits.</p>
-            <div className="race-grid">
-              {races.map(r => (
-                <button
-                  key={r.id}
-                  className={`race-btn ${race === r.name && isPresetRace ? 'selected' : ''}`}
-                  onClick={() => { setRace(r.name); setCustomRace(''); }}
-                >
-                  <strong>{r.name}</strong>
-                  <span className="race-desc">{r.desc}</span>
-                  <span className="race-bonus">{r.bonus}</span>
-                  <span className="race-stat-detail">
-                    {Object.entries(r.stats).filter(([,v]) => v !== 0).map(([k, v]) => `${v > 0 ? '+' : ''}${v} ${k.toUpperCase()}`).join(' · ')}
-                  </span>
-                </button>
-              ))}
-            </div>
+        <div className="forge-identity-row">
+          <div className="forge-field">
+            <label className="setup-label">Character Name</label>
             <input
-              className="setup-input custom-race-input"
+              className="setup-input"
               type="text"
-              value={customRace}
-              onChange={e => setCustomRace(e.target.value)}
-              placeholder="Or type your own (Dragonborn, Goblin, Android...)"
+              value={charName}
+              onChange={e => setCharName(e.target.value)}
+              placeholder={playerName.trim() || 'Adventurer name'}
             />
           </div>
-        );
-
-      // --- CLASS ---
-      case 'class':
-        return (
-          <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Choose Your Class</h2>
-            <p className="wizard-step-desc">Your class defines your combat style and skills.</p>
-            <div className="class-grid">
-              {classes.map(c => (
+          <div className="forge-field">
+            <label className="setup-label">Sex</label>
+            <div className="sex-row forge-sex-row">
+              {SEXES.map(s => (
                 <button
-                  key={c.id}
-                  className={`class-card ${cls.id === c.id ? 'selected' : ''}`}
-                  onClick={() => setCls(c)}
+                  key={s.id}
+                  type="button"
+                  className={`sex-btn ${sex === s.id ? 'selected' : ''}`}
+                  onClick={() => setSex(s.id)}
                 >
-                  <span className="class-icon">{c.icon}</span>
-                  <div className="class-info">
-                    <strong>{c.name}</strong>
-                    <span className="class-desc">{c.desc}</span>
-                    <span className="class-stats">
-                      {Object.entries(c.stats).filter(([,v]) => v > 0).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' · ')}
-                    </span>
-                    <span className="class-items">
-                      Starts with: {c.items.map(i => i.name).join(', ')}
-                    </span>
-                  </div>
+                  <span className="sex-icon">{s.icon}</span>
+                  {s.label}
                 </button>
               ))}
             </div>
           </div>
-        );
-
-      // --- BACKGROUND ---
-      case 'background':
-        return (
-          <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Choose Your Background</h2>
-            <p className="wizard-step-desc">Your life before the adventure began.</p>
-            <div className="background-grid">
-              {backgrounds.map(bg => (
+          <div className="forge-field">
+            <label className="setup-label">Difficulty</label>
+            <div className="difficulty-row">
+              {['Easy', 'Medium', 'Hard'].map(d => (
                 <button
-                  key={bg.id}
-                  className={`bg-card ${background.id === bg.id ? 'selected' : ''}`}
-                  onClick={() => setBackground(bg)}
+                  key={d}
+                  type="button"
+                  className={`difficulty-btn ${difficulty === d ? 'active' : ''}`}
+                  onClick={() => setDifficulty(d)}
                 >
-                  <div className="bg-info">
-                    <strong>{bg.name}</strong>
-                    <span className="bg-desc">{bg.desc}</span>
-                    <span className="bg-stat">
-                      {Object.entries(bg.stats).filter(([,v]) => v > 0).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' · ') || 'Mysterious'}
-                    </span>
-                    <span className="bg-items">{bg.items.map(i => i.name).join(', ')}</span>
-                  </div>
+                  {d}
                 </button>
               ))}
             </div>
           </div>
-        );
+        </div>
 
-      // --- STATS ---
-      case 'stats':
-        return (
-          <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Assign Ability Scores</h2>
-            <p className="wizard-step-desc">
-              Distribute <strong>{POINT_POOL}</strong> points across your six abilities. Bonuses from race, class, and background are added on top.
-            </p>
+        <div className="forge-section">
+          <label className="setup-label">Race</label>
+          <div className="forge-pill-grid">
+            {races.map(r => (
+              <button
+                key={r.id}
+                type="button"
+                className={`race-btn forge-race-pill ${race === r.name && isPresetRace ? 'selected' : ''}`}
+                onClick={() => { setRace(r.name); setCustomRace(''); }}
+                title={r.desc}
+              >
+                <strong>{r.name}</strong>
+                <span>{r.bonus}</span>
+              </button>
+            ))}
+          </div>
+          <input
+            className="setup-input custom-race-input"
+            type="text"
+            value={customRace}
+            onChange={e => setCustomRace(e.target.value)}
+            placeholder="Or type any custom race (Foxkin, Dragonborn, Synth, Goblin...)"
+          />
+        </div>
 
+        <div className="forge-section">
+          <label className="setup-label">Class</label>
+          <div className="forge-class-grid">
+            {classes.map(c => (
+              <button
+                key={c.id}
+                type="button"
+                className={`class-card forge-class-card ${cls?.id === c.id ? 'selected' : ''}`}
+                onClick={() => selectClass(c)}
+              >
+                <span className="class-icon">{c.icon}</span>
+                <div className="class-info">
+                  <strong>{c.name}</strong>
+                  <span className="class-desc">{c.desc}</span>
+                  <span className="class-items">{c.items.map(i => i.name).join(', ')}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="forge-section">
+          <label className="setup-label">Background</label>
+          <div className="forge-bg-grid">
+            {backgrounds.map(bg => (
+              <button
+                key={bg.id}
+                type="button"
+                className={`bg-card forge-bg-pill ${background?.id === bg.id ? 'selected' : ''}`}
+                onClick={() => setBackground(bg)}
+                title={bg.desc}
+              >
+                <strong>{bg.name}</strong>
+                <span className="bg-items">{bg.items.map(i => i.name).join(', ')}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <details className="forge-details">
+          <summary className="forge-details-summary">
+            <span>Customize Ability Scores &amp; Backstory</span>
+            <span className="forge-summary-stats">
+              HP {startingHp} · {STAT_NAMES.map(s => `${s.toUpperCase()} ${computedStats[s]}`).join(' · ')}
+            </span>
+          </summary>
+
+          <div className="forge-details-body">
             <div className="point-pool">
-              <span className="point-pool-label">Points Remaining</span>
+              <span className="point-pool-label">Ability Points Remaining</span>
               <div className="point-pool-right">
-                <button className="btn-tiny" onClick={recommendStats} title={`Auto-allocate for ${cls.name}`}>Recommend</button>
-                <span className={`point-pool-value ${pointsRemaining < 0 ? 'over' : pointsRemaining > 0 ? 'has-points' : ''}`}>
-                  {pointsRemaining}
-                </span>
+                <button type="button" className="btn-tiny" onClick={recommendStats}>Recommend</button>
+                <span className={`point-pool-value ${pointsRemaining > 0 ? 'has-points' : ''}`}>{pointsRemaining}</span>
               </div>
             </div>
 
             <div className="stat-grid">
               {STAT_NAMES.map(s => {
                 const base = baseAlloc[s] || STAT_MIN;
-                const bonusRace = racialStats[s] || 0;
-                const bonusClass = cls.stats[s] || 0;
-                const bonusBg = background.stats[s] || 0;
-                const totalBonus = bonusRace + bonusClass + bonusBg;
-                const finalVal = base + totalBonus;
-
-                const canDec = base > STAT_MIN;
-                const canInc = base < STAT_MAX && pointsRemaining > 0;
-
+                const finalVal = computedStats[s];
                 return (
                   <div key={s} className="stat-row">
                     <div className="stat-row-left">
                       <span className="stat-row-name">{s.toUpperCase()}</span>
-                      <span className="stat-row-label">
-                        {s === 'str' ? 'Strength' : s === 'dex' ? 'Dexterity' : s === 'con' ? 'Constitution' : s === 'int' ? 'Intelligence' : s === 'wis' ? 'Wisdom' : 'Charisma'}
-                      </span>
+                      <span className="stat-row-label">{STAT_LABELS[s]}</span>
                     </div>
-
                     <div className="stat-row-center">
                       <div className="stat-base-group">
-                        <button className="stat-btn stat-dec" onClick={() => adjustStat(s, -1)} disabled={!canDec}>−</button>
+                        <button type="button" className="stat-btn stat-dec" onClick={() => adjustStat(s, -1)} disabled={base <= STAT_MIN}>−</button>
                         <span className="stat-base-val">{base}</span>
-                        <button className="stat-btn stat-inc" onClick={() => adjustStat(s, 1)} disabled={!canInc}>+</button>
+                        <button type="button" className="stat-btn stat-inc" onClick={() => adjustStat(s, 1)} disabled={base >= STAT_MAX || pointsRemaining <= 0}>+</button>
                       </div>
                     </div>
-
-                    <div className="stat-row-bonuses">
-                      {bonusRace !== 0 && <span className="stat-chip chip-race" title="Race bonus">Race {bonusRace > 0 ? '+' : ''}{bonusRace}</span>}
-                      {bonusClass !== 0 && <span className="stat-chip chip-class" title="Class bonus">{cls.name.slice(0, 4)} {bonusClass > 0 ? '+' : ''}{bonusClass}</span>}
-                      {bonusBg !== 0 && <span className="stat-chip chip-bg" title="Background bonus">BG {bonusBg > 0 ? '+' : ''}{bonusBg}</span>}
-                    </div>
-
                     <span className="stat-row-arrow">=</span>
-
                     <span className={`stat-row-total ${finalVal >= 16 ? 'high' : finalVal >= 12 ? 'good' : finalVal <= 8 ? 'low' : ''}`}>{finalVal}</span>
                     <span className="stat-row-mod">({statModifier(finalVal)})</span>
                   </div>
                 );
               })}
             </div>
-          </div>
-        );
-
-      // --- IDENTITY ---
-      case 'identity':
-        return (
-          <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Who Are You?</h2>
-
-            <div className="setup-section">
-              <label className="setup-label">Character Name</label>
-              <input
-                className="setup-input"
-                type="text"
-                value={charName}
-                onChange={e => setCharName(e.target.value)}
-                placeholder={playerName.trim() || 'Enter your character name'}
-              />
-            </div>
-
-            <div className="setup-section">
-              <label className="setup-label">Sex</label>
-              <div className="sex-row">
-                {SEXES.map(s => (
-                  <button
-                    key={s.id}
-                    className={`sex-btn ${sex === s.id ? 'selected' : ''}`}
-                    onClick={() => setSex(s.id)}
-                  >
-                    <span className="sex-icon">{s.icon}</span>
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
 
             <div className="prestory-box">
-              <div className="prestory-title">Your Tale So Far</div>
+              <div className="prestory-title">Opening Backstory</div>
               <textarea
                 className="setup-input tale-textarea"
-                rows="6"
+                rows="3"
                 value={customTale || autoTale}
                 onChange={e => setCustomTale(e.target.value)}
                 placeholder={autoTale}
               />
               {customTale && (
-                <button className="btn-tiny tale-reset" onClick={() => setCustomTale('')}>
-                  Reset to default
-                </button>
+                <button type="button" className="btn-tiny tale-reset" onClick={() => setCustomTale('')}>Reset</button>
               )}
             </div>
           </div>
-        );
+        </details>
 
-      // --- STORY & CONFIRM ---
-      case 'story':
-        return (
-          <div className="wizard-step-content">
-            <h2 className="wizard-step-title">Choose Your Story</h2>
-            <p className="wizard-step-desc">Select the adventure and difficulty.</p>
-
-            <div className="setup-section">
-              <label className="setup-label">Difficulty</label>
-              <div className="difficulty-row">
-                {['Easy', 'Medium', 'Hard'].map(d => (
-                  <button
-                    key={d}
-                    className={`difficulty-btn ${difficulty === d ? 'active' : ''}`}
-                    onClick={() => setDifficulty(d)}
-                  >
-                    {d}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="story-controls">
-              <input
-                className="setup-input story-search"
-                type="text"
-                value={storyQuery}
-                onChange={e => { setStoryQuery(e.target.value); setStoryPage(0); }}
-                placeholder={`Search ${stories.length} stories by title, genre or tag...`}
-                aria-label="Search stories"
-              />
-              <button
-                className="btn-ghost"
-                onClick={() => {
-                  const pool = filteredStories.length > 0 ? filteredStories : stories;
-                  setSelectedStory(pool[Math.floor(Math.random() * pool.length)]);
-                }}
-              >
-                Surprise Me
-              </button>
-            </div>
-            <div className="story-page-meta">
-              <span>{filteredStories.length} of {stories.length} stories</span>
-              <span>Page {storyPage + 1}/{storyPageCount}</span>
-            </div>
-            <div className="story-grid">
-              {visibleStories.map(s => (
-                <StoryCard
-                  key={s.id}
-                  story={s}
-                  selected={selectedStory.id === s.id}
-                  onSelect={setSelectedStory}
-                />
-              ))}
-            </div>
-            <div className="story-pager">
-              <button className="btn-tiny" disabled={storyPage === 0} onClick={() => setStoryPage(p => Math.max(0, p - 1))}>Previous</button>
-              <span>{selectedStory.title}</span>
-              <button className="btn-tiny" disabled={storyPage >= storyPageCount - 1} onClick={() => setStoryPage(p => Math.min(storyPageCount - 1, p + 1))}>Next</button>
-            </div>
-
-            <div className="confirm-section">
-              <h3 className="confirm-title">Review Your Character</h3>
-              <div className="confirm-grid">
-                <div className="confirm-row"><span className="confirm-label">Name</span><span>{charName.trim() || playerName.trim()}</span></div>
-                <div className="confirm-row"><span className="confirm-label">Sex</span><span>{SEXES.find(s => s.id === sex)?.label}</span></div>
-                <div className="confirm-row"><span className="confirm-label">Race</span><span>{effectiveRace}</span></div>
-                <div className="confirm-row"><span className="confirm-label">Class</span><span>{cls.name} {cls.icon}</span></div>
-                <div className="confirm-row"><span className="confirm-label">Background</span><span>{background.name}</span></div>
-                <div className="confirm-row">
-                  <span className="confirm-label">Stats</span>
-                  <span className="confirm-stats">
-                    {STAT_NAMES.map(s => `${s.toUpperCase()} ${computedStats[s]}`).join(' · ')}
-                  </span>
-                </div>
-                <div className="confirm-row"><span className="confirm-label">HP</span><span>{startingHp}</span></div>
-                <div className="confirm-row"><span className="confirm-label">Story</span><span>{selectedStory.title}</span></div>
-              </div>
-              <div className="confirm-items">
-                <span className="confirm-label">Starting Items</span>
-                <span className="confirm-item-list">
-                  {[...cls.items, ...background.items].map(i => i.name).join(', ')}
-                </span>
-              </div>
-            </div>
+        <div className="forge-footer">
+          <div className="forge-world-note">
+            <strong>Open World:</strong> Begin at <em>Aurelia Crossing</em> — take guild contracts, stumble into random hexes, or venture out to wild forests, ancient crypts, fey glades, and the sci-fi spires of <em>Helios-9 Arcology</em>.
           </div>
-        );
-
-      default:
-        return null;
-    }
-  };
-
-  return (
-    <div className="setup-screen create-screen">
-      <div className="setup-header">
-        <h1 className="setup-title">Arcane Text</h1>
-        <p className="setup-subtitle">
-          Forging <strong>{playerName.trim()}'s</strong> legend
-        </p>
-      </div>
-
-      {/* Progress Stepper */}
-      <div className="wizard-stepper">
-        {STEPS.map((s, i) => (
-          <div key={s.id} className={`stepper-item ${i === stepIdx ? 'active' : ''} ${i < stepIdx ? 'done' : ''}`}>
-            <div className="stepper-dot" />
-            <span className="stepper-label">{s.label}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Live stat bar */}
-      {renderStatPreview(true)}
-
-      <div className="setup-panel create-panel">
-        {renderStepContent()}
-
-        <div className="wizard-nav">
-          <button className="btn-ghost" onClick={stepIdx === 0 ? () => setStep('login') : goBack}>
-            &larr; {stepIdx === 0 ? 'Login' : 'Back'}
+          <button type="button" className="btn-primary start-btn" onClick={startGame}>
+            Begin Adventure
           </button>
-          <span className="wizard-step-indicator">{stepIdx + 1} / {STEPS.length}</span>
-          {stepIdx < STEPS.length - 1 ? (
-            <button className="btn-primary" onClick={goNext}>Next</button>
-          ) : (
-            <button className="btn-primary start-btn" onClick={startGame}>Begin Adventure</button>
-          )}
         </div>
       </div>
     </div>

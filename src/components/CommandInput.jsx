@@ -1,26 +1,29 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
-import { rollDiceAnimated, rollMultipleAnimated, isVoiceInputSupported, createSpeechRecognizer } from '../services/media';
+import { isVoiceInputSupported, createSpeechRecognizer } from '../services/media';
 import SlashCommandPalette from './SlashCommandPalette';
 
-export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, lastActionText, disabled, onStop, isLoading }) {
+export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, lastActionText, disabled, onStop, isLoading, onIntent, modelWaking }) {
   const { dispatch } = useGame();
   const [input, setInput] = useState('');
   const [slashMode, setSlashMode] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
   const [editingAction, setEditingAction] = useState(false);
-  const [diceRolling, setDiceRolling] = useState(false);
   const inputRef = useRef(null);
   const historyRef = useRef([]);
   const histIdxRef = useRef(-1);
   const recognitionRef = useRef(null);
+  const returnFocusRef = useRef(false);
 
   const [voiceSupported] = useState(() => isVoiceInputSupported());
   const [isListening, setIsListening] = useState(false);
   const [voiceText, setVoiceText] = useState('');
 
   useEffect(() => {
-    inputRef.current?.focus();
+    if (!disabled && returnFocusRef.current) {
+      returnFocusRef.current = false;
+      inputRef.current?.focus();
+    }
   }, [disabled]);
 
   useEffect(() => {
@@ -43,6 +46,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
     setSlashMode(false);
     setSlashIdx(0);
     setEditingAction(false);
+    returnFocusRef.current = true;
 
     if (editingAction && onEditRegenerate) {
       onEditRegenerate(trimmed);
@@ -101,36 +105,6 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
   }, []);
 
   const handleSlashSelect = useCallback((cmd) => {
-    if (cmd.startsWith('/dice')) {
-      const parts = cmd.split(' ');
-      if (parts.length >= 2) {
-        const diceSpec = parts[1];
-        const match = diceSpec.match(/^(\d*)d(\d+)$/i);
-        if (match) {
-          const count = parseInt(match[1], 10) || 1;
-          const sides = parseInt(match[2], 10);
-          setDiceRolling(true);
-          const rollPromise = count > 1
-            ? rollMultipleAnimated(count, sides)
-            : rollDiceAnimated(sides).then(r => [r]);
-          rollPromise.then(rolls => {
-            const total = rolls.reduce((sum, r) => sum + r.result, 0);
-            const rollStr = count > 1
-              ? `${total} [${rolls.map(r => `d${r.sides}:${r.result}`).join(', ')}]`
-              : `d${sides}: ${rolls[0].result}`;
-            sessionStorage.setItem('at_pending_roll', JSON.stringify(rolls[0]));
-            setInput('');
-            setSlashMode(false);
-            setDiceRolling(false);
-            submit(`${diceSpec} ${rollStr}`);
-          }).catch(() => {
-            setDiceRolling(false);
-          });
-          return;
-        }
-      }
-    }
-
     if (cmd === '/use item' || cmd === '/talk to' || cmd === '/ask about' || cmd === '/go to') {
       setInput(cmd.replace('/', '') + ' ');
       setSlashMode(false);
@@ -269,10 +243,6 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       submit('lore');
       return;
     }
-    if (cmd === '/illustrate') {
-      submit('illustrate');
-      return;
-    }
 
     const argCommands = ['/encounter [env]', '/harvest [monster]', '/mood [type]', '/currency [name]', '/explore [dir]', '/buy [item]', '/sell [item]', '/content [places|items|curses|stories]', '/place [environment]'];
     if (argCommands.includes(cmd)) {
@@ -405,7 +375,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
           <button
             className={`voice-input-btn ${isListening ? 'listening' : ''}`}
             onClick={isListening ? stopListening : startListening}
-            disabled={disabled || diceRolling}
+            disabled={disabled}
             title={isListening ? 'Stop listening' : 'Speak your command'}
             aria-label={isListening ? 'Stop listening' : 'Speak your command'}
           >
@@ -419,12 +389,13 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
           value={input}
           onChange={handleChange}
           onKeyDown={handleKey}
-          disabled={disabled || diceRolling}
-          placeholder={disabled ? '...' : diceRolling ? 'Rolling...' : isListening ? 'Listening...' : editingAction ? 'Edit your action...' : slashMode ? 'Search commands...' : 'What do you do?'}
-          autoFocus
+          onFocus={onIntent}
+          onBlur={() => { if (!disabled) returnFocusRef.current = false; }}
+          onPointerDown={onIntent}
+          disabled={disabled}
+          placeholder={disabled ? '...' : modelWaking ? 'Waking the Game Master…' : isListening ? 'Listening...' : editingAction ? 'Edit your action...' : slashMode ? 'Search commands...' : 'What do you do?'}
           aria-label="Command input"
         />
-        {diceRolling && <span className="dice-rolling-indicator">Rolling...</span>}
         {isLoading ? (
           <button
             className="btn-stop"

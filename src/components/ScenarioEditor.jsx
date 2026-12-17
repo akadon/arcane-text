@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
-import { STORIES, RACES, CLASSES, BACKGROUNDS, saveCustomData } from '../data/gameData';
+import { RACES, CLASSES, BACKGROUNDS, saveCustomData } from '../data/gameData';
 
-const TABS = ['Stories', 'Races', 'Classes', 'Backgrounds'];
+const TABS = ['Races', 'Classes', 'Backgrounds'];
 
 function loadEntries(type) {
   try { return JSON.parse(localStorage.getItem(`at_custom_${type}`)) || []; }
@@ -9,9 +9,8 @@ function loadEntries(type) {
 }
 
 export default function ScenarioEditor({ onClose }) {
-  const [tab, setTab] = useState('Stories');
+  const [tab, setTab] = useState('Races');
   const [entries, setEntries] = useState(() => ({
-    stories: loadEntries('stories'),
     races: loadEntries('races'),
     classes: loadEntries('classes'),
     backgrounds: loadEntries('backgrounds'),
@@ -22,7 +21,6 @@ export default function ScenarioEditor({ onClose }) {
 
   const baseEntries = useMemo(() => {
     switch (tab) {
-      case 'Stories': return STORIES;
       case 'Races': return RACES;
       case 'Classes': return CLASSES;
       case 'Backgrounds': return BACKGROUNDS;
@@ -33,9 +31,8 @@ export default function ScenarioEditor({ onClose }) {
   const customEntries = entries[typeKey] || [];
 
   const addEntry = () => {
-    const empty = tab === 'Stories' ? { id: '', title: '', description: '', genre: '', difficulty: 'Medium', startPrompt: '' }
-      : tab === 'Races' ? { id: '', name: '', desc: '', stats: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, bonus: '' }
-      : tab === 'Classes' ? { id: '', name: '', desc: '', icon: '?', stats: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, items: [] }
+    const empty = tab === 'Races' ? { id: '', name: '', desc: '', stats: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, bonus: '' }
+      : tab === 'Classes' ? { id: '', name: '', desc: '', icon: '✦', stats: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, items: [] }
       : { id: '', name: '', desc: '', stats: {}, items: [] };
     setEditing({ type: typeKey, index: customEntries.length, data: empty, isNew: true });
   };
@@ -65,7 +62,6 @@ export default function ScenarioEditor({ onClose }) {
 
   const exportAll = () => {
     const data = {
-      stories: entries.stories,
       races: entries.races,
       classes: entries.classes,
       backgrounds: entries.backgrounds,
@@ -86,13 +82,13 @@ export default function ScenarioEditor({ onClose }) {
       try {
         const data = JSON.parse(ev.target.result);
         const merged = { ...entries };
-        for (const key of ['stories', 'races', 'classes', 'backgrounds']) {
+        for (const key of ['races', 'classes', 'backgrounds']) {
           if (data[key] && Array.isArray(data[key])) {
             merged[key] = [...(entries[key] || []), ...data[key]];
           }
         }
         setEntries(merged);
-        for (const key of ['stories', 'races', 'classes', 'backgrounds']) {
+        for (const key of ['races', 'classes', 'backgrounds']) {
           saveCustomData(key, merged[key] || []);
         }
       } catch { /* ignore invalid JSON */ }
@@ -104,7 +100,7 @@ export default function ScenarioEditor({ onClose }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content editor-modal" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Scenario Editor</h2>
+          <h2>Character Customizer</h2>
           <button className="modal-close" onClick={onClose}>&times;</button>
         </div>
 
@@ -162,30 +158,6 @@ export default function ScenarioEditor({ onClose }) {
               <button className="modal-close" onClick={() => setEditing(null)}>&times;</button>
             </div>
             <div className="editor-form">
-              {tab === 'Stories' && (
-                <>
-                  <label className="editor-field">
-                    ID: <input className="setup-input" value={editing.data.id} onChange={e => setEditing(prev => ({ ...prev, data: { ...prev.data, id: e.target.value } }))} />
-                  </label>
-                  <label className="editor-field">
-                    Title: <input className="setup-input" value={editing.data.title || ''} onChange={e => setEditing(prev => ({ ...prev, data: { ...prev.data, title: e.target.value } }))} />
-                  </label>
-                  <label className="editor-field">
-                    Genre: <input className="setup-input" value={editing.data.genre || ''} onChange={e => setEditing(prev => ({ ...prev, data: { ...prev.data, genre: e.target.value } }))} />
-                  </label>
-                  <label className="editor-field">
-                    Difficulty: <select className="setup-input" value={editing.data.difficulty || 'Medium'} onChange={e => setEditing(prev => ({ ...prev, data: { ...prev.data, difficulty: e.target.value } }))}>
-                      <option>Easy</option><option>Medium</option><option>Hard</option>
-                    </select>
-                  </label>
-                  <label className="editor-field">
-                    Description: <textarea className="setup-input" rows="3" value={editing.data.description || ''} onChange={e => setEditing(prev => ({ ...prev, data: { ...prev.data, description: e.target.value } }))} />
-                  </label>
-                  <label className="editor-field">
-                    System Prompt: <textarea className="setup-input" rows="6" value={editing.data.startPrompt || ''} onChange={e => setEditing(prev => ({ ...prev, data: { ...prev.data, startPrompt: e.target.value } }))} />
-                  </label>
-                </>
-              )}
               {tab === 'Races' && (
                 <>
                   <label className="editor-field">

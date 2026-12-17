@@ -9,7 +9,8 @@ const TAG_NAMES = [
   'ARC_MILESTONE', 'SOCIAL_COMBAT_START', 'SOCIAL_COMBAT_END', 'SOCIAL_COMBAT', 'LORE_FRAGMENT',
   'LORE_PIECE', 'LORE_COMPLETE', 'TRAP_DETECT', 'TRAP_DISARM', 'TRAP', 'DOWNTIME_COMPLETE',
   'DOWNTIME', 'MORALE', 'COMPANION_REACT', 'COMPANION', 'LEGACY', 'PLAYER_CHOICE',
-  'CHOICE_CONSEQUENCE', 'RULE', 'READY_ACTION', 'XP', 'PUZZLE', 'END_GAME',
+  'CHOICE_CONSEQUENCE', 'RULE', 'READY_ACTION', 'XP', 'PUZZLE', 'END_GAME', 'CHOICES',
+  'CHARACTER_FORM',
 ];
 const TAG_RE = new RegExp(`[ \\t]*\\[(?:${TAG_NAMES.join('|')})\\][^\\n]*`, 'gi');
 
@@ -258,6 +259,24 @@ function parseLegacyBlock(block) {
       const rest = inner('[ARC_MILESTONE]');
       const descMatch = rest.match(/description:\s*"([^"]+)"/i);
       updates.push({ type: 'ARC_MILESTONE', description: descMatch?.[1] || rest });
+    } else if (line.startsWith('[CHARACTER_FORM]')) {
+      const rest = inner('[CHARACTER_FORM]');
+      const formMatch = rest.match(/form:\s*(?:"([^"]+)"|([a-z' -]+?)(?:\s+appearance:|$))/i);
+      const appearanceMatch = rest.match(/appearance:\s*"([^"]+)"/i);
+      updates.push({
+        type: 'CHARACTER_FORM',
+        form: formMatch?.[1] || formMatch?.[2]?.trim() || '',
+        description: appearanceMatch?.[1] || '',
+      });
+    } else if (line.startsWith('[CHOICES]')) {
+      const rest = inner('[CHOICES]');
+      try {
+        const parsed = JSON.parse(rest);
+        if (Array.isArray(parsed)) updates.push({ type: 'CHOICES', choices: parsed });
+      } catch {
+        const parts = rest.split(/\s*\|\s*/).map(label => label.trim()).filter(Boolean);
+        if (parts.length) updates.push({ type: 'CHOICES', choices: parts.map(label => ({ label, command: label })) });
+      }
     } else if (line.startsWith('[PLAYER_CHOICE]')) {
       const rest = inner('[PLAYER_CHOICE]');
       const choiceMatch = rest.match(/choice:\s*"([^"]+)"/i);
@@ -350,7 +369,7 @@ export function parseStateBlock(text) {
 
   // 4. A trailing, unfenced JSON object that looks like state.
   if (updates.length === 0) {
-    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|quests|npcs|items|xp|beat|flags|condition|resource)"[\s\S]*\})\s*$/i);
+    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|choices|characterForm|quests|npcs|items|xp|beat|flags|condition|resource)"[\s\S]*\})\s*$/i);
     if (tail) {
       try {
         updates.push(...jsonToUpdates(JSON.parse(tail[1])));
@@ -374,6 +393,12 @@ export function jsonToUpdates(json) {
   if (json.weather) updates.push({ type: 'WEATHER', value: json.weather });
   if (json.timeOfDay) updates.push({ type: 'TIME', value: json.timeOfDay });
   if (json.sceneType) updates.push({ type: 'SCENE_TYPE', value: json.sceneType });
+  if (json.act) {
+    const actNum = parseInt(json.act, 10);
+    if (actNum >= 1 && actNum <= 3) updates.push({ type: 'ACT', value: actNum });
+  }
+  if (Array.isArray(json.choices)) updates.push({ type: 'CHOICES', choices: json.choices });
+  if (json.characterForm) updates.push({ type: 'CHARACTER_FORM', form: json.characterForm, description: json.characterAppearance || '' });
   if (json.dayBreak) updates.push({ type: 'DAY_BREAK' });
   if (json.endGame) updates.push({ type: 'END_GAME' });
 
@@ -381,6 +406,17 @@ export function jsonToUpdates(json) {
   if (json.puzzle) updates.push({ type: 'PUZZLE', value: json.puzzle });
   if (json.beat) updates.push({ type: 'BEAT', value: json.beat });
   if (json.nearDeath) updates.push({ type: 'NEAR_DEATH', consequence: json.nearDeath });
+  if (Number(json.enemyDamage) > 0) updates.push({ type: 'ENEMY_DAMAGE', amount: Math.round(Number(json.enemyDamage)) });
+  if (json.threatStage) updates.push({ type: 'THREAT_STAGE' });
+  if (json.combatEnd) updates.push({ type: 'COMBAT_END' });
+  if (Array.isArray(json.rumors)) {
+    json.rumors.forEach(r => {
+      if (r?.name) updates.push({ type: 'RUMOR', name: r.name, summary: r.summary || '', environment: r.environment || null });
+    });
+  }
+  if (json.clock?.id) {
+    updates.push({ type: 'CLOCK_TICK', id: json.clock.id, delta: Number(json.clock.delta) || 1 });
+  }
 
   if (Array.isArray(json.flags)) {
     json.flags.forEach(f => updates.push({ type: 'FLAG', key: f.key, value: f.value }));

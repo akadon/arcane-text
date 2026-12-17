@@ -89,7 +89,7 @@ export function buildEncounter(partyLevel, environment, partySize = 1) {
 
   // Select monsters within budget
   const available = env.monsters
-    .map(name => ({ name, ...(BESTIARY[name] || { cr: 1 }) }))
+    .map(key => ({ key, name: BESTIARY[key]?.name || key, ...(BESTIARY[key] || { cr: 1 }) }))
     .filter(m => m.cr <= partyLevel + 2);
 
   const enemies = [];
@@ -100,16 +100,17 @@ export function buildEncounter(partyLevel, environment, partySize = 1) {
     if (candidates.length === 0) break;
 
     const monster = candidates[Math.floor(Math.random() * candidates.length)];
-    const monsterData = BESTIARY[monster.name];
+    const monsterData = BESTIARY[monster.key] || monster;
+    const attack = monsterData?.attacks?.[0];
     enemies.push({
-      name: monsterData?.name || monster.name,
+      name: monsterData?.name || monster.name || monster.key,
       cr: monster.cr,
       hp: monsterData?.hp || (10 + monster.cr * 15),
       maxHp: monsterData?.hp || (10 + monster.cr * 15),
       ac: monsterData?.ac || (10 + Math.floor(monster.cr / 2)),
-      attackBonus: monsterData?.attackBonus || (2 + Math.floor(monster.cr / 2)),
-      damage: monsterData?.damage || `1d6+${Math.floor(monster.cr / 2)}`,
-      damageType: monsterData?.damageType || 'bludgeoning',
+      attackBonus: attack?.hit ?? monsterData?.attackBonus ?? (2 + Math.floor(monster.cr / 2)),
+      damage: attack?.damage || monsterData?.damage || `1d6+${Math.floor(monster.cr / 2)}`,
+      damageType: attack?.type || monsterData?.damageType || 'bludgeoning',
       abilities: monsterData?.abilities || [],
       lootTier: difficulty,
       biome: environment,

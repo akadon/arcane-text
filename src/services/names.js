@@ -57,6 +57,30 @@ export function getRandomCulture() {
   return CULTURES[Math.floor(Math.random() * CULTURES.length)];
 }
 
+const RACE_TO_CULTURE = {
+  human: null,
+  elf: 'wild',
+  'half-elf': 'imperial',
+  dwarf: 'northern',
+  halfling: 'wild',
+  orc: 'northern',
+  'half-orc': 'northern',
+  tiefling: 'underworld',
+  dragonborn: 'desert',
+  gnome: 'eastern',
+};
+
+export function generateName(raceOrCulture = '', sex = '') {
+  const key = String(raceOrCulture || '').toLowerCase().trim();
+  const culture = NAMES[key]
+    ? key
+    : (RACE_TO_CULTURE[key] || getRandomCulture());
+  const gender = sex
+    ? String(sex).toLowerCase()
+    : (Math.random() < 0.5 ? 'female' : 'male');
+  return getUniqueNpcName(culture, gender);
+}
+
 export function resetNameTracker() {
   usedNames.clear();
 }

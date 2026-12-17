@@ -441,6 +441,7 @@ export function identifyItem(item) {
 
 export function itemIsActive(item, state) {
   if (!item) return false;
+  if (item.identified === false) return false;
   if (!item.requiresAttunement) return true;
   return (state.attunedItems || []).includes(item.id);
 }

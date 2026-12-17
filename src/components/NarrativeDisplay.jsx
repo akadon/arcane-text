@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
-import { speakNarration, stopSpeaking, isTtsSupported, generateImage, generateSceneImagePrompt } from '../services/media';
+import { speakNarration, stopSpeaking, isTtsSupported } from '../services/media';
 
 // Inline clickable reference parser
 function parseTextForReferences(text, inventory, codexNpcs, codexLocations) {
@@ -59,19 +59,27 @@ const LOADING_MESSAGES = {
   default: ['The dungeon master ponders...', 'The story weaves onward...', 'Destiny awaits...'],
 };
 
+function splitDialogue(text) {
+  const parts = String(text || '').split(/([“"][^”"\n]{2,}[”"])/g);
+  return parts.filter(Boolean).map((part) => ({
+    isDialogue: /^[“"].+[”"]$/.test(part),
+    text: part,
+  }));
+}
+
 function isDayBreak(entry) {
   return entry.type === 'day_break';
 }
 
-export default function NarrativeDisplay({ onRegenerateAction, onEditAction, streamingText, rollDetails }) {
-  const { state } = useGame();
+export default function NarrativeDisplay({ onRegenerateAction, onEditAction, streamingText }) {
+  const { state, dispatch } = useGame();
+  const displayRef = useRef(null);
   const bottomRef = useRef(null);
   const dayRefs = useRef({});
   const [msgIdx, setMsgIdx] = useState(0);
   const [viewDay, setViewDay] = useState(-1);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [generatedImage, setGeneratedImage] = useState(null);
-  const [imageLoading, setImageLoading] = useState(false);
+  const [scrolledUp, setScrolledUp] = useState(false);
 
   const days = useMemo(() => {
     const groups = [];
@@ -96,13 +104,26 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
   const activeDayIdx = viewDay >= 0 && viewDay < days.length ? viewDay : lastDay;
   const activeDay = days[activeDayIdx];
   const isFollowing = viewDay < 0 || viewDay === lastDay;
+  const lastActionIndex = activeDay.entries.reduce((acc, entry, index) => (entry.type === 'action' ? index : acc), -1);
+
+  const handleScroll = useCallback(() => {
+    const el = displayRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setScrolledUp(distance > 180);
+  }, []);
+
+  const jumpToBottom = useCallback(() => {
+    setScrolledUp(false);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, []);
 
   useEffect(() => {
-    if (isFollowing) {
+    if (isFollowing && !scrolledUp) {
       const behavior = streamingText ? 'auto' : 'smooth';
       bottomRef.current?.scrollIntoView({ behavior });
     }
-  }, [state.history, isFollowing, streamingText]);
+  }, [state.history, isFollowing, streamingText, scrolledUp]);
 
   useEffect(() => {
     if (!isFollowing && dayRefs.current[activeDayIdx]) {
@@ -143,31 +164,15 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
     }, 200);
   }, [isSpeaking]);
 
-  const handleGenerateImage = useCallback(async () => {
-    setImageLoading(true);
-    try {
-      const recentNarration = state.history
-        .filter(e => e.type === 'narration')
-        .slice(-5)
-        .map(e => e.text)
-        .join(' ');
-      const prompt = generateSceneImagePrompt(
-        recentNarration,
-        state.character?.name,
-        state.location,
-        state.weather,
-      );
-      const imageUrl = await generateImage(prompt, 'pollinations');
-      setGeneratedImage(imageUrl);
-    } catch (err) {
-      console.error('Image generation failed:', err);
-    } finally {
-      setImageLoading(false);
-    }
-  }, [state.history, state.character, state.location, state.weather]);
-
   return (
-    <div className="narrative-display" role="log" aria-label="Story narrative" aria-live="polite">
+    <div
+      ref={displayRef}
+      onScroll={handleScroll}
+      className="narrative-display"
+      role="log"
+      aria-label="Story narrative"
+      aria-live="polite"
+    >
       {state.history.length === 0 && (
         <div className="narrative-empty">
           <p>Your adventure begins now.</p>
@@ -224,23 +229,30 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
       {/* Active day entries */}
       <div ref={el => { dayRefs.current[activeDayIdx] = el; }}>
         {activeDay.entries.map((entry, i) => {
-          const lastActionIdx = activeDay.entries.reduce((acc, e, idx) => (e.type === 'action' ? idx : acc), -1);
           const isLastAction = entry.type === 'action' &&
             isFollowing &&
-            i === lastActionIdx &&
+            i === lastActionIndex &&
             activeDayIdx === lastDay;
 
-          const segments = entry.type === 'narration'
-            ? parseTextForReferences(entry.text, state.inventory || [], state.codex?.npcs || [], state.codex?.locations || [])
+          const paragraphs = entry.type === 'narration'
+            ? String(entry.text || '').split(/\n+/).map(p => p.trim()).filter(Boolean)
             : null;
 
-          return (
-            <div key={`${activeDayIdx}-${i}`} className={`narrative-entry ${entry.type}`}>
-              {entry.type === 'action' && <span className="entry-prefix">&gt; </span>}
-              {entry.type === 'system' && <span className="entry-prefix">⚙ </span>}
-              <div className="entry-text">
-                {segments ? segments.map((seg, si) => {
-                  if (seg.type === 'text') return <span key={si}>{seg.text}</span>;
+          const renderParagraph = (paraText, pIdx) => {
+            const segments = parseTextForReferences(paraText, state.inventory || [], state.codex?.npcs || [], state.codex?.locations || []);
+            return (
+              <p key={pIdx} className="narrative-p">
+                {segments.map((seg, si) => {
+                  if (seg.type === 'text') {
+                    return splitDialogue(seg.text).map((chunk, ci) => (
+                      <span key={`${si}-${ci}`} className={chunk.isDialogue ? 'narrative-dialogue' : undefined}>
+                        {chunk.text}
+                      </span>
+                    ));
+                  }
+                  const openRef = () => window.dispatchEvent(new CustomEvent('arcane-panel', {
+                    detail: { tab: seg.type === 'item' ? 'inventory' : 'codex' },
+                  }));
                   return (
                     <span
                       key={si}
@@ -248,11 +260,29 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
                       title={seg.data?.description || seg.data?.name || seg.text}
                       data-ref-type={seg.type}
                       data-ref-name={seg.text}
+                      role="button"
+                      tabIndex={0}
+                      onClick={openRef}
+                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRef(); } }}
                     >
                       {seg.text}
                     </span>
                   );
-                }) : entry.text}
+                })}
+              </p>
+            );
+          };
+
+          const cleanActionText = entry.type === 'action'
+            ? String(entry.text || '').replace(/\s*\[d20:\s*\d+\]\s*$/i, '').trim()
+            : entry.text;
+
+          return (
+            <div key={`${activeDayIdx}-${i}`} className={`narrative-entry ${entry.type}`}>
+              {entry.type === 'action' && <span className="entry-prefix">&gt; </span>}
+              {entry.type === 'system' && <span className="entry-prefix">✦ </span>}
+              <div className="entry-text">
+                {paragraphs ? paragraphs.map((p, pIdx) => renderParagraph(p, pIdx)) : cleanActionText}
               </div>
               {entry.type === 'narration' && isTtsSupported() && (
                 <button
@@ -293,16 +323,6 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
         })}
       </div>
 
-      {/* Roll details toast inline (#15) */}
-      {rollDetails && (
-        <div className="narrative-roll-detail">
-          <span className="roll-check-label">{rollDetails.check.toUpperCase()}</span>
-          <span className="roll-math">d20({rollDetails.roll}) + {rollDetails.modifier} = {rollDetails.roll + rollDetails.modifier}</span>
-          <span className="roll-vs">vs DC {rollDetails.dc}</span>
-          <span className={`roll-outcome ${rollDetails.result}`}>{rollDetails.result.toUpperCase()}</span>
-        </div>
-      )}
-
       {state.loading && !streamingText && (
         <div className="narrative-loading">
           <span className="loading-dots">{loadingMsg}</span>
@@ -333,6 +353,25 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
         </div>
       )}
 
+      {/* Latest scene illustration preview */}
+      {isFollowing && (state.sceneIllustrations?.length || 0) > 0 && (() => {
+        const latest = state.sceneIllustrations[state.sceneIllustrations.length - 1];
+        if (!latest?.url) return null;
+        return (
+          <button
+            className="narrative-scene-banner"
+            onClick={() => dispatch('SET_MODAL', 'gallery')}
+            title="Open scene art gallery"
+          >
+            <img src={latest.url} alt={latest.description || 'Scene illustration'} />
+            <span className="narrative-scene-caption">
+              <strong>{latest.location || 'Current Scene'}</strong>
+              <small>Turn {latest.turn || '?'} · View art gallery ({state.sceneIllustrations.length})</small>
+            </span>
+          </button>
+        );
+      })()}
+
       {/* End-of-day marker for current day */}
       {isFollowing && activeDay.entries.length > 0 && (
         <div className="day-marker">
@@ -342,33 +381,6 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
         </div>
       )}
 
-      {/* Image generation */}
-      {isFollowing && activeDay.entries.length > 0 && (
-        <div className="narrative-image-section">
-          <button
-            className="narrative-image-btn"
-            onClick={handleGenerateImage}
-            disabled={imageLoading}
-            title="Generate scene image"
-            aria-label="Generate scene image"
-          >
-            {imageLoading ? '...' : '🖼'} Generate scene image
-          </button>
-          {generatedImage && (
-            <div className="narrative-image-result">
-              <img src={generatedImage} alt="AI-generated scene illustration" />
-              <button
-                className="image-close-btn"
-                onClick={() => setGeneratedImage(null)}
-                title="Close image"
-                aria-label="Close image"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Day selector dots */}
       {!isFollowing && days.length > 1 && (
@@ -385,10 +397,15 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
         </div>
       )}
 
-      {/* "Back to today" prompt */}
+      {/* "Back to today" or "Latest" prompt */}
       {!isFollowing && (
         <button className="btn-back-today" onClick={followCurrent}>
           ↓ Back to current day
+        </button>
+      )}
+      {isFollowing && scrolledUp && (
+        <button className="btn-back-today" onClick={jumpToBottom}>
+          ↓ Latest scene
         </button>
       )}
 

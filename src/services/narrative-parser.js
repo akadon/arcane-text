@@ -184,26 +184,97 @@ export function detectNpcMentions(text, knownNpcs = []) {
   return mentions;
 }
 
+const NON_LOCATION_RE = /\b(shadows?|darkness|silence|light|crowd|night|room|air|way|middle|center|front|back|side|edge|doorway|corner|distance|moment|danger|trouble|motion|view|sight|range|reach|silence|presence|mind|heart|thoughts?|dreams?|arms|hands)\b/i;
+const CLAUSE_NOISE_RE = /\b(with|without|while|before|after|where|when|because|until|since|that|which|who|and|but|as)\b/i;
+
 /**
  * Detect location changes in narrative text.
  * Returns the new location name or null.
  */
 export function detectLocationChange(text) {
+  const tagMatch = String(text || '').match(/\[LOCATION\]\s*(.+?):/i);
+  if (tagMatch?.[1]) {
+    const loc = tagMatch[1].trim();
+    if (loc.length > 2 && loc.length < 60 && !isNonItemPhrase(loc)) {
+      return loc.charAt(0).toUpperCase() + loc.slice(1);
+    }
+  }
+
   const patterns = [
-    /(?:arrive|reach|enter|travel to|go to|head to|walk into|step into)\s+(?:the\s+)?(.+?)(?:\.|,|;|$)/i,
-    /(?:now|currently)\s+(?:in|at)\s+(?:the\s+)?(.+?)(?:\.|,|;|$)/i,
-    /(?:find\s+yourself|stand)\s+(?:in|at)\s+(?:the\s+)?(.+?)(?:\.|,|;|$)/i,
-    /\[LOCATION\]\s*(.+?):/i,
+    /(?:you\s+)?(?:arrive\s+at|reach|travel\s+to|step\s+into|walk\s+into|enter)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
+    /(?:find\s+yourself)\s+(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
   ];
 
   for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) {
-      const loc = match[1]?.trim();
-      if (loc && loc.length > 2 && loc.length < 60 && !isNonItemPhrase(loc)) {
-        return loc.charAt(0).toUpperCase() + loc.slice(1);
-      }
-    }
+    const match = String(text || '').match(pattern);
+    if (!match) continue;
+    const loc = match[1]?.trim();
+    if (!loc || loc.length <= 2 || loc.length >= 50) continue;
+    if (isNonItemPhrase(loc) || NON_LOCATION_RE.test(loc) || CLAUSE_NOISE_RE.test(loc)) continue;
+    if (loc.split(/\s+/).length > 5) continue;
+    return loc.charAt(0).toUpperCase() + loc.slice(1);
+  }
+  return null;
+}
+
+const FORM_STOPWORDS = new Set([
+  'aware', 'sure', 'certain', 'still', 'alone', 'free', 'bound', 'dead', 'alive',
+  'unconscious', 'blind', 'deaf', 'angry', 'afraid', 'weary', 'strong', 'weak',
+  'healed', 'wounded', 'trapped', 'hidden', 'visible', 'invisible', 'whole',
+  'young', 'old', 'tired', 'hungry', 'thirsty', 'poisoned', 'cursed', 'doomed',
+  'lost', 'safe', 'ready', 'unable', 'able', 'forced', 'dragged', 'pulled',
+  'pushed', 'thrown', 'falling', 'rising', 'bleeding', 'burning', 'silent',
+  'quiet', 'cold', 'warm', 'changed', 'different', 'something', 'someone',
+  'nothing', 'myself', 'yourself', 'human', 'mortal', 'crouched', 'crouching',
+  'standing', 'sitting', 'kneeling', 'lying', 'walking', 'running', 'facing',
+  'holding', 'carrying', 'wearing', 'breathing', 'awake', 'asleep', 'prone',
+  'sprawled', 'curled', 'bent', 'stretched', 'braced', 'poised', 'perched',
+]);
+
+function cleanCharacterForm(raw) {
+  const value = String(raw || '')
+    .toLowerCase()
+    .replace(/^['"“”]+|['"“”]+$/g, '')
+    .replace(/^(?:a|an|the)\s+/, '')
+    .replace(/\b(?:with|whose|that|which|and|as|before|after|while|when|where|who|in|on|at|from|beneath|under)\b[\s\S]*$/, '')
+    .replace(/[^a-z' -].*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(' ');
+  if (value.length < 3 || value.length > 34) return null;
+  if (FORM_STOPWORDS.has(value.split(' ')[0])) return null;
+  return value;
+}
+
+/**
+ * Detect a lasting player-body transformation in narrative text.
+ * Returns the new form (for example "red fox") or null.
+ */
+export function detectCharacterForm(text, currentForm = '') {
+  const source = String(text || '');
+  if (!source) return null;
+
+  const current = String(currentForm || '').trim().toLowerCase();
+  const restored = /(?:you|your body|your shape)\s+(?:return|returns|shift|shifts|change|changes|turn|turns)\s+(?:back\s+)?(?:to|into)\s+(?:your\s+)?(?:original|human|true|normal|old)\s+(?:form|body|self)/i.test(source)
+    || /(?:your|the)\s+(?:human|original|true|normal)\s+(?:form|body)\s+(?:returns|is restored|surfaces)/i.test(source);
+  if (restored) return current === 'human' ? null : 'human';
+
+  const patterns = [
+    /\byou(?:r body|r shape|r form)?\b[^.!?]{0,60}?\b(?:turn(?:ed|s)?|transform(?:ed|s)?|chang(?:ed|es)?|shifts?|shifted|morph(?:ed|s)?|polymorph(?:ed|s)?|becom(?:e|es|ing)|became)\b[^.!?]{0,20}?\b(?:into|to)\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
+    /\byou(?:r body|r shape|r form)?\s+(?:is|are|have been|has been)\s+(?:now\s+)?(?:transformed|changed|remade|reshaped)\s+(?:into|to)\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
+    /\byou\s+(?:now\s+)?(?:wear|take|assume|possess)\s+(?:the\s+form|the body|the shape)\s+of\s+(?:an?\s+)?([^.,;!?]{3,50})/i,
+    /\byou\s+(?:are|become|have become)\s+(?:now\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = source.match(pattern);
+    if (!match) continue;
+    const form = cleanCharacterForm(match[1]);
+    if (!form || form === current) continue;
+    return form;
   }
   return null;
 }
@@ -244,6 +315,7 @@ export function parseNarrative(fullText, state) {
     usedItems: detectUsedItems(fullText, inventory),
     npcMentions: detectNpcMentions(fullText, codexNpcs),
     locationChange: detectLocationChange(fullText),
+    characterForm: detectCharacterForm(fullText, state.character?.form),
     enemies: detectEnemies(fullText),
   };
 }

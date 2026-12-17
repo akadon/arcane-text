@@ -4,10 +4,18 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev-server.mjs",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "verify": "node scripts/verify-core.mjs",
+    "test": "npm run verify && npm run test:model && npm run test:ui",
+    "test:model": "node scripts/model-tests.mjs",
+    "test:ui": "python scripts/ui-smoke.py",
+    "mock-llm": "node scripts/mock-llm.mjs",
+    "qwen": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-qwen.ps1",
+    "comfy": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-comfy.ps1",
+    "setup:comfy": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-comfy.ps1"
   },
   "dependencies": {
     "react": "^19.2.6",

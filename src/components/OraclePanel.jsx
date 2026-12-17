@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useRef, useState, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { Oracle } from '../services/ai';
 
@@ -17,13 +17,18 @@ export default function OraclePanel({ onClose }) {
   const [question, setQuestion] = useState('');
   const [likelihood, setLikelihood] = useState('even');
   const [result, setResult] = useState(null);
+  const lastAskRef = useRef({ question: '', at: 0 });
 
   const askOracle = useCallback(() => {
-    if (!question.trim()) return;
+    const cleanQuestion = question.trim();
+    if (!cleanQuestion) return;
+    const now = Date.now();
+    if (lastAskRef.current.question === cleanQuestion && now - lastAskRef.current.at < 2500) return;
+    lastAskRef.current = { question: cleanQuestion, at: now };
     const res = Oracle.ask(likelihood);
-    setResult({ ...res, question: question.trim() });
+    setResult({ ...res, question: cleanQuestion });
     dispatch('ADD_ORACLE_ENTRY', {
-      question: question.trim(),
+      question: cleanQuestion,
       answer: res.answer,
       roll: res.roll,
       twist: res.twist,
@@ -65,7 +70,11 @@ export default function OraclePanel({ onClose }) {
               type="text"
               value={question}
               onChange={e => setQuestion(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && askOracle()}
+              onKeyDown={e => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                if (!e.repeat) askOracle();
+              }}
               placeholder="Is the door trapped?"
               autoFocus
             />

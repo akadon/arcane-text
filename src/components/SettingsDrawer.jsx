@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { PROVIDERS, getConfig, setProvider, setModelConfig, checkServerStatus } from '../services/ai-config';
 import { setAmbientVolume } from '../services/ambient';
+import { isAutoUnloadEnabled, setAutoUnloadEnabled, unloadModel, loadModel } from '../services/model-control';
+import { isComfyReachable } from '../services/comfyui';
 
 const AMBIENT_SOUNDS = [
   { id: 'none', label: 'Off', icon: '🔇' },
@@ -13,19 +15,18 @@ const AMBIENT_SOUNDS = [
 ];
 
 const SHORTCUTS = [
-  { keys: 'C', desc: 'Character sheet' },
-  { keys: 'I', desc: 'Inventory' },
-  { keys: 'B', desc: 'Spellbook' },
-  { keys: 'D', desc: 'Dice tray' },
-  { keys: 'Q', desc: 'Quest log' },
-  { keys: 'L', desc: 'Codex / Lore' },
-  { keys: 'M', desc: 'World map' },
-  { keys: 'J', desc: 'Journal' },
-  { keys: 'Ctrl+S', desc: 'Save / Load' },
+  { keys: '1 / 2 / 3', desc: 'Choose forward action' },
+  { keys: 'C', desc: 'Hero & spells drawer' },
+  { keys: 'I', desc: 'Pack & crafting drawer' },
+  { keys: 'Q', desc: 'Chronicle, clocks & notes' },
+  { keys: 'R', desc: 'Camp, rest & factions' },
+  { keys: 'M', desc: 'Expand Living World Atlas' },
+  { keys: 'W', desc: 'AI Workspace & memory' },
+  { keys: 'Ctrl+O', desc: 'Oracle of Fate' },
+  { keys: 'Ctrl+S', desc: 'Save / Load slots' },
   { keys: 'Ctrl+Z', desc: 'Undo last turn' },
   { keys: 'Ctrl+A', desc: 'Achievements' },
-  { keys: 'Ctrl+H', desc: 'Hints' },
-  { keys: 'Ctrl+O', desc: 'Oracle' },
+  { keys: '?', desc: 'Shortcuts & guide' },
   { keys: 'Esc', desc: 'Close panels' },
 ];
 
@@ -37,6 +38,9 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
   const [status, setStatus] = useState({ kind: 'idle', text: '' });
   const [dirty, setDirty] = useState(false);
   const [ambientVolume, setAmbientVolumeState] = useState(0.5);
+  const [autoUnload, setAutoUnloadState] = useState(() => isAutoUnloadEnabled());
+  const [modelBusy, setModelBusy] = useState(false);
+  const [comfyOnline, setComfyOnline] = useState(null);
 
   const loadConfig = useCallback(() => {
     const cfg = getConfig();
@@ -52,7 +56,11 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
       const model = result.model ? ` · ${result.model}` : '';
       const ctx = result.context ? ` · ${Math.round(result.context / 1024)}K ctx` : '';
       const models = result.models?.length ? ` · ${result.models.slice(0, 3).join(', ')}` : '';
-      setStatus({ kind: 'ok', text: `Online${model}${ctx}${models}` });
+      const unloaded = result.loaded === false;
+      setStatus({
+        kind: unloaded ? 'idle' : 'ok',
+        text: unloaded ? `Unloaded — loads on your next turn${model}${ctx}` : `Online${model}${ctx}${models}`,
+      });
     } else {
       setStatus({ kind: 'error', text: `Offline — ${result.reason || 'unreachable'}` });
     }
@@ -62,10 +70,25 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
   useEffect(() => {
     let cancelled = false;
     Promise.resolve().then(() => {
-      if (!cancelled) testConnection();
+      if (!cancelled) {
+        testConnection();
+        isComfyReachable().then(ok => { if (!cancelled) setComfyOnline(ok); }).catch(() => {});
+      }
     });
     return () => { cancelled = true; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
 
   const chooseProvider = (id) => {
     setProvider(id);
@@ -115,7 +138,12 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
               {status.text || 'Not checked'}
             </div>
             {isLocal && ai.provider === 'qwen' && (
-              <div className="ai-hint">Start the model with <code>G:\start-model.bat</code>, then keep this page open.</div>
+              <div className="ai-hint">
+                Start local Qwen with <code>npm run qwen</code> (or <code>G:\start-model.bat</code>).
+                {comfyOnline !== null && (
+                  <span> · Ideogram art server: <strong>{comfyOnline ? 'Online' : 'Offline (npm run comfy)'}</strong></span>
+                )}
+              </div>
             )}
             <label className="ai-field">
               <span>Endpoint</span>
@@ -155,6 +183,62 @@ export default function SettingsDrawer({ onClose, onSave, onExport }) {
               <button className="settings-opt active" onClick={saveAi} disabled={!dirty}>Save</button>
             </div>
           </div>
+
+          {ai.provider === 'qwen' && (
+            <>
+              <div className="settings-divider" />
+              <div className="settings-section">
+                <span className="settings-label">Local Model Memory</span>
+                <div className="settings-row">
+                  <button
+                    className={`settings-opt ${autoUnload ? 'active' : ''}`}
+                    onClick={() => { setAutoUnloadState(true); setAutoUnloadEnabled(true); }}
+                  >
+                    Unload after each turn
+                  </button>
+                  <button
+                    className={`settings-opt ${!autoUnload ? 'active' : ''}`}
+                    onClick={() => { setAutoUnloadState(false); setAutoUnloadEnabled(false); }}
+                  >
+                    Keep loaded
+                  </button>
+                </div>
+                <div className="ai-hint">
+                  Qwen unloads after 30 seconds of inactivity. Focusing the input or hovering an action preloads it, and the app warms Qwen again automatically after a local image finishes, so the next turn usually starts instantly. Local Ideogram images still unload Qwen while they render.
+                </div>
+                <div className="settings-row" style={{ marginTop: 2 }}>
+                  <button
+                    className="settings-opt"
+                    disabled={modelBusy}
+                    onClick={async () => {
+                      setModelBusy(true);
+                      const result = await unloadModel();
+                      await testConnection();
+                      setModelBusy(false);
+                      dispatch('SET_TOAST', result.ok ? 'Local model unloaded' : `Unload: ${result.error || 'busy'}`);
+                      setTimeout(() => dispatch('SET_TOAST', null), 2500);
+                    }}
+                  >
+                    {modelBusy ? '…' : 'Unload now'}
+                  </button>
+                  <button
+                    className="settings-opt"
+                    disabled={modelBusy}
+                    onClick={async () => {
+                      setModelBusy(true);
+                      const result = await loadModel();
+                      await testConnection();
+                      setModelBusy(false);
+                      dispatch('SET_TOAST', result.ok ? 'Local model loaded' : `Load: ${result.error || 'busy'}`);
+                      setTimeout(() => dispatch('SET_TOAST', null), 2500);
+                    }}
+                  >
+                    {modelBusy ? '…' : 'Load now'}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="settings-divider" />
 

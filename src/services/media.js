@@ -1,13 +1,22 @@
 // --- Constants -----------------------------------------------------------
 
+import { requestIdeogramImage } from './comfyui';
+
 export const TTS_VOLUME = 0.9;
 export const TTS_RATE = 0.95;
 
+export const DEFAULT_IMAGE_PROVIDER = 'ideogram';
+
 export const IMAGE_PROVIDERS = {
+  ideogram: {
+    name: 'Ideogram 4.6 Dev (local)',
+    baseUrl: '/comfy',
+    local: true,
+  },
   pollinations: {
     name: 'Pollinations',
-    baseUrl: 'https://image.pollinations.ai/prompt/',
-    defaultParams: 'width=512&height=512&nologo=true',
+    baseUrl: '/img/prompt/',
+    defaultParams: 'width=768&height=512&nologo=true',
     free: true,
   },
   picsum: {
@@ -103,55 +112,207 @@ export function stopSpeaking() {
 
 // --- Image Generation ----------------------------------------------------
 
+export const IMAGE_STYLES = [
+  { id: 'painterly', label: 'Painterly fantasy', prompt: 'painterly fantasy illustration, oil painting, visible brushwork, dramatic light' },
+  { id: 'dark', label: 'Dark fantasy', prompt: 'dark fantasy concept art, gothic atmosphere, chiaroscuro, muted palette' },
+  { id: 'cinematic', label: 'Cinematic', prompt: 'cinematic concept art, volumetric light, wide composition, photoreal detail' },
+  { id: 'watercolor', label: 'Watercolor', prompt: 'watercolor and ink storybook illustration, soft edges, paper texture' },
+  { id: 'anime', label: 'Anime key visual', prompt: 'anime key visual, clean line art, expressive lighting, detailed background' },
+  { id: 'comic', label: 'Comic', prompt: 'comic book illustration, bold inks, halftone shading, dynamic angle' },
+];
+
+export const IMAGE_ASPECTS = [
+  { id: 'landscape', label: 'Landscape', width: 768, height: 512 },
+  { id: 'square', label: 'Square', width: 768, height: 768 },
+  { id: 'portrait', label: 'Portrait', width: 512, height: 768 },
+];
+
+const IMAGE_SETTINGS_KEY = 'at_image_settings';
+const AUTO_IMAGE_KEY = 'at_auto_illustrate';
+const IMAGE_COOLDOWN_KEY = 'at_last_image_request';
+export const IMAGE_COOLDOWN_SECONDS = 45;
+
+export function isLocalImageProvider(provider = DEFAULT_IMAGE_PROVIDER) {
+  return !!IMAGE_PROVIDERS[provider]?.local;
+}
+
+export function getImageCooldown() {
+  if (isLocalImageProvider()) return 0;
+  const last = Number(localStorage.getItem(IMAGE_COOLDOWN_KEY) || 0);
+  if (!last) return 0;
+  return Math.max(0, Math.ceil(IMAGE_COOLDOWN_SECONDS - (Date.now() - last) / 1000));
+}
+
+function markImageRequest(retryAfter = IMAGE_COOLDOWN_SECONDS) {
+  const backdate = Math.max(0, IMAGE_COOLDOWN_SECONDS - Math.max(0, Number(retryAfter) || IMAGE_COOLDOWN_SECONDS));
+  localStorage.setItem(IMAGE_COOLDOWN_KEY, String(Date.now() - backdate * 1000));
+}
+
+export function getImageSettings() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(IMAGE_SETTINGS_KEY) || '{}');
+    return {
+      // Automatic by default: art appears without the player writing prompts.
+      autoIllustrate: localStorage.getItem(AUTO_IMAGE_KEY) !== '0',
+      style: IMAGE_STYLES.some(s => s.id === stored.style) ? stored.style : 'painterly',
+      aspect: IMAGE_ASPECTS.some(a => a.id === stored.aspect) ? stored.aspect : 'landscape',
+    };
+  } catch {
+    return { autoIllustrate: true, style: 'painterly', aspect: 'landscape' };
+  }
+}
+
+export function setImageSettings(patch) {
+  const next = { ...getImageSettings(), ...patch };
+  if (Object.prototype.hasOwnProperty.call(patch, 'autoIllustrate')) {
+    localStorage.setItem(AUTO_IMAGE_KEY, patch.autoIllustrate ? '1' : '0');
+  }
+  localStorage.setItem(IMAGE_SETTINGS_KEY, JSON.stringify({ style: next.style, aspect: next.aspect }));
+  return next;
+}
+
+export function characterPortraitSignature(character = {}) {
+  return [
+    character.name,
+    character.race,
+    character.class,
+    character.sex,
+    character.form,
+    character.formDescription,
+  ].map(value => String(value || '')).join('|');
+}
+
+export function generateCharacterPortraitPrompt(character = {}, style = 'painterly fantasy illustration, oil painting') {
+  const form = String(character.form || '').replace(/\s+/g, ' ').trim();
+  const transformed = form && !/^(human|original|normal|true|mortal)$/i.test(form);
+  const animal = transformed && /\b(fox|vixen|wolf|cat|dog|bear|deer|stag|bird|raven|crow|snake|serpent|horse|hound|rat|mouse|rabbit|hare|tiger|lion|panther|boar|goat|sheep|spider|dragon|beast)\b/i.test(form);
+  const formDescription = character.formDescription
+    ? String(character.formDescription).replace(/\s+/g, ' ').slice(0, 260)
+    : '';
+  const details = [
+    `full body character portrait of ${character.name || 'an adult adventurer'}`,
+    transformed
+      ? animal
+        ? `feral ${form}, natural animal anatomy, four legs, paws and tail, no human hands, no human face, no clothing`
+        : `adult ${form} form, transformed body, clear species anatomy`
+      : `adult ${character.race || 'human'} ${character.class || 'adventurer'}`,
+    transformed ? '' : (character.sex ? String(character.sex).toLowerCase() : ''),
+    transformed ? formDescription : '',
+    transformed ? '' : (character.description ? String(character.description).replace(/\s+/g, ' ').slice(0, 260) : ''),
+    'full figure visible from head to toe, single subject, fantasy RPG character art, plain atmospheric background',
+    style,
+    'no text, no watermark, no logo',
+  ].filter(Boolean);
+  return details.join(', ');
+}
+
 /**
- * Generate (or retrieve) an image for a given prompt.
- *
- * @param {string} prompt   The image description.
- * @param {string} provider Key in IMAGE_PROVIDERS (default 'pollinations').
- * @returns {string}        A URL to the generated image.
+ * Build a Pollinations (or configured) image URL.
+ * `options` accepts either a provider string (legacy) or an object with
+ * provider, width, height, seed, model and enhance.
  */
-export async function generateImage(prompt, provider = 'pollinations') {
-  const cfg = IMAGE_PROVIDERS[provider] || IMAGE_PROVIDERS.pollinations;
+export async function generateImage(prompt, options = {}) {
+  const opts = typeof options === 'string' ? { provider: options } : options;
+  const provider = opts.provider || DEFAULT_IMAGE_PROVIDER;
+  const cfg = IMAGE_PROVIDERS[provider] || IMAGE_PROVIDERS[DEFAULT_IMAGE_PROVIDER];
 
   switch (provider) {
-    case 'pollinations':
-      return `${cfg.baseUrl}${encodeURIComponent(prompt)}?${cfg.defaultParams}`;
+    case 'ideogram':
+      return `${cfg.baseUrl}/prompt`;
+
+    case 'pollinations': {
+      // Classic free tier: one anonymous image at a time, at most 768x768,
+      // 45 seconds apart. Model/enhance/high-res are paid — keep this URL free.
+      const params = new URLSearchParams({
+        width: String(Math.min(768, opts.width || 768)),
+        height: String(Math.min(768, opts.height || 512)),
+        nologo: 'true',
+        safe: 'true',
+        seed: String(opts.seed ?? Math.floor(Math.random() * 1_000_000_000)),
+      });
+      return `${cfg.baseUrl}${encodeURIComponent(prompt)}?${params.toString()}`;
+    }
 
     case 'picsum':
-      // Seeds a deterministic placeholder so repeated calls for the same
-      // prompt return the same image.
       return `${cfg.baseUrl}${encodeURIComponent(prompt)}/${cfg.defaultParams}`;
 
     case 'placehold':
       return `${cfg.baseUrl}${cfg.defaultParams}${encodeURIComponent(prompt)}`;
 
     default:
-      // Generic fallback: base URL + encoded prompt + query string.
       return `${cfg.baseUrl}${encodeURIComponent(prompt)}?${cfg.defaultParams}`;
   }
 }
 
 /**
- * Build a rich, comma-separated prompt string suitable for image generation
- * from the current scene context.
- *
- * @param {string} scene     Description of the scene / action taking place.
- * @param {string} character Name or description of the main character.
- * @param {string} location  The location name or description.
- * @param {string} weather   Weather or atmospheric conditions.
- * @returns {string}         A detailed prompt.
+ * Build a rich, comma-separated prompt suitable for image generation.
  */
-export function generateSceneImagePrompt(scene, character, location, weather) {
-  const parts = ['fantasy art', 'digital painting'];
+export function generateSceneImagePrompt(scene, character, location, weather, style = 'painterly fantasy', form = '') {
+  const parts = [];
 
-  if (character) parts.push(`${character} in the foreground`);
-  if (scene) parts.push(scene);
+  if (character) {
+    const currentForm = String(form || '').replace(/\s+/g, ' ').trim();
+    parts.push(`${character}${currentForm ? ` (currently in ${currentForm} form)` : ''} in the foreground`);
+  }
+  // The free image endpoint rejects very long GET URLs; keep the visual gist.
+  if (scene) parts.push(String(scene).replace(/\s+/g, ' ').slice(0, 420));
   if (location) parts.push(`set in ${location}`);
   if (weather) parts.push(`${weather} atmosphere`);
+  if (style) parts.push(style);
 
-  parts.push('dramatic lighting', 'high detail', 'cinematic composition');
+  parts.push('dramatic lighting', 'high detail', 'cinematic composition', 'no text', 'no watermark', 'no logo');
 
   return parts.join(', ');
+}
+
+export function currentScenePrompt(state, styleId = 'painterly') {
+  const style = IMAGE_STYLES.find(s => s.id === styleId) || IMAGE_STYLES[0];
+  const narration = [...(state?.history || [])]
+    .reverse()
+    .find(entry => entry.type === 'narration')?.text || '';
+  return generateSceneImagePrompt(
+    narration,
+    state?.character?.name,
+    state?.currentLocation,
+    state?.weather,
+    style.prompt,
+    state?.character?.form,
+  );
+}
+
+// Fetch the generated JPEG so a 402/429 can be reported cleanly instead of
+// rendering Pollinations' error card as if it were the scene.
+export async function requestImage(prompt, options = {}) {
+  const opts = typeof options === 'string' ? { provider: options } : options;
+  const provider = opts.provider || DEFAULT_IMAGE_PROVIDER;
+  if (isLocalImageProvider(provider)) {
+    return requestIdeogramImage(prompt, opts);
+  }
+  const cooldown = getImageCooldown();
+  if (cooldown > 0) {
+    return { ok: false, error: `Free images are limited to one per ${IMAGE_COOLDOWN_SECONDS}s. Ready in ${cooldown}s.`, retryAfter: cooldown };
+  }
+  const url = await generateImage(prompt, opts);
+  try {
+    let res = await fetch(url, { signal: AbortSignal.timeout(120000) });
+    if (res.status >= 500) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      res = await fetch(url, { signal: AbortSignal.timeout(120000) });
+    }
+    if (res.status === 402 || res.status === 429) {
+      const retryAfter = parseInt(res.headers.get('Retry-After') || String(IMAGE_COOLDOWN_SECONDS), 10) || IMAGE_COOLDOWN_SECONDS;
+      markImageRequest(retryAfter);
+      return { ok: false, error: `The free image budget is in use. Ready in ${retryAfter}s.`, retryAfter };
+    }
+    if (!res.ok) {
+      return { ok: false, error: `Image service returned HTTP ${res.status}.` };
+    }
+    const blob = await res.blob();
+    markImageRequest();
+    return { ok: true, url, localUrl: URL.createObjectURL(blob), blob };
+  } catch (err) {
+    return { ok: false, error: err.name === 'TimeoutError' ? 'The image request timed out.' : (err.message || 'The image service is unreachable.') };
+  }
 }
 
 // --- Animated Dice Roller ------------------------------------------------

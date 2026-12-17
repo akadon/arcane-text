@@ -34,7 +34,9 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   }, [state.currentLocation, addLog]);
 
   const handleBuy = useCallback((item) => {
-    const price = getBuyPrice(item.key, shop, chaMod);
+    const price = item.haggleDone && item.hagglePrice != null
+      ? item.hagglePrice
+      : getBuyPrice(item.key, shop, chaMod);
     if (price === null) return;
     if (!canAfford(gold, price)) {
       addLog(`Not enough gold to buy ${item.name} (need ${formatPrice(price)}).`);
@@ -42,6 +44,10 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     }
     const cost = Math.ceil(price);
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -cost });
+    const armorType = /plate|chain.?mail|ring.?mail|splint/i.test(item.key || '') ? 'heavy'
+      : /hide|chain.?shirt|scale|breastplate|half.?plate|nano/i.test(item.key || '') ? 'medium'
+      : /padded|leather|studded/i.test(item.key || '') ? 'light'
+      : 'none';
     const inventoryItem = {
       id: item.key + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       name: item.name,
@@ -55,6 +61,12 @@ export default function ShopPanel({ onClose, initialShop = null }) {
         : 'none',
       description: `${item.name} — ${item.damage || item.healing || item.ac ? `Stats: ${[item.damage ? 'DMG ' + item.damage : '', item.ac ? 'AC ' + item.ac : '', item.healing ? 'Heal ' + item.healing : ''].filter(Boolean).join(', ')}` : 'A purchased item.'}`,
       rarity: item.rarity || 'common',
+      identified: true,
+      value: item.regionalPrice || item.basePrice || 0,
+      damageDie: item.damage || null,
+      damageType: item.type || null,
+      armorType: item.category === 'armor' ? armorType : undefined,
+      shield: item.key === 'shield',
       stats: {
         damage: item.damage ? parseInt(item.damage.match(/\d+/)?.[0] || 0, 10) : 0,
         armor: item.ac || 0,
@@ -67,9 +79,14 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   }, [shop, gold, chaMod, dispatch, addLog]);
 
   const handleSell = useCallback((item) => {
-    // Find the key in ITEM_PRICES by matching name
-    const itemKey = item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const price = Math.floor(getSellPrice(itemKey) || (item.stats?.damage > 5 ? 5 : item.stats?.armor > 3 ? 10 : 1));
+    if (item.identified === false) {
+      addLog(`${item.name} is unidentified. Identify it before selling it.`);
+      return;
+    }
+    const itemKey = item.key || item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const priced = getSellPrice(itemKey);
+    const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5);
+    const price = Math.max(1, Math.floor(priced ?? fallback));
     dispatch('REMOVE_ITEM', item.id);
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: price });
     addLog(`Sold ${item.name} for ${formatPrice(price)}.`);
@@ -96,14 +113,17 @@ export default function ShopPanel({ onClose, initialShop = null }) {
 
   // Show shop type selection if no shop is open
   if (!shop) {
-    const availableShops = Object.entries(SHOP_TYPES).filter(([key]) => {
-      // Filter based on location — in town/city, most shops are available
+    const isScifi = state.locationEnvironment === 'scifi'
+      || state.worldGraph?.nodes?.[state.currentLocation]?.environment === 'scifi'
+      || /helios|arcology|synth|cyber/i.test(state.currentLocation || '');
+    const availableShops = Object.entries(SHOP_TYPES).filter(([key, meta]) => {
       const loc = (state.currentLocation || '').toLowerCase();
+      if (meta.scifiOnly && !isScifi) return false;
       if (loc.includes('dungeon') || loc.includes('wilderness')) {
         return key === 'general_store' || key === 'tavern';
       }
       return true;
-    });
+    }).sort(([, a], [, b]) => (b.scifiOnly ? 1 : 0) - (a.scifiOnly ? 1 : 0));
 
     return (
       <div className="shop-panel-overlay">

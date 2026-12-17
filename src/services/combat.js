@@ -417,13 +417,12 @@ export function playerAttack(state, weapon, targetId, opts = {}) {
   // Advantage / Disadvantage
   let advantage = opts.advantage || false;
   let disadvantage = opts.disadvantage || false;
-  if (state.options.dodging) disadvantage = true; // Cannot gain advantage if dodging
   if (state._vexTarget === targetId) advantage = true; // Vex from previous round
   if (target.prone) advantage = true; // Melee advantage vs prone
 
   // Roll
   const attackRoll = rollD20(attackMod, { advantage, disadvantage });
-  const targetAc = target.ac + (state.options.defending ? 2 : 0);
+  const targetAc = target.ac;
   const hit = attackRoll.total >= targetAc && attackRoll.natural !== 1;
   const isCrit = attackRoll.natural === 20;
   const isFumble = attackRoll.natural === 1;

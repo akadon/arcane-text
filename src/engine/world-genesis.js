@@ -1,0 +1,272 @@
+import { PLACES } from '../services/content/places';
+import { generateFaction } from '../services/factions';
+import { generateName } from '../services/names';
+import { hydrateTemplate } from './story-deck';
+
+function seededRng(seedInput = Date.now()) {
+  let state = Math.abs(Number(seedInput) || 1337) % 2147483647;
+  if (state <= 0) state = 1337;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return (state - 1) / 2147483646;
+  };
+}
+
+// Core anchor regions of one consistent living world:
+// Starts in Aurelia Crossing (classic isekai MMORPG guild hub), radiating out
+// to wilds, dungeons, gothic coasts, fey borders, and the distant sci-fi arcology Helios-9.
+const CORE_ATLAS_NODES = [
+  {
+    name: 'Aurelia Crossing',
+    subtitle: 'Adventurer Guild Hub',
+    environment: 'town',
+    regionStyle: 'isekai_hub',
+    x: 0,
+    y: 0,
+    danger: 1,
+    status: 'charted',
+    faction: "Adventurer's Vanguard",
+    summary: 'A bustling circular walled city of cobblestone plazas, a towering Guild Hall, glowing bounty boards, market stalls, apothecaries, and four grand frontier gates.',
+    landmarks: ['Guild Hall & Bounty Board', 'Fountain Market Plaza', 'Hearthstone Inn', 'North Frontier Gate'],
+  },
+  {
+    name: 'Whispering Timberline',
+    subtitle: 'Beast-Haunted Frontier Wood',
+    environment: 'world',
+    regionStyle: 'frontier_wilds',
+    x: -115,
+    y: -85,
+    danger: 2,
+    status: 'rumored',
+    faction: 'Wildheart Circle',
+    summary: 'Ancient cedar wilds just outside the West Gate where fox-shrines glow at dusk and hex-beasts stalk careless travelers.',
+    landmarks: ['Old Ranger Watch', 'Fox-Lantern Shrine', 'Mossy Crossroads'],
+  },
+  {
+    name: 'Hollowbone Crypts',
+    subtitle: 'Sunken Dungeon Vault',
+    environment: 'cave',
+    regionStyle: 'dungeon_depths',
+    x: 118,
+    y: -78,
+    danger: 3,
+    status: 'rumored',
+    faction: 'Crimson Veil Syndicate',
+    summary: 'Collapsed limestone vaults beneath the eastern ridge, crawling with mimics, sealed relics, and treasure hunters.',
+    landmarks: ['Iron Portcullis', 'Echoing Ossuary', 'Sealed Relic Chamber'],
+  },
+  {
+    name: 'Vespera Port',
+    subtitle: 'Smugglers & Lantern Harbor',
+    environment: 'town',
+    regionStyle: 'harbor_city',
+    x: -135,
+    y: 96,
+    danger: 2,
+    status: 'rumored',
+    faction: 'Crimson Veil Syndicate',
+    summary: 'A rain-slicked cliffside port of sea-lantern taverns, black-market auctions, and ships carrying forbidden curios across the mist.',
+    landmarks: ['Tide Gate Docks', 'Night Bazaar', 'Harbormaster Tower'],
+  },
+  {
+    name: 'Drowned Bellmire',
+    subtitle: 'Flooded Marsh & Chapel',
+    environment: 'world',
+    regionStyle: 'sunken_gothic',
+    x: 122,
+    y: 102,
+    danger: 3,
+    status: 'rumored',
+    faction: 'Wildheart Circle',
+    summary: 'Misty fens where a sunken bell tolls beneath black water whenever an ancient oath or curse wakes.',
+    landmarks: ['Sunken Bell Tower', 'Reed Causeway', 'Witch’s Stilt-Hut'],
+  },
+  {
+    name: 'Moonthorn Glade',
+    subtitle: 'Fey Border Court',
+    environment: 'world',
+    regionStyle: 'fey_court',
+    x: -225,
+    y: -15,
+    danger: 4,
+    status: 'unseen',
+    faction: 'Wildheart Circle',
+    summary: 'A twilight ring of silver birches where polite fey offer irresistible bargains, glamours, and body-warping charms.',
+    landmarks: ['Ring of Thorns', 'Mirror Pool', 'Goblin Silk Market'],
+  },
+  {
+    name: 'Helios-9 Arcology',
+    subtitle: 'Sci-Fi Rift Spire City',
+    environment: 'scifi',
+    regionStyle: 'scifi_arcology',
+    x: 225,
+    y: -12,
+    danger: 4,
+    status: 'rumored',
+    faction: 'Helios Directorate',
+    summary: 'A gleaming futuristic spire-city risen around an ancient Rift—chrome skyways, neon transit rails, cybernetic clinics, plasma wards, and memory-brokers.',
+    landmarks: ['Rift Bridge Checkpoint', 'Neon Transit Concourse', 'Synth-Clinic Row', 'Directorate Spire'],
+  },
+  {
+    name: 'Crystal Rift Caverns',
+    subtitle: 'Subterranean Aether Mines',
+    environment: 'cave',
+    regionStyle: 'crystal_depths',
+    x: 15,
+    y: -175,
+    danger: 4,
+    status: 'unseen',
+    faction: 'Helios Directorate',
+    summary: 'Bioluminescent crystal tunnels linking old dwarf shafts to the pulsing energy conduits beneath Helios-9.',
+    landmarks: ['Luminous Vein', 'Subway Conduit', 'Shattered Vault'],
+  },
+];
+
+const CORE_ATLAS_EDGES = [
+  ['Aurelia Crossing', 'Whispering Timberline'],
+  ['Aurelia Crossing', 'Hollowbone Crypts'],
+  ['Aurelia Crossing', 'Vespera Port'],
+  ['Aurelia Crossing', 'Drowned Bellmire'],
+  ['Whispering Timberline', 'Moonthorn Glade'],
+  ['Whispering Timberline', 'Crystal Rift Caverns'],
+  ['Hollowbone Crypts', 'Crystal Rift Caverns'],
+  ['Hollowbone Crypts', 'Helios-9 Arcology'],
+  ['Drowned Bellmire', 'Helios-9 Arcology'],
+  ['Vespera Port', 'Moonthorn Glade'],
+];
+
+const EXTRA_OFFSETS = [
+  { x: -12, y: 182, anchor: 'Drowned Bellmire' },
+  { x: -215, y: -155, anchor: 'Whispering Timberline' },
+  { x: 215, y: 155, anchor: 'Helios-9 Arcology' },
+];
+
+export const DEFAULT_HUB_LOCATION = 'Aurelia Crossing';
+
+export function buildOpenWorld(seed = Date.now()) {
+  const rand = seededRng(seed);
+
+  // 4 persistent living regional factions anchored to real atlas places
+  const factions = [
+    { ...generateFaction('mercenary_company', "Adventurer's Vanguard"), territory: ['Aurelia Crossing'], currentGoal: 'protect_frontier' },
+    { ...generateFaction('thieves_guild', 'Crimson Veil Syndicate'), territory: ['Vespera Port', 'Hollowbone Crypts'], currentGoal: 'control_underworld' },
+    { ...generateFaction('academic_order', 'Helios Directorate'), territory: ['Helios-9 Arcology', 'Crystal Rift Caverns'], currentGoal: 'harvest_rift_energy' },
+    { ...generateFaction('druidic_circle', 'Wildheart Circle'), territory: ['Whispering Timberline', 'Moonthorn Glade'], currentGoal: 'awaken_wild_magic' },
+  ];
+
+  const nodes = {};
+  for (const base of CORE_ATLAS_NODES) {
+    nodes[base.name] = {
+      ...base,
+      visitedCount: base.status === 'charted' ? 1 : 0,
+      firstTurn: base.status === 'charted' ? 0 : null,
+      lastTurn: base.status === 'charted' ? 0 : null,
+    };
+  }
+
+  const edges = CORE_ATLAS_EDGES.map(([from, to]) => ({ from, to, turn: 0 }));
+
+  // Add 3 procedural frontier places from PLACES catalog so every world has fresh surprises
+  const usedNames = new Set(Object.keys(nodes));
+  for (const slot of EXTRA_OFFSETS) {
+    const candidate = PLACES[Math.floor(rand() * PLACES.length)];
+    if (!candidate || usedNames.has(candidate.name)) continue;
+    usedNames.add(candidate.name);
+    const faction = factions[Math.floor(rand() * factions.length)].name;
+    const env = /dungeon|cave|mine|underworld/i.test(candidate.environment)
+      ? 'cave'
+      : /town|city|market|tavern|fortress/i.test(candidate.environment)
+        ? 'town'
+        : 'world';
+    nodes[candidate.name] = {
+      name: candidate.name,
+      subtitle: candidate.label || 'Uncharted Site',
+      environment: env,
+      regionStyle: candidate.environment || 'frontier_wilds',
+      x: slot.x,
+      y: slot.y,
+      danger: 2 + Math.floor(rand() * 3),
+      status: 'unseen',
+      faction,
+      summary: hydrateTemplate(candidate.description || candidate.hook || 'An uncharted corner of the realm.', {
+        faction,
+        npc: generateName('human'),
+        place: slot.anchor,
+      }),
+      landmarks: [],
+      visitedCount: 0,
+      firstTurn: null,
+      lastTurn: null,
+    };
+    edges.push({ from: slot.anchor, to: candidate.name, turn: 0 });
+  }
+
+  const worldGraph = {
+    seed,
+    current: DEFAULT_HUB_LOCATION,
+    nodes,
+    edges,
+  };
+
+  // 3 living background World Clocks that tick organically as time & turns advance
+  const worldClocks = [
+    {
+      id: 'clock_beast_moon',
+      name: 'The Wild Hex Spreads',
+      progress: 1,
+      max: 6,
+      location: 'Whispering Timberline',
+      faction: 'Wildheart Circle',
+      summary: 'Travelers returning from the Timberline report strange animal-shifting hexes and glowing fox-shrines.',
+    },
+    {
+      id: 'clock_helios_rift',
+      name: 'Helios-9 Rift Surge',
+      progress: 0,
+      max: 6,
+      location: 'Helios-9 Arcology',
+      faction: 'Helios Directorate',
+      summary: 'The futuristic spire-city across the eastern Rift is recruiting mercenaries and leaking strange magitek relics onto Aurelia’s black market.',
+    },
+    {
+      id: 'clock_vespera_smugglers',
+      name: 'Syndicate Harbor Lock',
+      progress: 0,
+      max: 5,
+      location: 'Vespera Port',
+      faction: 'Crimson Veil Syndicate',
+      summary: 'The Crimson Veil is cornering rare curios and cursed artifacts arriving at Vespera’s docks.',
+    },
+  ];
+
+  const story = {
+    id: `open_world_${seed}`,
+    title: 'Aurelia — Living Open World',
+    genre: 'Open-World Fantasy / Magitek Frontier',
+    difficulty: 'Medium',
+    startLocation: DEFAULT_HUB_LOCATION,
+    description: 'An open, random-chance living world anchored in the adventurer hub of Aurelia Crossing—stretch out into cursed woods, ancient dungeons, fey courts, or the distant sci-fi spires of Helios-9.',
+    startPrompt: `You are the Game Master for an open-world, random-chance sandbox RPG set in a single consistent realm anchored at Aurelia Crossing.
+
+THE LIVING WORLD:
+- Starting Hub: Aurelia Crossing — a lively isekai-MMORPG adventurer city with a grand Guild Hall, glowing bounty boards, cobblestone Market Plaza, Hearthstone Inn, apothecaries, blacksmiths, and four frontier gates.
+- Surrounding Realm (all connected in ONE consistent world): Whispering Timberline (beast-cursed woods & fox-shrines), Hollowbone Crypts (ancient dungeons), Vespera Port (smuggler harbor), Drowned Bellmire (gothic marsh), Moonthorn Glade (fey bargains), Crystal Rift Caverns, and across the eastern Rift lies Helios-9 Arcology—a gleaming futuristic sci-fi/magitek spire-city of neon rails, cybernetic clinics, and chrome towers.
+- Open-Ended Play: There is NO fixed linear plot. Let the player roam freely, take bounties, get entangled in chance events, visit distant cities (including Helios-9), strike deals, or get caught in creative hexes and transformations.
+- Creative Encounters & Combat: Enemies and hazards don't just trade raw HP blows—be creative! Use progressive transformations (e.g., hexes that shift the player further into a fox, wolf, dryad, or synth with each strike), binding collars, illusions, wagers, rival schemes, and weird relics, and ALWAYS let the player respond creatively (fight, trick, bargain, lean into a transformation, surrender, or flip the situation).`,
+    seed: {
+      faction: "Adventurer's Vanguard",
+      artifact: 'Unmarked Rift Relic',
+      villain: '',
+      secret: 'The eastern Rift linking Aurelia to Helios-9 is widening',
+    },
+  };
+
+  return {
+    story,
+    worldGraph,
+    factions,
+    worldClocks,
+    startLocation: DEFAULT_HUB_LOCATION,
+    locationEnvironment: 'town',
+  };
+}
