@@ -170,38 +170,22 @@ ${character?.name || 'Wanderer'} (${extras.join(', ')})
 ${character?.description ? `Backstory: ${character.description}` : ''}${seedLine ? `\nWorld threads: ${seedLine}.` : ''}`,
 
     `[OUTPUT FORMAT]
-Write crisp narrative prose first (NO square-bracket [TAGS] in prose), then end with ONE state delta separated either by ${STATE_DELIMITER} or a fenced \`\`\`json block containing ONLY changed fields plus "choices":
+Write crisp narrative prose first (NO square-bracket [TAGS] in prose), then end with ONE state delta separated either by ${STATE_DELIMITER} or a fenced \`\`\`json block. Include ONLY keys that actually changed this turn plus "choices" (omit unchanged/zero/false defaults; never echo example values):
 \`\`\`json
 {
-  "location": "New Place Name (only if moved)",
-  "weather": "clear|rain|storm|fog|snow|overcast",
-  "timeOfDay": "morning|afternoon|evening|night",
-  "dayBreak": false,
-  "sceneType": "exploration|combat|dialogue|downtime",
-  "sceneBlocks": {"place": "brief concrete setting", "weather": "sensory sky/air cue", "event": "immediate happening"},
   "choices": [
     {"label": "Short forward action", "command": "natural command", "check": "athletics"},
     {"label": "Different approach", "command": "natural command", "check": "investigation"},
     {"label": "Move or pivot", "command": "natural command", "check": "persuasion"}
   ],
-  "characterForm": "fox-eared adventurer (ONLY when body changes)",
-  "characterAppearance": "visual description for portrait repaint",
-  "imageTags": "optional comma-separated booru tags (spaces not underscores: species, pose, expression, lighting, setting)",
-  "imageMode": "default|feral|duo|scifi (optional ComfyUI profile)",
-  "imageChanged": true,
-  "npcs": [{"name": "Name", "description": "short role"}],
-  "rumors": [{"name": "Distant Place", "summary": "hook to reveal on the map"}],
-  "quests": [{"title": "Lead Name", "status": "active|completed|failed", "detail": "objective"}],
-  "items": ["unidentified item"],
-  "loot": {"rarity": "common", "item": "unidentified item", "gold": 12},
-  "enemyDamage": 7,
-  "playerDamage": 0,
-  "corruptionDelta": 0,
-  "threatStage": true,
-  "combatEnd": true,
-  "xp": 15
+  "sceneType": "exploration|combat|dialogue|downtime",
+  "sceneBlocks": {"place": "brief concrete setting", "weather": "sensory sky/air cue", "event": "immediate happening"},
+  "imageTags": "comma-separated booru tags (spaces not underscores: species, pose, expression, lighting, setting)",
+  "imageMode": "default|feral|duo|scifi",
+  "imageChanged": true
 }
-\`\`\``,
+\`\`\`
+Optional delta keys (emit ONLY when triggered by the scene): "location", "weather" (clear|rain|storm|fog|snow|overcast), "timeOfDay" (morning|afternoon|evening|night), "dayBreak": true, "characterForm", "characterAppearance", "imageNegTags", "npcs": [{"name","description"}], "rumors": [{"name","summary"}], "quests": [{"title","status":"active|completed|failed","detail"}], "items": ["unidentified item"], "loot": {"rarity","item","gold"}, "enemyDamage", "playerDamage", "corruptionDelta", "threatStage": true, "combatEnd": true, "xp". Set "imageChanged": false on static dialogue turns when location and visual pose have not changed.`,
   ].join('\n\n');
 }
 
@@ -222,6 +206,7 @@ export function buildVolatileTurnState(character, state = {}) {
     armorClass = 10, armorType = 'none', shield = false, concentrating = null,
     storyShift = null, combat = null, fate = null, strain = null, slopStats = null,
     corruption = null, zoneChemistry = null, socialDuel = null, dramaticTraits = null,
+    npcVoices = null, establishedRules = null,
   } = state;
 
   const currentNode = state.worldGraph?.nodes?.[currentLocation] || null;
@@ -244,6 +229,14 @@ export function buildVolatileTurnState(character, state = {}) {
   const refusals = Object.values(state.npcRefusals || {})
     .slice(-4)
     .map(r => `${r.npc} refused "${r.topic}"${r.requiredLeverage ? ` (requires ${r.requiredLeverage})` : ''}`);
+  const voiceLines = Object.entries(npcVoices || {})
+    .filter(([name, v]) => name && v && isNpcVisible(state, name))
+    .slice(-3)
+    .map(([name, v]) => `${name}(${[v.tone, v.mannerisms].filter(Boolean).join(', ')})`);
+  const canonRules = Object.entries(establishedRules || {})
+    .filter(([, rule]) => typeof rule === 'string' && rule.trim())
+    .slice(-3)
+    .map(([k, rule]) => `${k}: ${rule.slice(0, 60)}`);
   const activeQuests = (quests?.active || []).slice(0, 4).map(q => {
     const openObj = (q.objectives || []).find(o => !o.done)?.text || '';
     return openObj ? `${q.title} [${openObj}]` : q.title;
@@ -325,6 +318,8 @@ ${sigTraits.length ? `- Signature Traits: ${sigTraits.map(t => `${t.label}(${t.v
 ${(state.epiphanies || []).length ? `- Stabilized Traits: ${state.epiphanies.map(e => e.name).join(', ')}.` : ''}
 ${activeVows.length ? `- Sworn Vows: ${activeVows.join('; ')}.` : ''}
 ${refusals.length ? `- Standing NPC Refusals (do NOT yield without new leverage): ${refusals.join('; ')}.` : ''}
+${voiceLines.length ? `- NPC Voices (preserve speech cadence): ${voiceLines.join(' | ')}.` : ''}
+${canonRules.length ? `- Established World Canon: ${canonRules.join(' | ')}.` : ''}
 ${grudges.length ? `- Rival Grudges: ${grudges.join(' | ')}.` : ''}`);
 
   sections.push(`[WORLD STATE]

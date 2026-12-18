@@ -12,7 +12,7 @@ export const TRANSFORMATION_TREES = {
         form: 'fox-eared adventurer',
         boon: '+2 Perception & Acrobatics (swiveling ears & fox-tail balance)',
         flaw: 'Disadvantage resisting alluring wagers & shiny distractions',
-        denoise: 0.35,
+        denoise: 0.38,
       },
       {
         stage: 2,
@@ -33,7 +33,7 @@ export const TRANSFORMATION_TREES = {
         form: 'nine-tail ember kitsune',
         boon: 'Foxfire Glamour (free Illusion/Deception advantage & +2 fire-ward AC)',
         flaw: 'Bright trails reveal you in dark stealth; Wildheart Circle claims kinship',
-        denoise: 0.78,
+        denoise: 0.62,
       },
     ],
   },
@@ -42,10 +42,10 @@ export const TRANSFORMATION_TREES = {
     name: 'Silver-Wolf Bloodmark',
     tags: ['beastkin', 'wolf', 'pack'],
     stages: [
-      { stage: 1, form: 'wolf-marked wanderer', boon: '+2 Athletics & Intimidation (fanged snarl)', flaw: 'Moonlight agitates impulses (CON Strain +1 at night)', denoise: 0.35 },
+      { stage: 1, form: 'wolf-marked wanderer', boon: '+2 Athletics & Intimidation (fanged snarl)', flaw: 'Moonlight agitates impulses (CON Strain +1 at night)', denoise: 0.38 },
       { stage: 2, form: 'lupine hybrid', boon: 'Claw Riposte (+3 melee damage & scent tracking)', flaw: 'Silver weapons deal +4 extra damage', denoise: 0.55 },
       { stage: 3, form: 'silver wolf', boon: 'Pack Hunter (Advantage when fighting beside allies)', flaw: 'Cannot open standard doors or speak Common while prowling', denoise: 0.75 },
-      { stage: 4, form: 'apex dreadwolf', boon: 'Howl of Ruin (shatters foe morale; +15 temp HP on howl)', flaw: 'Triggers bounty alerts in guarded settlements', denoise: 0.78 },
+      { stage: 4, form: 'apex dreadwolf', boon: 'Howl of Ruin (shatters foe morale; +15 temp HP on howl)', flaw: 'Triggers bounty alerts in guarded settlements', denoise: 0.62 },
     ],
   },
   fey_glamour_bloom: {
@@ -53,10 +53,10 @@ export const TRANSFORMATION_TREES = {
     name: 'Thorn-Court Glamour',
     tags: ['fey', 'glamour', 'thorn'],
     stages: [
-      { stage: 1, form: 'fey-touched adventurer', boon: '+2 Persuasion & Performance (iridescent voice)', flaw: 'Cold iron tools feel searing to hold', denoise: 0.35 },
+      { stage: 1, form: 'fey-touched adventurer', boon: '+2 Persuasion & Performance (iridescent voice)', flaw: 'Cold iron tools feel searing to hold', denoise: 0.38 },
       { stage: 2, form: 'thorn-crowned fae', boon: 'Living Bramble (+2 AC vs melee strikers)', flaw: 'Spoken promises act as binding geas until kept', denoise: 0.55 },
       { stage: 3, form: 'fey dryad', boon: 'Woodland Step (+4 Stealth in nature & passive regrow 2 HP/rest)', flaw: 'Weakness to fire; harsh artificial magitek disorients you', denoise: 0.75 },
-      { stage: 4, form: 'archfey courtier', boon: 'Crown of Mirages (cast Charm / Mist Step smoothly)', flaw: 'Owe a hidden favor whenever entering Moonthorn Glade', denoise: 0.78 },
+      { stage: 4, form: 'archfey courtier', boon: 'Crown of Mirages (cast Charm / Mist Step smoothly)', flaw: 'Owe a hidden favor whenever entering Moonthorn Glade', denoise: 0.62 },
     ],
   },
   chrome_nanite_bloom: {
@@ -64,10 +64,10 @@ export const TRANSFORMATION_TREES = {
     name: 'Helios Nanite Bloom',
     tags: ['synth', 'helios_tech', 'cyborg'],
     stages: [
-      { stage: 1, form: 'circuit-veined wanderer', boon: '+2 Investigation & Arcana (telemetry overlay)', flaw: 'Needs periodic Rift Cell energy; lightning jolts stun briefly', denoise: 0.35 },
+      { stage: 1, form: 'circuit-veined wanderer', boon: '+2 Investigation & Arcana (telemetry overlay)', flaw: 'Needs periodic Rift Cell energy; lightning jolts stun briefly', denoise: 0.38 },
       { stage: 2, form: 'chrome-plated cyborg', boon: 'Subdermal Alloy (+2 natural AC & Darkvision)', flaw: 'Traditional herbal potions restore only half HP', denoise: 0.55 },
       { stage: 3, form: 'cybernetic synth', boon: 'Overclocked Reflexes (+3 Initiative/DEX & immune to poison)', flaw: 'Helios Directorate scanners flag unregistered chassis units', denoise: 0.75 },
-      { stage: 4, form: 'rift-ascended paragon', boon: 'Phase Conduit (+4 Arcana & direct Helios-9 Spire access)', flaw: 'Draws Rift-Surge anomalies wherever lightning strikes', denoise: 0.78 },
+      { stage: 4, form: 'rift-ascended paragon', boon: 'Phase Conduit (+4 Arcana & direct Helios-9 Spire access)', flaw: 'Draws Rift-Surge anomalies wherever lightning strikes', denoise: 0.62 },
     ],
   },
   tide_siren_scale: {
@@ -75,10 +75,10 @@ export const TRANSFORMATION_TREES = {
     name: 'Abyssal Tide-Scale',
     tags: ['aquatic', 'siren'],
     stages: [
-      { stage: 1, form: 'gill-marked mariner', boon: 'Breathe underwater & +2 Perception in rain/fog', flaw: 'Dry desert heat inflicts -1 CON checks', denoise: 0.35 },
+      { stage: 1, form: 'gill-marked mariner', boon: 'Breathe underwater & +2 Perception in rain/fog', flaw: 'Dry desert heat inflicts -1 CON checks', denoise: 0.38 },
       { stage: 2, form: 'scaled tidekin', boon: 'Pearlescent Scales (+2 AC & Enchanting Song)', flaw: 'Harbor smugglers recognize Vespera deep-covenant marks', denoise: 0.55 },
       { stage: 3, form: 'leviathan siren', boon: 'Maelstrom Surge (Advantage aquatic & +4 Intimidation/Persuasion)', flaw: 'Movement on dry cobblestone feels heavy', denoise: 0.75 },
-      { stage: 4, form: 'abyssal sovereign', boon: 'Command Tide (shift weather toward storm/fog once/day)', flaw: 'Beacon-lit temples treat you as an ancient sea-omen', denoise: 0.78 },
+      { stage: 4, form: 'abyssal sovereign', boon: 'Command Tide (shift weather toward storm/fog once/day)', flaw: 'Beacon-lit temples treat you as an ancient sea-omen', denoise: 0.62 },
     ],
   },
   feline_velvet_curse: {
@@ -86,10 +86,10 @@ export const TRANSFORMATION_TREES = {
     name: 'Velvet-Lynx Glamour',
     tags: ['furry', 'feline', 'lynx'],
     stages: [
-      { stage: 1, form: 'lynx-eared rogue', boon: '+2 Stealth & Acrobatics (tufted lynx ears & silk balance)', flaw: 'Restless purr and nocturnal curiosity spoil quiet ambushes', denoise: 0.35 },
+      { stage: 1, form: 'lynx-eared rogue', boon: '+2 Stealth & Acrobatics (tufted lynx ears & silk balance)', flaw: 'Restless purr and nocturnal curiosity spoil quiet ambushes', denoise: 0.38 },
       { stage: 2, form: 'velvet pantherid', boon: 'Pounce Riposte (+3 melee claws & silent pawfall)', flaw: 'Aromatic alchemical herbs & catnip fumes provoke Will Strain', denoise: 0.55 },
       { stage: 3, form: 'dire lynx', boon: 'Apex Leap (double jump/dodge distance & +4 Perception)', flaw: 'Quadruped paws bar fine shield or heavy spear grip', denoise: 0.75 },
-      { stage: 4, form: 'obsidian astral sphinx', boon: 'Star-Cat Enigma (free Persuasion/Intimidation Advantage & +2 AC)', flaw: 'Riddles and sensual pride compel you into daring wagers', denoise: 0.78 },
+      { stage: 4, form: 'obsidian astral sphinx', boon: 'Star-Cat Enigma (free Persuasion/Intimidation Advantage & +2 AC)', flaw: 'Riddles and sensual pride compel you into daring wagers', denoise: 0.62 },
     ],
   },
   draconic_ember_scale: {
@@ -97,10 +97,10 @@ export const TRANSFORMATION_TREES = {
     name: 'Ember-Scale Covenant',
     tags: ['scalie', 'dragon', 'ember'],
     stages: [
-      { stage: 1, form: 'scale-kissed wanderer', boon: '+1 natural AC & ember-warm resistance against frost', flaw: 'Treasure & gold gleam pulls dangerously at your focus', denoise: 0.35 },
+      { stage: 1, form: 'scale-kissed wanderer', boon: '+1 natural AC & ember-warm resistance against frost', flaw: 'Treasure & gold gleam pulls dangerously at your focus', denoise: 0.38 },
       { stage: 2, form: 'horned drakkin', boon: 'Tail Swipe (+3 damage) & Draconic Fire Breath (short cooldown)', flaw: 'Tight armored suits chafe against growing spinal crests', denoise: 0.55 },
       { stage: 3, form: 'crested wyvern', boon: 'Winged Dive (+4 Athletics & intimidating aerial presence)', flaw: 'Narrow tavern rooms & corridors cramp your wingspan', denoise: 0.75 },
-      { stage: 4, form: 'cinder-crowned dragonkin', boon: 'Sovereign Flame (+3 AC, fiery charisma & fire immunity)', flaw: 'Rival dragons and syndicate bounty hunters track your hoard heat', denoise: 0.78 },
+      { stage: 4, form: 'cinder-crowned dragonkin', boon: 'Sovereign Flame (+3 AC, fiery charisma & fire immunity)', flaw: 'Rival dragons and syndicate bounty hunters track your hoard heat', denoise: 0.62 },
     ],
   },
 };

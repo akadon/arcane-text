@@ -41,8 +41,8 @@ const { retrieveRelevantMemories, buildMemoryDocuments } = await server.ssrLoadM
 const { resolveAutoAmbient } = await server.ssrLoadModule('/src/services/ambient.js');
 const { getRestOptions } = await server.ssrLoadModule('/src/services/rest-rules.js');
 const { rollDirectorEvent } = await server.ssrLoadModule('/src/engine/director.js');
-const { narrateStreamWithRetry, narrateStream, buildTurnPrompt, readNarration } = await server.ssrLoadModule('/src/services/ai-narrate.js');
-const { buildChatBody, getConfig, requestRuleTip, reviewInventory } = await server.ssrLoadModule('/src/services/ai-config.js');
+const { narrateStreamWithRetry, narrateStream, buildTurnPrompt, readNarration, resolveTurnSampling } = await server.ssrLoadModule('/src/services/ai-narrate.js');
+const { buildChatBody, getConfig, setNarratorPrefs, requestRuleTip, reviewInventory } = await server.ssrLoadModule('/src/services/ai-config.js');
 const { buildNovaFurryWorkflow, buildNovaFurryNegativePrompt, buildWorldMapWorkflow, COMFY_QUALITY_PRESETS } = await server.ssrLoadModule('/src/services/comfyui.js');
 const { detectCharacterForm, detectAcquiredGold } = await server.ssrLoadModule('/src/services/narrative-parser.js');
 const { generateShopMagic } = await server.ssrLoadModule('/src/services/item-generator.js');
@@ -1288,6 +1288,37 @@ test('multi-turn KV prompt keeps system message frozen, emits alternating turns,
   assert.equal(t1.messages[0].content, t2.messages[0].content, 'system prefix must stay byte-identical across HP/turn/location shifts');
   assert.ok(t1.messages.length >= 4, `expected multi-turn messages, got ${t1.messages.length}`);
   assert.equal(t1.messages[1].role, 'user');
+
+  // Verify scene-adaptive sampling, narrator model prefs, NPC voice visibility gating & slop repetitive-opener checks
+  const combatSamp = resolveTurnSampling({ difficulty: 'Medium', sceneType: 'combat', inCombat: true, samplingPreset: 'balanced' });
+  const dialogueSamp = resolveTurnSampling({ difficulty: 'Medium', sceneType: 'dialogue', samplingPreset: 'balanced' });
+  assert.ok(combatSamp.temperature < dialogueSamp.temperature, 'Combat sampling should run tighter than dialogue');
+  assert.ok(combatSamp.frequency_penalty > 0 && combatSamp.top_p > 0.8);
+
+  setNarratorPrefs({ model: 'glm-5.3-flash-uncensored', samplingPreset: 'creative' });
+  assert.equal(getConfig().model, 'glm-5.3-flash-uncensored');
+  assert.equal(getConfig().samplingPreset, 'creative');
+  setNarratorPrefs({ model: 'deepseek-v4.1-flash-1214-uncensored', samplingPreset: 'balanced' });
+
+  const voiced = clone(s1);
+  voiced.npcVoices = {
+    Mira: { tone: 'wry', mannerisms: 'drums fingers' },
+    SecretSpy: { tone: 'icy', mannerisms: 'whispers' },
+  };
+  voiced.codex = { npcs: [{ name: 'Mira', visibility: 'player_known' }, { name: 'SecretSpy', visibility: 'engine_hidden' }], locations: [], factions: [], terms: [] };
+  voiced.establishedRules = { blood_oath: 'Oaths sworn at Moonthorn bind magic.' };
+  const voicedPrompt = buildTurnPrompt(voiced, 'ask Mira about the ledger');
+  const tailMsg = voicedPrompt.messages.at(-1).content;
+  assert.ok(tailMsg.includes('Mira(wry, drums fingers)'), 'Visible NPC voice should appear in volatile ledger');
+  assert.ok(!tailMsg.includes('SecretSpy'), 'Hidden NPC voice must never leak');
+  assert.ok(tailMsg.includes('blood_oath'), 'Established world canon should appear');
+
+  const repSlop = scanProseSlop('You step into the alley. You draw your blade quickly. You stare into the mist.');
+  assert.ok(repSlop.issues.includes('repetitive_opener:you'));
+  assert.ok(buildSlopFeedback({ lastIssues: repSlop.issues }).includes('"you"'));
+
+  const magePortrait = generateCharacterPortraitPrompt({ name: 'Lyra', race: 'Kitsune', class: 'Mage', sex: 'Female' });
+  assert.ok(magePortrait.includes('guild library background'));
   assert.equal(t1.messages[2].role, 'assistant');
   assert.equal(t1.messages[2].content.includes('```json'), false, 'assistant history must strip JSON blocks');
   const lastUser = t1.messages[t1.messages.length - 1].content;

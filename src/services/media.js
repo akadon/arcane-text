@@ -270,6 +270,15 @@ export function inferSpeciesTexture(text = '') {
 
 const HUMANOID_WEAR_RE = /\b(cloak|hood|hooded|tunic|armor|boots|robe|gloves|belt|pants|shirt|attire|outfit|skirt|scarf|pauldron|helmet|vest|cape|trousers|dress|hair|build|frame)\b/i;
 
+const CLASS_PORTRAIT_BACKDROPS = {
+  mage: 'soft arcane lantern embers, vaulted stone guild library background',
+  rogue: 'warm lantern-lit cobblestone alley and timber eaves background',
+  ranger: 'dappled golden pine forest clearing and mossy stone trail background',
+  cleric: 'warm cathedral sunbeams and gilded sandstone archway background',
+  warlock: 'mystic violet twilight shrine with faint floating rune sparks background',
+  warrior: 'sunlit stone guild courtyard with weathered banners background',
+};
+
 export function extractFeralColorCues(identityAnchor = '') {
   return String(identityAnchor || '')
     .split(',')
@@ -331,6 +340,7 @@ export function generateCharacterPortraitPrompt(character = {}, style = IMAGE_ST
   const anatomyTags = (transformed || isFurryRaceOrForm || (resolvedAnatomy?.mutations?.length || 0) > 0) && (resolvedAnatomy || (character.formTags || []).length > 0)
     ? compileAnatomyBooruTags(resolvedAnatomy, character).join(', ')
     : '';
+  const classBackdrop = CLASS_PORTRAIT_BACKDROPS[cls.toLowerCase()] || 'atmospheric sunlit fantasy guild courtyard background';
   // Place quality tags, primary species/subject, coat identity, and anatomy inside CLIP's first 75-token window.
   const details = [
     style,
@@ -344,9 +354,9 @@ export function generateCharacterPortraitPrompt(character = {}, style = IMAGE_ST
     transformed ? formDescription : '',
     transformed ? '' : (character.description ? String(character.description).replace(/\s+/g, ' ').slice(0, 260) : ''),
     matureTag,
-    'looking at viewer, full figure head to toe, detailed eyes, depth of field, atmospheric RPG background',
+    `looking at viewer, full figure head to toe, detailed eyes, depth of field, ${classBackdrop}`,
   ].filter(Boolean);
-  return details.join(', ');
+  return finalizePromptTags(details);
 }
 
 export async function generateImage() { return '/comfy/prompt'; }

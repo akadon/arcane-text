@@ -1,4 +1,4 @@
-import { getConfig, apiCall, requestChat, checkCompletion, recordReply } from './ai-config';
+import { getConfig, getNarratorPrefs, SAMPLING_PRESETS, apiCall, requestChat, checkCompletion, recordReply } from './ai-config';
 import { getProviderCapabilities } from './ai-adapters';
 import { buildFrozenSystemPrefix, buildVolatileTurnState } from './ai-prompt';
 import { analyzeStoryMomentum } from './action-choices';
@@ -65,7 +65,23 @@ function buildHistoryMessages(history, maxChars = 6000) {
 }
 
 const VERBOSITY_MAX_TOKENS = { classic: 900, enhanced: 1300, literary: 1900 };
-const DIFFICULTY_TEMPS = { Easy: 0.85, Medium: 0.8, Hard: 0.75 };
+const SCENE_BASE_TEMPS = { combat: 0.72, social_duel: 0.76, exploration: 0.8, dialogue: 0.85, downtime: 0.86 };
+const DIFFICULTY_TEMP_SHIFT = { Easy: 0.04, Medium: 0, Hard: -0.04 };
+
+export function resolveTurnSampling({ difficulty = 'Medium', sceneType = 'exploration', inCombat = false, inSocialDuel = false, samplingPreset = null } = {}) {
+  const presetKey = samplingPreset || getNarratorPrefs().samplingPreset || 'balanced';
+  const preset = SAMPLING_PRESETS[presetKey] || SAMPLING_PRESETS.balanced;
+  const modeKey = inCombat ? 'combat' : inSocialDuel ? 'social_duel' : (SCENE_BASE_TEMPS[sceneType] ? sceneType : 'exploration');
+  const baseTemp = SCENE_BASE_TEMPS[modeKey] ?? 0.8;
+  const diffShift = DIFFICULTY_TEMP_SHIFT[difficulty] ?? 0;
+  const temperature = Math.max(0.55, Math.min(1.05, Number((baseTemp + diffShift + preset.tempOffset).toFixed(2))));
+  return {
+    temperature,
+    top_p: preset.top_p,
+    frequency_penalty: preset.frequency_penalty,
+    presence_penalty: preset.presence_penalty,
+  };
+}
 
 export function buildTurnPrompt(state, action, { check, spellCast, directorEvent, actionSpec, preResolvedPlayerHit, resolvedEnemyTurn } = {}) {
   const {
@@ -140,14 +156,21 @@ ${leadLine ? `${leadLine}\n` : ''}Player action: ${action}
 
 Respond as Game Master following all rules. Advance the story with a concrete consequence and provide 3 new forward-moving choices with distinct checks in the JSON block.`;
 
+  const sampling = resolveTurnSampling({
+    difficulty,
+    sceneType,
+    inCombat: Boolean(activeCombat?.active),
+    inSocialDuel: Boolean(state.socialDuel?.active || socialCombat),
+  });
+
   return {
     messages: [
       { role: 'system', content: frozenSystem },
       ...historyMessages,
       { role: 'user', content: userContent },
     ],
-    temperature: DIFFICULTY_TEMPS[difficulty] || 0.8,
-    max_tokens: VERBOSITY_MAX_TOKENS[narrativeVerbosity] || 700,
+    ...sampling,
+    max_tokens: VERBOSITY_MAX_TOKENS[narrativeVerbosity] || 1300,
   };
 }
 
@@ -222,9 +245,9 @@ export function narrateStream(state, action, options = {}) {
 }
 
 export async function narrate(state, action, options = {}) {
-  const { messages, temperature, max_tokens } = buildTurnPrompt(state, action, options);
+  const { messages, temperature, max_tokens, top_p, frequency_penalty, presence_penalty } = buildTurnPrompt(state, action, options);
   const text = await apiCall(messages, {
-    temperature, max_tokens, signal: options.signal,
+    temperature, max_tokens, top_p, frequency_penalty, presence_penalty, signal: options.signal,
   });
   if (!stripNarrativeArtifacts(text)) throw new Error('The reply contained no narration.');
   return text;

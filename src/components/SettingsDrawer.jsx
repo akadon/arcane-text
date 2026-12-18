@@ -1,6 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { useGame } from '../context/GameContext';
-import { getConfig, getUsage, checkServerStatus } from '../services/ai-config';
+import {
+  getConfig,
+  getNarratorPrefs,
+  setNarratorPrefs,
+  getUsage,
+  checkServerStatus,
+  NARRATOR_MODELS,
+  SAMPLING_PRESETS,
+} from '../services/ai-config';
 import { setAmbientVolume } from '../services/ambient';
 import {
   COMFY_QUALITY_PRESETS,
@@ -88,6 +96,7 @@ export default function SettingsDrawer({ onClose, onSave, onExport, onHome, leav
   });
   const [sceneCadence, setSceneCadence] = useState(() => getImageSettings().sceneCadence || 'milestones');
   const [comfyCfg, setComfyCfgState] = useState(() => getComfySettings());
+  const [narratorPrefs, setNarratorPrefsState] = useState(() => getNarratorPrefs());
   const [modeOverrides, setModeOverridesState] = useState(() => getModeOverrides());
   const [testMode, setTestMode] = useState('default');
   const [abBaseline, setAbBaseline] = useState(false);
@@ -148,6 +157,32 @@ export default function SettingsDrawer({ onClose, onSave, onExport, onHome, leav
             </div>
             <p>Story, dialogue and scene hints use your campaign context. AI play uses credits.</p>
             <p>{usage.replies} replies this session{usage.tokens ? ` · ${usage.tokens.toLocaleString()} reported tokens` : ''}</p>
+
+            <label className="ai-field" style={{ marginTop: 6 }}>
+              <span>Narrator Model</span>
+              <select
+                className="setup-input"
+                value={narratorPrefs.model}
+                onChange={e => setNarratorPrefsState(setNarratorPrefs({ model: e.target.value }))}
+              >
+                {NARRATOR_MODELS.map(m => (
+                  <option key={m.id} value={m.id}>{m.label}</option>
+                ))}
+              </select>
+            </label>
+            <span className="settings-label" style={{ marginTop: 6 }}>Prose Sampling</span>
+            <div className="settings-row">
+              {Object.values(SAMPLING_PRESETS).map(sp => (
+                <button
+                  key={sp.id}
+                  className={`settings-opt ${narratorPrefs.samplingPreset === sp.id ? 'active' : ''}`}
+                  title={sp.desc}
+                  onClick={() => setNarratorPrefsState(setNarratorPrefs({ samplingPreset: sp.id }))}
+                >
+                  {sp.label}
+                </button>
+              ))}
+            </div>
             {status && !status.configured && <p>Run <code>npm run setup:text</code> on this PC and restart the game server.</p>}
             <div className="provider-line utility-status">
               <strong>{status?.utility === 'custom' ? 'Custom provider' : 'Command Code'}</strong>

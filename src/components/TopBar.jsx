@@ -67,7 +67,7 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
           {showHealth && (
             <div className="topbar-health-popover" role="dialog" aria-label="Engine diagnostics">
               <div><strong>{getConfig().label}</strong> · {health?.configured ? 'Key saved' : 'Unavailable'}</div>
-              <div>DeepSeek Flash · Hosted text</div>
+              <div style={{ fontSize: 11, opacity: 0.85 }}>{getConfig().model} · {getConfig().samplingPreset || 'balanced'}</div>
               <div>Gear and rules · {health?.light ? (health.utility === 'custom' ? 'Custom' : 'Command Code') : 'Unavailable'}</div>
               <div>ComfyUI · {health?.comfyOnline ? `Local queue (${health.comfyQueue})` : 'Offline'}</div>
               {(() => {

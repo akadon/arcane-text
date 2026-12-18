@@ -55,18 +55,23 @@ await withServer({}, async (send, calls) => {
   assert.equal(calls[0].body.model, NARRATOR.model);
   assert.equal(calls[0].headers.Authorization, 'Bearer mock-narrator');
   assert.equal(calls[0].redirect, 'error');
+  assert.equal((await send(narrator, { ...body, model: 'glm-5.3-flash-uncensored', top_p: 0.92, frequency_penalty: 0.18, presence_penalty: 0.1 })).status, 200);
+  assert.equal(calls[1].body.model, 'glm-5.3-flash-uncensored');
+  assert.equal(calls[1].body.top_p, 0.92);
+  assert.equal(calls[1].body.frequency_penalty, 0.18);
+  assert.equal(calls[1].body.presence_penalty, 0.1);
   const stream = await send(narrator, { ...body, stream: true });
   assert.match(await stream.text(), /data: \[DONE\]/);
   assert.equal((await send(tip, { topic: 'combat' })).status, 200);
-  assert.equal(calls[2].url, 'https://api.commandcode.ai/provider/v1/chat/completions');
-  assert.equal(calls[2].body.model, UTILITY.model);
-  assert.match(calls[2].headers['CommandCode-Session-Id'], /^[a-f\d-]{36}$/);
-  assert.equal(calls[2].headers.Authorization, 'Bearer mock-goat');
+  assert.equal(calls[3].url, 'https://api.commandcode.ai/provider/v1/chat/completions');
+  assert.equal(calls[3].body.model, UTILITY.model);
+  assert.match(calls[3].headers['CommandCode-Session-Id'], /^[a-f\d-]{36}$/);
+  assert.equal(calls[3].headers.Authorization, 'Bearer mock-goat');
   assert.equal(calls[0].headers['CommandCode-Session-Id'], undefined);
   const failed = await send(narrator, { ...body, messages: [{role:'user', content:'return-denied'}] });
   assert.equal(failed.status, 403);
   assert.doesNotMatch(await failed.text(), /mock-narrator/);
-  assert.equal(calls.length, 4, 'provider failure must not trigger extra billing');
+  assert.equal(calls.length, 5, 'provider failure must not trigger extra billing');
 });
 
 await withServer({}, async (send, calls) => {

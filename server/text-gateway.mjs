@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { NARRATOR, UTILITY, GEAR_PATH, TIP_PATH } from '../src/services/text-providers.js';
+import { NARRATOR, ALLOWED_NARRATOR_MODELS, UTILITY, GEAR_PATH, TIP_PATH } from '../src/services/text-providers.js';
 import { gearSnapshot } from '../src/services/gear-review.js';
 import { readKeys } from './credentials.mjs';
 
@@ -68,16 +68,27 @@ async function parseRequest(req, model) {
       messages: [{ role: 'user', content: `Give one family-friendly D&D tip for ${tipTopics[input.topic]}. Use two short sentences, no specific characters or invented rules.` }],
     };
   }
-  const { messages, max_tokens, temperature, stream } = input;
+  const { messages, max_tokens, temperature, stream, top_p, frequency_penalty, presence_penalty } = input;
   if (!Array.isArray(messages) || !messages.length || messages.length > 200 ||
       !messages.every(m => m && ['system','user','assistant'].includes(m.role) && typeof m.content === 'string') ||
       !Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 4096 ||
       !Number.isFinite(temperature) || temperature < 0 || temperature > 2) return null;
-  return {
-    model,
+  const resolvedModel = typeof input.model === 'string' && ALLOWED_NARRATOR_MODELS.has(input.model)
+    ? input.model
+    : model;
+  const bodyOut = {
+    model: resolvedModel,
     messages: messages.map(({role, content}) => ({role, content})),
     max_tokens, temperature, stream: stream === true,
   };
+  if (Number.isFinite(top_p) && top_p >= 0.1 && top_p <= 1) bodyOut.top_p = Number(top_p.toFixed(3));
+  if (Number.isFinite(frequency_penalty) && frequency_penalty >= -2 && frequency_penalty <= 2) {
+    bodyOut.frequency_penalty = Number(frequency_penalty.toFixed(3));
+  }
+  if (Number.isFinite(presence_penalty) && presence_penalty >= -2 && presence_penalty <= 2) {
+    bodyOut.presence_penalty = Number(presence_penalty.toFixed(3));
+  }
+  return bodyOut;
 }
 
 export function textMiddleware({ keys = readKeys(), request = fetch, light = lightConfig(process.env, keys) } = {}) {

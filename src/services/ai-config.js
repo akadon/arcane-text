@@ -1,7 +1,43 @@
 import { gearSnapshot, parseGearReview } from './gear-review.js';
-import { NARRATOR, UTILITY, GEAR_PATH, TIP_PATH } from './text-providers.js';
+import { ALLOWED_NARRATOR_MODELS, NARRATOR, NARRATOR_MODELS, UTILITY, GEAR_PATH, TIP_PATH } from './text-providers.js';
 
-export function getConfig() { return NARRATOR; }
+const NARRATOR_PREFS_KEY = 'at_narrator_prefs';
+
+export const SAMPLING_PRESETS = {
+  focused: { id: 'focused', label: 'Focused', tempOffset: -0.08, top_p: 0.88, frequency_penalty: 0.14, presence_penalty: 0.06, desc: 'Tighter rules/JSON adherence and grounded prose.' },
+  balanced: { id: 'balanced', label: 'Balanced', tempOffset: 0, top_p: 0.92, frequency_penalty: 0.18, presence_penalty: 0.1, desc: 'Scene-adaptive temperature with anti-repetition sampling.' },
+  creative: { id: 'creative', label: 'Expressive', tempOffset: 0.08, top_p: 0.95, frequency_penalty: 0.24, presence_penalty: 0.16, desc: 'More vivid character voice, twists, and sensory flair.' },
+};
+
+export function getNarratorPrefs() {
+  const defaults = { model: NARRATOR.model, samplingPreset: 'balanced' };
+  try {
+    const raw = JSON.parse(localStorage.getItem(NARRATOR_PREFS_KEY) || '{}');
+    return {
+      model: ALLOWED_NARRATOR_MODELS.has(raw.model) ? raw.model : defaults.model,
+      samplingPreset: SAMPLING_PRESETS[raw.samplingPreset] ? raw.samplingPreset : defaults.samplingPreset,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function setNarratorPrefs(patch = {}) {
+  const prev = getNarratorPrefs();
+  const next = {
+    model: ALLOWED_NARRATOR_MODELS.has(patch.model) ? patch.model : prev.model,
+    samplingPreset: SAMPLING_PRESETS[patch.samplingPreset] ? patch.samplingPreset : prev.samplingPreset,
+  };
+  try { localStorage.setItem(NARRATOR_PREFS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  return next;
+}
+
+export function getConfig() {
+  const prefs = getNarratorPrefs();
+  return { ...NARRATOR, model: prefs.model, samplingPreset: prefs.samplingPreset };
+}
+
+export { NARRATOR_MODELS };
 
 export async function checkServerStatus() {
   try {
@@ -16,8 +52,12 @@ export async function checkServerStatus() {
   }
 }
 
-export function buildChatBody(config, { messages, temperature = 0.8, max_tokens = 600, stream = false } = {}) {
-  return { model: config.model, messages, temperature, max_tokens, stream };
+export function buildChatBody(config, { messages, temperature = 0.8, max_tokens = 600, stream = false, top_p, frequency_penalty, presence_penalty } = {}) {
+  const out = { model: config.model, messages, temperature, max_tokens, stream };
+  if (Number.isFinite(top_p)) out.top_p = top_p;
+  if (Number.isFinite(frequency_penalty)) out.frequency_penalty = frequency_penalty;
+  if (Number.isFinite(presence_penalty)) out.presence_penalty = presence_penalty;
+  return out;
 }
 
 export function requestChat(config, options, signal) {
@@ -81,10 +121,10 @@ export function getUsage(provider) {
   return { replies: 0, tokens: 0 };
 }
 
-export async function apiCall(messages, { temperature = 0.8, max_tokens = 600, signal } = {}) {
+export async function apiCall(messages, { temperature = 0.8, max_tokens = 600, top_p, frequency_penalty, presence_penalty, signal } = {}) {
   const config = getConfig();
   const timeout = AbortSignal.timeout(120000);
-  const res = await requestChat(config, { messages, temperature, max_tokens },
+  const res = await requestChat(config, { messages, temperature, max_tokens, top_p, frequency_penalty, presence_penalty },
     signal ? AbortSignal.any([signal, timeout]) : timeout);
   const data = await res.json();
   const choice = data.choices?.[0];
