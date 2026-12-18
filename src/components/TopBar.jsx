@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { getEngineHealthSnapshot } from '../services/comfyui';
+import { getComfySettings } from '../services/media';
+import { RESOLUTION_LOCKS } from '../services/render-profiles';
 import { getConfig } from '../services/ai-config';
 
 export default function TopBar({ onOpenSettings, onHome, leaving }) {
@@ -68,8 +70,14 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
               <div>DeepSeek Flash · Hosted text</div>
               <div>Gear and rules · {health?.light ? (health.utility === 'custom' ? 'Custom' : 'Command Code') : 'Unavailable'}</div>
               <div>ComfyUI · {health?.comfyOnline ? `Local queue (${health.comfyQueue})` : 'Offline'}</div>
+              {(() => {
+                const c = getComfySettings();
+                const lockLabel = RESOLUTION_LOCKS[c.resolutionLock || 'by_slot']?.label || 'Fixed per Slot';
+                return <div style={{ opacity: 0.85, fontSize: 11 }}>Art · {c.preset || 'balanced'} · {lockLabel}</div>;
+              })()}
               <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                 <button type="button" className="btn-tiny" onClick={() => probe()}>↻ Refresh</button>
+                <button type="button" className="btn-tiny" onClick={() => { setShowHealth(false); onOpenSettings?.(); }}>Settings</button>
                 <button type="button" className="btn-tiny" onClick={() => setShowHealth(false)}>Close</button>
               </div>
             </div>

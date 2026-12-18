@@ -151,19 +151,53 @@ export function AchievementsModal({ onClose }) {
   );
 }
 
-function GalleryCard({ img, index, onRemove }) {
+function GalleryCard({ img, index, onRemove, onZoom }) {
   const src = useMediaSrc(img);
+  const [copied, setCopied] = useState(false);
+  const specParts = [
+    img.width && img.height ? `${img.width}×${img.height}` : '',
+    img.mode && img.mode !== 'default' ? img.mode : '',
+    img.elapsedMs ? `${(img.elapsedMs / 1000).toFixed(1)}s` : '',
+  ].filter(Boolean);
+
   return (
     <figure className="gallery-card">
-      {src ? <img src={src} alt={img.description || 'Scene illustration'} loading="lazy" /> : <div className="gallery-empty">Loading art…</div>}
+      {src ? (
+        <button type="button" className="gallery-img-btn" onClick={() => onZoom?.({ src, img })} title="Inspect full size">
+          <img src={src} alt={img.description || 'Scene illustration'} loading="lazy" />
+        </button>
+      ) : (
+        <div className="gallery-empty">Loading art…</div>
+      )}
       <figcaption className="gallery-caption">
         <div className="gallery-meta">
           <strong>{img.location || 'Scene'}</strong>
           <span>Turn {img.turn || '?'}</span>
         </div>
+        {specParts.length > 0 && <div className="gallery-specs">{specParts.join(' · ')}</div>}
         {img.description && <p>{img.description}</p>}
+        {img.prompt && (
+          <details className="gallery-prompt-details">
+            <summary>Prompt{img.seed !== undefined ? ` (#${img.seed})` : ''}</summary>
+            <p className="gallery-prompt-text">{img.prompt}</p>
+          </details>
+        )}
         <div className="gallery-actions">
           {src && <a className="btn-tiny" href={src} download={`scene_t${img.turn || index}.${img.mediaHash ? 'webp' : 'png'}`}>Save</a>}
+          {img.prompt && (
+            <button
+              type="button"
+              className="btn-tiny"
+              onClick={() => {
+                navigator.clipboard?.writeText(img.prompt).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1600);
+                }).catch(() => {});
+              }}
+            >
+              {copied ? 'Copied!' : 'Copy Prompt'}
+            </button>
+          )}
           <button
             className="btn-tiny danger"
             onClick={onRemove}
@@ -179,15 +213,16 @@ function GalleryCard({ img, index, onRemove }) {
 export function GalleryModal({ onClose, onPaintScene }) {
   const { state, dispatch } = useGame();
   const images = [...(state.sceneIllustrations || [])].reverse();
+  const [zoomed, setZoomed] = useState(null);
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={() => (zoomed ? setZoomed(null) : onClose())}>
       <div className="modal-content gallery-modal" role="dialog" aria-modal="true" aria-label="Chronicle Art Gallery" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Chronicle Art ({images.length})</h2>
           <div className="modal-header-actions">
             {onPaintScene && state.history?.length > 0 && (
-              <button type="button" className="btn-tiny" disabled={state.loading} onClick={onPaintScene}>Paint Current Scene</button>
+              <button type="button" className="btn-tiny" disabled={state.loading} onClick={() => onPaintScene()}>Paint Current Scene</button>
             )}
             <button className="modal-close" onClick={onClose} aria-label="Close gallery">&times;</button>
           </div>
@@ -201,12 +236,22 @@ export function GalleryModal({ onClose, onPaintScene }) {
                 key={img.id || i}
                 img={img}
                 index={i}
+                onZoom={setZoomed}
                 onRemove={() => dispatch('REMOVE_SCENE_ILLUSTRATION', img.id || img.url)}
               />
             ))}
           </div>
         )}
       </div>
+      {zoomed && (
+        <div className="gallery-lightbox" onClick={e => { e.stopPropagation(); setZoomed(null); }}>
+          <img src={zoomed.src} alt={zoomed.img?.description || 'Full-size illustration'} />
+          <div className="gallery-lightbox-bar">
+            <span>{zoomed.img?.location || 'Scene'}{zoomed.img?.width ? ` · ${zoomed.img.width}×${zoomed.img.height}` : ''}</span>
+            <button type="button" className="btn-tiny" onClick={() => setZoomed(null)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -304,7 +349,20 @@ export function PortraitModal({ onClose, onRepaint }) {
         <div className="modal-header">
           <h2>{char.name || 'Adventurer'}</h2>
           <div className="modal-header-actions">
-            {onRepaint && <button type="button" className="btn-tiny" onClick={() => onRepaint?.()}>Repaint Portrait</button>}
+            {portrait && (
+              <a
+                className="btn-tiny"
+                href={portrait}
+                download={`${(char.name || 'hero').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_portrait.${state.characterPortrait?.mediaHash ? 'webp' : 'png'}`}
+              >
+                Save
+              </a>
+            )}
+            {onRepaint && (
+              <button type="button" className="btn-tiny" onClick={() => onRepaint?.()} title="Generate a fresh portrait with a new seed">
+                Repaint Portrait
+              </button>
+            )}
             <button className="modal-close" onClick={onClose} aria-label="Close portrait modal">&times;</button>
           </div>
         </div>
@@ -316,6 +374,15 @@ export function PortraitModal({ onClose, onRepaint }) {
           )}
           <div className="portrait-modal-meta">
             <div><strong>Identity:</strong> {[char.sex, char.race, char.class].filter(Boolean).join(' · ')} (Lv {state.level || 1})</div>
+            {(state.characterPortrait?.width || char.portraitSeed) && (
+              <div className="gallery-specs">
+                {[
+                  state.characterPortrait?.width && state.characterPortrait?.height ? `${state.characterPortrait.width}×${state.characterPortrait.height}` : '',
+                  char.portraitSeed ? `Seed #${char.portraitSeed}` : '',
+                  state.characterPortrait?.elapsedMs ? `${(state.characterPortrait.elapsedMs / 1000).toFixed(1)}s` : '',
+                ].filter(Boolean).join(' · ')}
+              </div>
+            )}
             {char.form && <div><strong>Current Form:</strong> {char.form}</div>}
             {char.formDescription && <div><strong>Appearance:</strong> {char.formDescription}</div>}
             <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -342,8 +409,9 @@ export function PortraitModal({ onClose, onRepaint }) {
                   const trimmed = identityDraft.trim();
                   if (!trimmed) return;
                   dispatch('UPDATE_CHARACTER', { portraitIdentity: trimmed });
-                  onRepaint?.({ portraitIdentity: trimmed });
+                  onRepaint?.({ portraitIdentity: trimmed, keepSeed: true });
                 }}
+                title="Save updated look and repaint using the same locked seed"
               >
                 Save &amp; Repaint
               </button>

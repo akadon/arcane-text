@@ -185,6 +185,12 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
             stage: findTransformationStage(stateRef.current?.character?.form || '')?.stage || stateRef.current?.combat?.threatStage || 0,
             prompt: job.prompt,
             promptSignature: job.signature,
+            width: profile.width,
+            height: profile.height,
+            seed: job.options?.seed,
+            mode: profile.mode,
+            checkpoint: profile.checkpoint,
+            elapsedMs: result.elapsedMs || null,
             createdAt: new Date().toISOString(),
           });
           dispatch('SET_TOAST', `Character portrait updated${secLabel}`);
@@ -194,6 +200,10 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
             remoteUrl: result.url,
             mediaHash,
             prompt: job.prompt,
+            width: profile.width,
+            height: profile.height,
+            seed: job.options?.seed,
+            elapsedMs: result.elapsedMs || null,
             createdAt: new Date().toISOString(),
           });
           dispatch('SET_TOAST', `Painted realm map ready${secLabel}`);
@@ -208,6 +218,12 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
             style: job.style,
             aspect: job.aspect,
             kind: 'scene',
+            mode: profile.mode,
+            width: profile.width,
+            height: profile.height,
+            seed: job.options?.seed,
+            checkpoint: profile.checkpoint,
+            elapsedMs: result.elapsedMs || null,
             location: job.baseState?.currentLocation,
             turn: job.baseState?.turn || 0,
             createdAt: new Date().toISOString(),
@@ -403,13 +419,15 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       && !('nativeEvent' in characterOverrides)
       && !('target' in characterOverrides)
     ) ? characterOverrides : {};
-    const char = { ...(stateRef.current?.character || {}), ...safeOverrides };
+    const { keepSeed = false, ...charPatch } = safeOverrides;
+    const char = { ...(stateRef.current?.character || {}), ...charPatch };
     if (!char?.name) return;
     const anatomy = stateRef.current?.bodyAnatomy || null;
     const sig = characterPortraitSignature(char, anatomy);
     portraitSigRef.current = sig;
-    const lockedSeed = (Number(char.portraitSeed) || 424242) + 1;
-    dispatch('UPDATE_CHARACTER', { ...safeOverrides, portraitSeed: lockedSeed });
+    const baseSeed = Number(char.portraitSeed) || 424242;
+    const lockedSeed = keepSeed ? baseSeed : baseSeed + 1;
+    dispatch('UPDATE_CHARACTER', { ...charPatch, portraitSeed: lockedSeed });
     enqueueImage({
       kind: 'portrait',
       prompt: generateCharacterPortraitPrompt(char, undefined, anatomy),
@@ -422,7 +440,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       },
       options: { width: 832, height: 1216, seed: lockedSeed },
     });
-    dispatch('SET_TOAST', 'Queued portrait repaint (locked seed)…');
+    dispatch('SET_TOAST', keepSeed ? `Queued portrait repaint (seed #${lockedSeed})…` : `Queued fresh portrait (seed #${lockedSeed})…`);
     setTimeout(() => dispatch('SET_TOAST', null), 2200);
   }, [dispatch, enqueueImage, saveGenerationRef, stateRef]);
 
