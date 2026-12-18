@@ -2,11 +2,11 @@ import { useGame } from '../context/GameContext';
 import { getHitDie } from '../services/character-systems';
 import { effectiveCharacter, saveBonus } from '../services/equipment';
 import { describeCheck } from '../services/dice-engine';
-import { resolveDawnCurses, resolveRestCurses } from '../services/curses';
-import { advanceSimAdventurers, pickCampfireVignette } from '../services/companions';
-import { runFourInSixFactionTurns } from '../services/factions';
+import { resolveRestCurses } from '../services/curses';
+import { pickCampfireVignette } from '../services/companions';
 import { getRestOptions } from '../services/rest-rules';
 import { createSeededRng } from '../services/prng';
+import { buildDawnEvents } from '../engine/dawn';
 
 export default function RestModal({ onClose }) {
   const { state, dispatch } = useGame();
@@ -60,36 +60,21 @@ export default function RestModal({ onClose }) {
       }
     }
 
-    const dawn = resolveDawnCurses(state);
-    (dawn.revealIds || []).forEach(id => dispatch('REVEAL_CURSE', id));
-
-    dispatch('SET_FLAG', { key: 'factions_ticked_day', value: (state.day || 1) + 1 });
-    dispatch('INCREMENT_DAY');
-    dispatch('SET_TIME', 'morning');
-    dispatch('ADVANCE_CALENDAR', 1);
-    dispatch('CONSUME_RESOURCES');
+    const restRand = createSeededRng((state.rngSeed || 1337) + (state.turn || 0) * 17 + (state.day || 1) * 31);
+    const { events: dawnEvents, dawn } = buildDawnEvents(state, { random: restRand, includeWorldTick: true });
+    for (const evt of dawnEvents) {
+      // Apply dawn HP loss after recovery below so it never silently disappears under full-HP heal
+      if (evt.type === 'DAMAGE_CHARACTER' && evt.payload?.source === 'dawn_curse') continue;
+      dispatch(evt.type, evt.payload);
+    }
     dispatch('CLEAR_BUFFS');
     dispatch('SET_CONCENTRATING', null);
     dispatch('SET_RESTS_SINCE_LONG', 0);
-    const restRand = createSeededRng((state.rngSeed || 1337) + (state.turn || 0) * 17 + (state.day || 1) * 31);
     for (const tr of ['body', 'mind', 'hex', 'standing']) {
       dispatch('ADJUST_STRAIN', { track: tr, delta: -2 });
     }
     (state.fallout || []).filter(f => isSafeHaven || f.tier !== 'Severe').forEach(f => dispatch('CLEAR_FALLOUT', f.id));
 
-    const factionStep = runFourInSixFactionTurns(state.factions || [], restRand);
-    if (Array.isArray(factionStep.factions)) {
-      dispatch('SET_FACTIONS', factionStep.factions);
-    }
-    for (const zc of factionStep.zoneChanges) {
-      dispatch('SET_ZONE_STATE', { location: zc.location, zoneState: zc.zoneState });
-    }
-    if (factionStep.news.length > 0) {
-      dispatch('ADD_SYSTEM', { text: `Faction Agenda: ${factionStep.news[0]}` });
-    }
-    if ((state.simAdventurers || []).length > 0) {
-      dispatch('SET_SIM_ADVENTURERS', advanceSimAdventurers(state.simAdventurers, state.worldGraph, restRand));
-    }
     const vignette = pickCampfireVignette(state.companions || [], state, restRand);
     if (vignette) {
       const ally = (state.companions || []).find(c => c.name === vignette.companionName);
@@ -107,12 +92,10 @@ export default function RestModal({ onClose }) {
       dispatch('ADD_SYSTEM', { text: `Long rest complete. HP ${character.maxHp}/${character.maxHp}, spell slots restored, Strain eased (-2), and factions ticked.` });
     }
 
-    if (dawn.goldLoss) dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -dawn.goldLoss });
     if (dawn.hpLoss) {
       const baseHp = cursed ? character.hp : character.maxHp;
       dispatch('UPDATE_CHARACTER', { hp: Math.max(0, baseHp - dawn.hpLoss) });
     }
-    dawn.messages.forEach(message => dispatch('ADD_SYSTEM', { text: `Curse: ${message}` }));
     dispatch('SET_TOAST', cursed ? 'Long rest disturbed' : 'Long rest complete');
     setTimeout(() => dispatch('SET_TOAST', null), 2200);
     onClose();
@@ -121,10 +104,10 @@ export default function RestModal({ onClose }) {
   return (
     <>
       <div className="modal-overlay" onClick={onClose} />
-      <div className="modal-content rest-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal-content rest-modal" role="dialog" aria-modal="true" aria-label="Rest and Recovery" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Rest &amp; Recovery</h2>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close rest modal">&times;</button>
         </div>
         <div className="rest-body">
           <div className="rest-summary">

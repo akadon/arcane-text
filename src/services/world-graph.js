@@ -216,6 +216,10 @@ export function rollOverloadedHazardDie(random = Math.random) {
   return { roll: d6, ...table[d6] };
 }
 
+// Fixed realm coordinate frame so discovering/revealing new Atlas nodes NEVER shifts known landmarks (§5).
+const STABLE_WORLD_HALF_X = 255;
+const STABLE_WORLD_HALF_Y = 210;
+
 export function projectGraphToViewport(graph, width, height, { focusLocation = '', zoom = 1, panX = 0, panY = 0, includeUnseen = false } = {}) {
   const allNodes = Object.values(graph?.nodes || {});
   const visibleNodes = includeUnseen
@@ -223,21 +227,20 @@ export function projectGraphToViewport(graph, width, height, { focusLocation = '
     : allNodes.filter(n => n.status !== 'unseen');
   if (visibleNodes.length === 0) return { nodes: [], edges: [] };
 
-  const focus = visibleNodes.find(n => n.name === focusLocation)
-    || visibleNodes.find(n => n.name === graph?.current)
-    || visibleNodes[0];
-
-  let maxDist = 1;
-  for (const node of visibleNodes) {
-    const dx = Math.abs(node.x - focus.x);
-    const dy = Math.abs(node.y - focus.y);
-    maxDist = Math.max(maxDist, dx, dy);
-  }
-
-  const padding = 64;
+  const padding = 52;
   const halfW = Math.max(40, width / 2 - padding);
   const halfH = Math.max(40, height / 2 - padding);
-  const fitScale = visibleNodes.length === 1 ? 1 : Math.min(1.1, halfW / maxDist, halfH / maxDist);
+
+  // Use a fixed origin (0,0) and fixed world half-spans whenever multiple realm nodes exist
+  // so Aurelia Crossing and every charted site keep invariant world coordinates across discoveries.
+  const hasHubOrigin = Boolean(graph?.nodes?.['Aurelia Crossing']) || allNodes.length > 1;
+  const focus = hasHubOrigin
+    ? { x: 0, y: 0 }
+    : (visibleNodes.find(n => n.name === focusLocation) || visibleNodes[0]);
+
+  const fitScale = hasHubOrigin
+    ? Math.min(1.0, halfW / STABLE_WORLD_HALF_X, halfH / STABLE_WORLD_HALF_Y)
+    : 1;
   const scale = Math.max(0.32, fitScale * zoom);
 
   const projectedMap = {};

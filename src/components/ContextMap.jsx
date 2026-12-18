@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/GameContext';
+import { useMediaSrc } from '../hooks/useMediaSrc';
 import { generateHexMap, getTerrainColor } from '../services/hexcrawl';
 import { emptyWorldGraph, getConnectedLocations, getPointcrawlRoutes, inferEnvironment, projectGraphToViewport } from '../services/world-graph';
 
@@ -30,12 +31,16 @@ function isWideViewport() {
   return typeof window !== 'undefined' && window.innerWidth <= 1020;
 }
 
-export default function ContextMap({ expanded = false }) {
+export default function ContextMap({ expanded = false, onPaintWorldMap }) {
   const { state, dispatch } = useGame();
+  const worldMapArtSrc = useMediaSrc(state.worldMapArt);
   const [wide, setWide] = useState(isWideViewport);
+  const [mapMode, setMapMode] = useState('atlas');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedName, setSelectedName] = useState(null);
+  const svgRef = useRef(null);
+  const pinchRef = useRef({ dist: 0, startZoom: 1 });
   const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
   const height = wide ? WIDE_HEIGHT : TALL_HEIGHT;
   const location = state.currentLocation || 'Aurelia Crossing';
@@ -52,9 +57,11 @@ export default function ContextMap({ expanded = false }) {
     return emptyWorldGraph(location, state.locationEnvironment);
   }, [state.worldGraph, location, state.locationEnvironment]);
 
+  // Project once in unzoomed world coordinates; a single unified SVG camera transform scales & pans
+  // terrain, fog-of-war, routes, pins, and player marker together cleanly.
   const projected = useMemo(
-    () => projectGraphToViewport(graph, MAP_WIDTH, height, { focusLocation: location, zoom, panX: pan.x, panY: pan.y }),
-    [graph, height, location, zoom, pan.x, pan.y],
+    () => projectGraphToViewport(graph, MAP_WIDTH, height, { focusLocation: location, zoom: 1, panX: 0, panY: 0 }),
+    [graph, height, location],
   );
 
   const connectedSet = useMemo(() => new Set(getConnectedLocations(graph, location)), [graph, location]);
@@ -100,6 +107,55 @@ export default function ContextMap({ expanded = false }) {
     return () => window.removeEventListener('resize', update);
   }, []);
 
+  // Cursor-anchored non-passive wheel zoom + 2-finger pinch zoom (§5).
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const relX = rect.width > 0 ? ((e.clientX - rect.left) / rect.width) * MAP_WIDTH - MAP_WIDTH / 2 : 0;
+      const relY = rect.height > 0 ? ((e.clientY - rect.top) / rect.height) * height - height / 2 : 0;
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom(prev => {
+        const next = Math.max(0.6, Math.min(2.25, +(prev + delta).toFixed(2)));
+        const ratio = next / prev;
+        if (Math.abs(ratio - 1) > 0.001) {
+          setPan(p => ({
+            x: Math.max(-180, Math.min(180, Math.round(relX - (relX - p.x) * ratio))),
+            y: Math.max(-180, Math.min(180, Math.round(relY - (relY - p.y) * ratio))),
+          }));
+        }
+        return next;
+      });
+    };
+    const onTouchStart = (e) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchRef.current = { dist: Math.hypot(dx, dy), startZoom: zoom };
+      }
+    };
+    const onTouchMove = (e) => {
+      if (e.touches.length === 2 && pinchRef.current.dist > 10) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const factor = dist / pinchRef.current.dist;
+        setZoom(Math.max(0.6, Math.min(2.25, +(pinchRef.current.startZoom * factor).toFixed(2))));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [mapMode, height, zoom]);
+
   const title = kind === 'scifi' ? 'Arcology Atlas' : kind === 'town' ? 'City & Realm Atlas' : kind === 'cave' ? 'Depths Atlas' : 'World Atlas';
   const chartedCount = projected.nodes.filter(n => n.status !== 'rumored').length;
   const rumoredCount = projected.nodes.filter(n => n.status === 'rumored').length;
@@ -111,6 +167,16 @@ export default function ContextMap({ expanded = false }) {
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
+
+  const centerOnPlayer = () => {
+    setPan({
+      x: Math.max(-180, Math.min(180, Math.round((MAP_WIDTH / 2 - playerX) * zoom))),
+      y: Math.max(-180, Math.min(180, Math.round((height / 2 - playerY) * zoom))),
+    });
+  };
+
+  const camTx = MAP_WIDTH / 2 + pan.x - (MAP_WIDTH / 2) * zoom;
+  const camTy = height / 2 + pan.y - (height / 2) * zoom;
 
   const handlePointerDown = (e) => {
     if (e.target.closest('.map-node-pin') || e.target.closest('.context-map-player')) return;
@@ -132,12 +198,6 @@ export default function ContextMap({ expanded = false }) {
     if (!dragRef.current.active) return;
     if (!dragRef.current.moved) setSelectedName(null);
     dragRef.current.active = false;
-  };
-
-  const handleWheel = (e) => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.15 : -0.15;
-    setZoom(z => Math.max(0.6, Math.min(2, +(z + delta).toFixed(2))));
   };
 
   const travelToNode = (nodeName, routeChoice = null) => {
@@ -162,18 +222,87 @@ export default function ContextMap({ expanded = false }) {
           <span className="context-map-meta">
             {TIME_ICONS[state.timeOfDay] || '🌅'} {state.timeOfDay || 'morning'} · {WEATHER_ICONS[state.weather] || '☀'} {state.weather || 'clear'}
           </span>
-          <div className="map-zoom-group" role="group" aria-label="Map zoom">
-            <button type="button" className="map-zoom-btn" onClick={() => setZoom(z => Math.min(2, +(z + 0.25).toFixed(2)))} title="Zoom in">+</button>
-            <button type="button" className="map-zoom-btn" onClick={() => setZoom(z => Math.max(0.6, +(z - 0.25).toFixed(2)))} title="Zoom out">−</button>
-            {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
-              <button type="button" className="map-zoom-btn" onClick={resetView} title="Reset view">1:1</button>
+          <div className="map-zoom-group" role="group" aria-label="Map controls">
+            <button
+              type="button"
+              className={`map-zoom-btn ${mapMode === 'atlas' ? 'active' : ''}`}
+              onClick={() => setMapMode('atlas')}
+              title="World Atlas view"
+            >
+              Atlas
+            </button>
+            <button
+              type="button"
+              className={`map-zoom-btn ${mapMode === 'local' ? 'active' : ''}`}
+              onClick={() => setMapMode('local')}
+              title="Local & Tactical Zone Board"
+            >
+              {state.combat?.active ? '⚔ Fight' : 'Local'}
+            </button>
+            {mapMode === 'atlas' && (
+              <>
+                <button type="button" className="map-zoom-btn" onClick={() => setZoom(z => Math.min(2.25, +(z + 0.25).toFixed(2)))} title="Zoom in">+</button>
+                <button type="button" className="map-zoom-btn" onClick={() => setZoom(z => Math.max(0.6, +(z - 0.25).toFixed(2)))} title="Zoom out">−</button>
+                <button type="button" className="map-zoom-btn" onClick={centerOnPlayer} title="Center on your position">Center</button>
+                {onPaintWorldMap && (
+                  <button type="button" className="map-zoom-btn" onClick={onPaintWorldMap} disabled={state.loading} title="Paint optional realm cartography with local ComfyUI">🎨 Map</button>
+                )}
+                {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
+                  <button type="button" className="map-zoom-btn" onClick={resetView} title="Reset view">1:1</button>
+                )}
+              </>
             )}
           </div>
         </div>
       </header>
 
       <div className="context-map-canvas">
+        {mapMode === 'local' ? (
+          <div className="local-tactical-view" role="region" aria-label="Local tactical board">
+            <div>
+              <strong style={{ color: 'var(--gold)' }}>{location}</strong>
+              <p className="map-pin-summary" style={{ marginTop: 4 }}>
+                {currentNodeMeta?.summary || 'Survey the immediate surroundings, tactical lanes, and active elemental surfaces.'}
+              </p>
+              {currentNodeMeta?.speciesAttitude && (
+                <div className="map-pin-meta" style={{ marginTop: 4 }}>
+                  <span>⚑ Local stance: {currentNodeMeta.speciesAttitude}</span>
+                </div>
+              )}
+            </div>
+            <div className="local-zone-lanes">
+              {['near', 'mid', 'far'].map((lane) => {
+                const chem = state.zoneChemistry?.[lane] || null;
+                const activeEnemies = (state.combat?.enemies || []).filter(e => !e.defeated && e.hp > 0);
+                return (
+                  <div key={lane} className={`local-zone-card ${lane === 'near' ? 'active' : ''}`}>
+                    <span className="local-zone-title">{lane} Zone</span>
+                    {lane === 'near' && (
+                      <>
+                        <span className="local-token-chip hero">★ {state.character?.name || 'You'} ({state.character?.hp}/{state.character?.maxHp})</span>
+                        {(state.companions || []).slice(0, 2).map(comp => (
+                          <span key={comp.name} className="local-token-chip">🐾 {comp.name}</span>
+                        ))}
+                      </>
+                    )}
+                    {lane === 'mid' && activeEnemies.map(foe => (
+                      <span key={foe.id || foe.name} className="local-token-chip enemy">
+                        ⚔ {foe.name} ({foe.hp}/{foe.maxHp}){foe.morale && foe.morale !== 'steady' ? ` · ${foe.morale}` : ''}
+                      </span>
+                    ))}
+                    {lane === 'far' && (currentNodeMeta?.landmarks || []).slice(0, 3).map(lm => (
+                      <span key={lm} className="local-token-chip">🏛 {lm}</span>
+                    ))}
+                    {chem?.surface && <span className="local-token-chip chem">⚗ {chem.surface} ({chem.surfaceTurns}r)</span>}
+                    {chem?.cloud && <span className="local-token-chip chem">☁ {chem.cloud} ({chem.cloudTurns}r)</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${MAP_WIDTH} ${height}`}
           role="img"
           aria-label={title}
@@ -181,7 +310,6 @@ export default function ContextMap({ expanded = false }) {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerLeave={() => { dragRef.current.active = false; }}
-          onWheel={handleWheel}
         >
           <defs>
             <radialGradient id="mapGlow" cx="50%" cy="50%" r="68%">
@@ -198,9 +326,29 @@ export default function ContextMap({ expanded = false }) {
             </radialGradient>
           </defs>
 
+          {/* Static backdrop fill behind camera layer */}
+          <rect
+            width={MAP_WIDTH}
+            height={height}
+            className={kind === 'scifi' ? 'map-scifi-bg' : kind === 'town' ? 'map-town-bg' : kind === 'cave' ? 'map-cave-bg' : 'map-world-bg'}
+          />
+
+          {/* Single unified world camera transform — terrain, fog, routes, pins, and hero stay locked in sync */}
+          <g className="map-camera-layer" transform={`translate(${camTx} ${camTy}) scale(${zoom})`}>
+          {worldMapArtSrc && kind === 'world' && (
+            <image
+              href={worldMapArtSrc}
+              x="0"
+              y="0"
+              width={MAP_WIDTH}
+              height={height}
+              preserveAspectRatio="xMidYMid slice"
+              opacity="0.72"
+            />
+          )}
+
           {kind === 'world' && (
             <>
-              <rect width={MAP_WIDTH} height={height} className="map-world-bg" />
               <rect width={MAP_WIDTH} height={height} fill="url(#mapGlow)" />
               {world.hexes.map(hex => {
                 const cx = 22 + hex.q * 38 + (hex.r % 2) * 19;
@@ -227,7 +375,6 @@ export default function ContextMap({ expanded = false }) {
 
           {kind === 'town' && (
             <>
-              <rect width={MAP_WIDTH} height={height} className="map-town-bg" />
               <g className="map-town-blocks">
                 {Array.from({ length: wide ? 24 : 54 }, (_, i) => {
                   const rng = (terrainSeed + i * 131) % 251;
@@ -247,7 +394,6 @@ export default function ContextMap({ expanded = false }) {
 
           {kind === 'scifi' && (
             <>
-              <rect width={MAP_WIDTH} height={height} className="map-scifi-bg" />
               <rect width={MAP_WIDTH} height={height} fill="url(#scifiGlow)" />
               <g className="map-scifi-grid">
                 {Array.from({ length: 12 }, (_, i) => (
@@ -264,7 +410,6 @@ export default function ContextMap({ expanded = false }) {
 
           {kind === 'cave' && (
             <>
-              <rect width={MAP_WIDTH} height={height} className="map-cave-bg" />
               <g className="map-cave-tunnels">
                 <path d={`M${MAP_WIDTH * 0.08} ${height * 0.84} C${MAP_WIDTH * 0.18} ${height * 0.64}, ${MAP_WIDTH * 0.22} ${height * 0.48}, ${MAP_WIDTH * 0.36} ${height * 0.45} S${MAP_WIDTH * 0.58} ${height * 0.55}, ${MAP_WIDTH * 0.64} ${height * 0.35} S${MAP_WIDTH * 0.78} ${height * 0.16}, ${MAP_WIDTH * 0.92} ${height * 0.25}`} />
                 <path d={`M${MAP_WIDTH * 0.2} ${height * 0.1} C${MAP_WIDTH * 0.3} ${height * 0.25}, ${MAP_WIDTH * 0.42} ${height * 0.18}, ${MAP_WIDTH * 0.5} ${height * 0.32} S${MAP_WIDTH * 0.6} ${height * 0.63}, ${MAP_WIDTH * 0.72} ${height * 0.7} S${MAP_WIDTH * 0.88} ${height * 0.78}, ${MAP_WIDTH * 0.95} ${height * 0.63}`} />
@@ -383,6 +528,7 @@ export default function ContextMap({ expanded = false }) {
             <circle cx={playerX} cy={playerY} r="4" className="map-player-dot" />
             <text x={playerX} y={playerY + 29} textAnchor="middle">YOU</text>
           </g>
+          </g>
 
           <g className="map-compass" transform={`translate(${MAP_WIDTH - 34} ${wide ? 36 : 44})`} pointerEvents="none">
             <circle r="13" className="map-compass-ring" />
@@ -390,6 +536,7 @@ export default function ContextMap({ expanded = false }) {
             <text y="-16" className="map-compass-label">N</text>
           </g>
         </svg>
+        )}
 
         {selectedNode && (
           <div className="map-pin-card" role="dialog" aria-label={`Location details for ${selectedNode.name}`}>

@@ -405,6 +405,8 @@ export function generateShop(location, type, random = Math.random) {
         ac: priceData.ac || null,
         healing: priceData.healing || null,
         rarity: priceData.rarity || 'common',
+        identified: true,
+        cursed: false,
       };
     })
     .filter(Boolean);

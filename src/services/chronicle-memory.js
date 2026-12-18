@@ -73,7 +73,7 @@ export function extractEntityContext(narrative, entityName, fallback = '') {
  * Deterministic Tier-2 episodic & canon memory block injected into every GM turn
  * so long sessions never lose track of routes, NPCs, inventory, or decisions.
  */
-export function buildChronicleMemory(state = {}, query = '') {
+export function buildChronicleMemory(state = {}, query = '', { compactForTurn = false } = {}) {
   const parts = [];
   const act = state.act || 1;
   const turn = state.turn || 0;
@@ -119,33 +119,37 @@ export function buildChronicleMemory(state = {}, query = '') {
     parts.push(`Retrieved canon: ${ragHits.map(h => h.text).join(' | ')}`);
   }
 
-  const activeQuests = (state.quests?.active || []).map(q => q.title).filter(Boolean);
-  const completedQuests = (state.quests?.completed || []).map(q => q.title).filter(Boolean);
-  if (activeQuests.length > 0) parts.push(`Active quests: ${activeQuests.join('; ')}`);
-  if (completedQuests.length > 0) parts.push(`Completed quests: ${completedQuests.slice(-3).join('; ')}`);
+  if (!compactForTurn) {
+    const activeQuests = (state.quests?.active || []).map(q => q.title).filter(Boolean);
+    const completedQuests = (state.quests?.completed || []).map(q => q.title).filter(Boolean);
+    if (activeQuests.length > 0) parts.push(`Active quests: ${activeQuests.join('; ')}`);
+    if (completedQuests.length > 0) parts.push(`Completed quests: ${completedQuests.slice(-3).join('; ')}`);
 
-  const clocks = (state.worldClocks || []).filter(c => c.progress < c.max);
-  if (clocks.length > 0) {
-    parts.push(`World clocks: ${clocks.map(c => `${c.name} ${c.progress}/${c.max} (${c.location})`).join(' | ')}`);
-  }
+    const clocks = (state.worldClocks || []).filter(c => c.progress < c.max);
+    if (clocks.length > 0) {
+      parts.push(`World clocks: ${clocks.map(c => `${c.name} ${c.progress}/${c.max} (${c.location})`).join(' | ')}`);
+    }
 
-  if (state.combat?.active) {
-    const foes = (state.combat.enemies || []).filter(e => !e.defeated && e.hp > 0).map(e => `${e.name} ${e.hp}/${e.maxHp} HP`).join(', ');
-    const threat = state.combat.threatTrait
-      ? `; Threat "${state.combat.threatTrait.name}" stage ${state.combat.threatStage || 0}/${state.combat.threatTrait.stages?.length || 3}`
-      : '';
-    parts.push(`Active encounter: ${foes || 'hostile threat'}${threat}`);
+    if (state.combat?.active) {
+      const foes = (state.combat.enemies || []).filter(e => !e.defeated && e.hp > 0).map(e => `${e.name} ${e.hp}/${e.maxHp} HP`).join(', ');
+      const threat = state.combat.threatTrait
+        ? `; Threat "${state.combat.threatTrait.name}" stage ${state.combat.threatStage || 0}/${state.combat.threatTrait.stages?.length || 3}`
+        : '';
+      parts.push(`Active encounter: ${foes || 'hostile threat'}${threat}`);
+    }
   }
 
   const choices = (state.playerChoices || []).slice(-4).map(c => `"${cleanText(c.choice, 50)}" -> ${cleanText(c.consequence || 'unresolved', 50)}`);
   if (choices.length > 0) parts.push(`Past decisions: ${choices.join(' | ')}`);
 
-  const equipped = Object.values(state.equipment || {}).filter(Boolean).map(i => itemPromptLabel(i));
-  const carried = (state.inventory || []).slice(0, 8).map(i => itemPromptLabel(i));
-  parts.push(`True gear: equipped [${equipped.join(', ') || 'none'}], pack [${carried.join(', ') || 'empty'}]`);
+  if (!compactForTurn) {
+    const equipped = Object.values(state.equipment || {}).filter(Boolean).map(i => itemPromptLabel(i));
+    const carried = (state.inventory || []).slice(0, 8).map(i => itemPromptLabel(i));
+    parts.push(`True gear: equipped [${equipped.join(', ') || 'none'}], pack [${carried.join(', ') || 'empty'}]`);
 
-  if (state.sessionRecap) {
-    parts.push(`Earlier recap: ${cleanText(state.sessionRecap, 240)}`);
+    if (state.sessionRecap) {
+      parts.push(`Earlier recap: ${cleanText(state.sessionRecap, 240)}`);
+    }
   }
 
   return parts.join('\n');

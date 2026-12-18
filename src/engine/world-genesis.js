@@ -24,6 +24,7 @@ const CORE_ATLAS_NODES = [
     danger: 1,
     status: 'charted',
     faction: "Adventurer's Vanguard",
+    speciesAttitude: 'cosmopolitan (beastfolk & humans trade freely under Guild Charter)',
     summary: 'A bustling circular walled city of cobblestone plazas, a towering Guild Hall, glowing bounty boards, market stalls, apothecaries, and four grand frontier gates.',
     landmarks: ['Guild Hall & Bounty Board', 'Fountain Market Plaza', 'Hearthstone Inn', 'North Frontier Gate'],
   },
@@ -37,6 +38,7 @@ const CORE_ATLAS_NODES = [
     danger: 2,
     status: 'rumored',
     faction: 'Wildheart Circle',
+    speciesAttitude: 'beastfolk_welcoming (shrine-kin and wild-touched find safe trails)',
     summary: 'Ancient cedar wilds just outside the West Gate where fox-shrines glow at dusk and hex-beasts stalk careless travelers.',
     landmarks: ['Old Ranger Watch', 'Fox-Lantern Shrine', 'Mossy Crossroads'],
   },
@@ -115,8 +117,37 @@ const CORE_ATLAS_NODES = [
     danger: 4,
     status: 'unseen',
     faction: 'Helios Directorate',
+    speciesAttitude: 'pragmatic (Directorate surveyors value utility over bloodline)',
     summary: 'Bioluminescent crystal tunnels linking old dwarf shafts to the pulsing energy conduits beneath Helios-9.',
     landmarks: ['Luminous Vein', 'Subway Conduit', 'Shattered Vault'],
+  },
+  {
+    name: 'Highcrown Bastion',
+    subtitle: 'Purist Sun-Church Citadel',
+    environment: 'town',
+    regionStyle: 'purist_citadel',
+    x: 170,
+    y: -158,
+    danger: 3,
+    status: 'rumored',
+    faction: 'Order of the Unblemished Sun',
+    speciesAttitude: 'purist_human (suspicious of beastfolk & wild-hexed; Church inquisitors enforce purity tolls)',
+    summary: 'A gleaming alabaster hill-fortress ruled by the Order of the Unblemished Sun, where inquisitors inspect travelers for hex-marks and sell consecrated wards.',
+    landmarks: ['Sunspire Cathedral', 'Inquisitor Gatehouse', 'Sanctuary Market'],
+  },
+  {
+    name: 'Fanghearth Warren',
+    subtitle: 'Beastfolk Clan Sanctuary',
+    environment: 'town',
+    regionStyle: 'beastfolk_enclave',
+    x: -205,
+    y: 162,
+    danger: 2,
+    status: 'rumored',
+    faction: 'Wildheart Circle',
+    speciesAttitude: 'beastfolk_welcoming (kitsune, wolfkin, felinids & transformed kin enjoy clan hospitality and lower prices)',
+    summary: 'Lantern-lit timber terraces carved around warm geothermal springs where beastfolk clans, hex-alchemists, and runaways trade freely.',
+    landmarks: ['Cedar Hot Springs', 'Nine-Tail Tea House', 'Clan Forge'],
   },
 ];
 
@@ -129,8 +160,12 @@ const CORE_ATLAS_EDGES = [
   ['Whispering Timberline', 'Crystal Rift Caverns'],
   ['Hollowbone Crypts', 'Crystal Rift Caverns'],
   ['Hollowbone Crypts', 'Helios-9 Arcology'],
+  ['Hollowbone Crypts', 'Highcrown Bastion'],
+  ['Crystal Rift Caverns', 'Highcrown Bastion'],
   ['Drowned Bellmire', 'Helios-9 Arcology'],
   ['Vespera Port', 'Moonthorn Glade'],
+  ['Vespera Port', 'Fanghearth Warren'],
+  ['Whispering Timberline', 'Fanghearth Warren'],
 ];
 
 const EXTRA_OFFSETS = [
@@ -144,12 +179,13 @@ export const DEFAULT_HUB_LOCATION = 'Aurelia Crossing';
 export function buildOpenWorld(seed = Date.now()) {
   const rand = seededRng(seed);
 
-  // 4 persistent living regional factions anchored to real atlas places
+  // 5 persistent living regional factions anchored to real atlas places
   const factions = [
     { ...generateFaction('mercenary_company', "Adventurer's Vanguard", rand, 'fac_vanguard'), territory: ['Aurelia Crossing'], currentGoal: 'protect_frontier' },
     { ...generateFaction('thieves_guild', 'Crimson Veil Syndicate', rand, 'fac_syndicate'), territory: ['Vespera Port', 'Hollowbone Crypts'], currentGoal: 'control_underworld' },
     { ...generateFaction('academic_order', 'Helios Directorate', rand, 'fac_helios'), territory: ['Helios-9 Arcology', 'Crystal Rift Caverns'], currentGoal: 'harvest_rift_energy' },
-    { ...generateFaction('druidic_circle', 'Wildheart Circle', rand, 'fac_wildheart'), territory: ['Whispering Timberline', 'Moonthorn Glade'], currentGoal: 'awaken_wild_magic' },
+    { ...generateFaction('druidic_circle', 'Wildheart Circle', rand, 'fac_wildheart'), territory: ['Whispering Timberline', 'Moonthorn Glade', 'Fanghearth Warren'], currentGoal: 'awaken_wild_magic' },
+    { ...generateFaction('religious_order', 'Order of the Unblemished Sun', rand, 'fac_sun_church'), territory: ['Highcrown Bastion'], currentGoal: 'purge_wild_hexes' },
   ];
 
   const nodes = {};

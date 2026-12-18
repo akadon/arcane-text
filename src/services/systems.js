@@ -405,74 +405,7 @@ export const CONDITIONS_REF = {
 };
 
 // --- Spell Lists by Class (#6) ---
-export const SPELL_LISTS = {
-  wizard: {
-    cantrips: ['Fire Bolt', 'Ray of Frost', 'Mage Hand', 'Prestidigitation', 'Minor Illusion', 'Light', 'Mending', 'Message'],
-    level1: ['Magic Missile', 'Shield', 'Detect Magic', 'Identify', 'Mage Armor', 'Burning Hands', 'Charm Person', 'Sleep', 'Feather Fall', 'Thunderwave'],
-    level2: ['Invisibility', 'Misty Step', 'Scorching Ray', 'Mirror Image', 'Web', 'Darkness', 'Hold Person', 'Arcane Lock', 'Shatter'],
-    level3: ['Fireball', 'Lightning Bolt', 'Fly', 'Counterspell', 'Dispel Magic', 'Haste', 'Slow', 'Major Image', 'Protection from Energy'],
-  },
-  cleric: {
-    cantrips: ['Sacred Flame', 'Guidance', 'Light', 'Spare the Dying', 'Thaumaturgy', 'Resistance', 'Mending'],
-    level1: ['Cure Wounds', 'Bless', 'Shield of Faith', 'Healing Word', 'Guiding Bolt', 'Sanctuary', 'Command', 'Detect Evil and Good'],
-    level2: ['Spiritual Weapon', 'Lesser Restoration', 'Prayer of Healing', 'Hold Person', 'Silence', 'Zone of Truth', 'Aid', 'Augury'],
-    level3: ['Spirit Guardians', 'Revivify', 'Mass Healing Word', 'Speak with Dead', 'Create Food and Water', 'Daylight', 'Remove Curse', 'Beacon of Hope'],
-  },
-  rogue: {
-    cantrips: [],
-    level1: ['Disguise Self', 'Silent Image', 'Charm Person'],
-    level2: ['Invisibility', 'Pass Without Trace', 'Spider Climb'],
-    level3: ['Major Image', 'Nondetection', 'Gaseous Form'],
-  },
-  fighter: {
-    cantrips: [],
-    level1: ['Compelled Duel', 'Heroism', 'Shield of Faith'],
-    level2: ['Branding Smite', 'Magic Weapon', 'Warding Bond'],
-    level3: ['Crusader\'s Mantle', 'Elemental Weapon', 'Revivify'],
-  },
-  warlock: {
-    cantrips: ['Eldritch Blast', 'Minor Illusion', 'Prestidigitation', 'Mage Hand'],
-    level1: ['Hex', 'Armor of Agathys', 'Witch Bolt', 'Hellish Rebuke', 'Charm Person'],
-    level2: ['Misty Step', 'Darkness', 'Hold Person', 'Invisibility'],
-    level3: ['Hunger of Hadar', 'Fly', 'Counterspell'],
-  },
-};
-
-export function getSpellsForClass(className, casterLevel = 3) {
-  const key = className?.toLowerCase();
-  const aliases = { mage: 'wizard', warrior: 'fighter' };
-  const cls = SPELL_LISTS[aliases[key] || key];
-  if (!cls) return [];
-  const spells = [...(cls.cantrips || [])];
-  for (let i = 1; i <= Math.min(casterLevel, 9); i++) {
-    const lvl = cls[`level${i}`];
-    if (lvl) spells.push(...lvl);
-  }
-  return spells;
-}
-
-export function getSpellSlotsForLevel(className, characterLevel) {
-  const fullCasters = ['wizard', 'mage', 'sorcerer', 'cleric', 'druid', 'bard', 'warlock'];
-  const halfCasters = ['paladin', 'ranger', 'artificer'];
-  const thirdCasters = ['rogue', 'fighter'];
-  const cls = className?.toLowerCase();
-  const isFull = fullCasters.includes(cls);
-  const isHalf = halfCasters.includes(cls);
-  const isThird = thirdCasters.includes(cls);
-  const slots = { level1: { max: 0, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } };
-  if (isThird && characterLevel < 3) return slots;
-  if (isHalf && characterLevel < 2) return slots;
-  if (!isFull && !isHalf && !isThird) return slots;
-
-  const effectiveLevel = isFull ? characterLevel : isHalf ? Math.ceil(characterLevel / 2) : Math.floor(characterLevel / 3);
-  if (effectiveLevel >= 1) slots.level1 = { max: 2, used: 0 };
-  if (effectiveLevel >= 2) slots.level1 = { max: 3, used: 0 };
-  if (effectiveLevel >= 3) { slots.level1 = { max: 4, used: 0 }; slots.level2 = { max: 2, used: 0 }; }
-  if (effectiveLevel >= 5) { slots.level2 = { max: 3, used: 0 }; slots.level3 = { max: 2, used: 0 }; }
-  if (effectiveLevel >= 7) { slots.level3 = { max: 3, used: 0 }; slots.level4 = { max: 1, used: 0 }; }
-  if (effectiveLevel >= 9) { slots.level4 = { max: 3, used: 0 }; slots.level5 = { max: 1, used: 0 }; }
-  return slots;
-}
+export { SPELL_LISTS, getSpellsForClass, getSpellSlotsForLevel } from './class-spells';
 
 // --- NPC Voice Presets (#8) ---
 export const NPC_VOICE_PRESETS = [
@@ -725,7 +658,7 @@ export const BESTIARY = {
   gelatinous_cube: { name: 'Gelatinous Cube', cr: 2, hp: 84, ac: 6, stats: { str: 14, dex: 3, con: 20, int: 1, wis: 6, cha: 1 }, attacks: [{ name: 'Engulf', hit: 4, damage: '3d6', type: 'acid' }], abilities: ['Transparent: DC 15 perception to notice', 'Engulfed: 3d6 acid/round, restrained'], loot: 'uncommon', biome: ['dungeon'] },
   wraith: { name: 'Wraith', cr: 5, hp: 67, ac: 13, stats: { str: 6, dex: 16, con: 16, int: 12, wis: 14, cha: 15 }, attacks: [{ name: 'Life Drain', hit: 6, damage: '4d8+3', type: 'necrotic' }], abilities: ['Incorporeal: Resist nonmagical B/P/S', 'Create Specter: Kills create new wraiths', 'Sunlight Sensitivity'], loot: 'rare', biome: ['dungeon', 'ruins', 'swamp'] },
   basilisk: { name: 'Basilisk', cr: 3, hp: 52, ac: 12, stats: { str: 16, dex: 8, con: 15, int: 2, wis: 8, cha: 7 }, attacks: [{ name: 'Bite', hit: 5, damage: '2d6+3', type: 'piercing' }], abilities: ['Petrifying Gaze: DC 12 CON or restrained→petrified'], loot: 'rare', biome: ['mountain', 'dungeon'] },
-  displacer_beast: { name: 'Displacer Beast', cr: 3, hp: 85, ac: 13, stats: { str: 18, dex: 15, con: 16, int: 6, wis: 12, cha: 8 }, attacks: [{ name: 'Tentacle', hit: 6, damage: '1d6+4', type: 'bludgeoning' }], abilities: ['Displacement: Attacks have disadvantage', 'Avoidance: Adv. vs area effects'], loot: 'rare', biome: ['forest'] },
+  mirage_panther: { name: 'Mirage Panther', cr: 3, hp: 85, ac: 13, stats: { str: 18, dex: 15, con: 16, int: 6, wis: 12, cha: 8 }, attacks: [{ name: 'Whip-Tendril', hit: 6, damage: '1d6+4', type: 'bludgeoning' }], abilities: ['Refraction: Attacks have disadvantage', 'Avoidance: Adv. vs area effects'], loot: 'rare', biome: ['forest'] },
 
 	  doppelganger: { name: 'Doppelganger', cr: 3, hp: 52, ac: 14, stats: { str: 11, dex: 18, con: 14, int: 11, wis: 12, cha: 14 }, attacks: [{ name: 'Slam', hit: 6, damage: '1d6+4', type: 'bludgeoning' }], abilities: ['Shapechanger: Polymorph into any humanoid (Medium/Small)', 'Read Thoughts: DC 11 WIS or surface thoughts revealed (60ft)', 'Surprise Attack: +3d6 damage vs surprised target (1st round)', 'Ambusher: Advantage on initiative'], loot: 'rare', biome: ['urban', 'dungeon'] },
 	  phase_spider: { name: 'Phase Spider', cr: 3, hp: 32, ac: 13, stats: { str: 15, dex: 15, con: 12, int: 6, wis: 10, cha: 6 }, attacks: [{ name: 'Bite', hit: 4, damage: '1d10+2', type: 'piercing' }], abilities: ['Ethereal Jaunt: Bonus action to shift Ethereal/Material plane', 'Poison: DC 11 CON save or 4d8 poison and poisoned 1hr', 'Spider Climb'], loot: 'rare', biome: ['forest', 'dungeon'] },
@@ -740,14 +673,14 @@ export const BESTIARY = {
   troll: { name: 'Troll', cr: 5, hp: 84, ac: 15, stats: { str: 18, dex: 13, con: 20, int: 7, wis: 9, cha: 7 }, attacks: [{ name: 'Bite', hit: 7, damage: '1d6+4', type: 'piercing' }, { name: 'Claw (x2)', hit: 7, damage: '2d6+4', type: 'slashing' }], abilities: ['Regeneration: 10 HP/round (acid/fire stops)', 'Keen Smell'], loot: 'rare', biome: ['forest', 'mountain', 'swamp'] },
   young_dragon: { name: 'Young Dragon', cr: 6, hp: 133, ac: 18, stats: { str: 21, dex: 10, con: 19, int: 14, wis: 11, cha: 16 }, attacks: [{ name: 'Bite', hit: 8, damage: '2d10+5', type: 'piercing' }, { name: 'Claw', hit: 8, damage: '2d6+5', type: 'slashing' }, { name: 'Breath Weapon', hit: 0, damage: '12d6', type: 'varies (DC 15 DEX)' }], abilities: ['Breath Weapon: 30ft cone, DC 15 DEX for half, recharge 5-6', 'Elemental Resistance (matching color)', 'Fly 80ft'], loot: 'epic', biome: ['mountain', 'forest'] },
   medusa: { name: 'Medusa', cr: 6, hp: 127, ac: 15, stats: { str: 10, dex: 15, con: 16, int: 12, wis: 13, cha: 15 }, attacks: [{ name: 'Snake Hair', hit: 5, damage: '1d4+2', type: 'piercing' }, { name: 'Shortsword', hit: 5, damage: '1d6+2', type: 'piercing' }], abilities: ['Petrifying Gaze: DC 14 CON save or petrified (30ft)', 'Snake Hair: 1d4+2 piercing + DC 14 CON or poisoned'], loot: 'rare', biome: ['dungeon', 'ruins'] },
-  mind_flayer: { name: 'Mind Flayer', cr: 7, hp: 71, ac: 15, stats: { str: 11, dex: 12, con: 12, int: 19, wis: 17, cha: 17 }, attacks: [{ name: 'Tentacles', hit: 7, damage: '2d10+4', type: 'psychic' }, { name: 'Extract Brain', hit: 0, damage: '10d10', type: 'piercing' }], abilities: ['Mind Blast: 60ft cone, DC 15 INT or stunned 1min', 'Telepathy 120ft', 'Magic Resistance', 'Extract Brain: insta-kill stunned target at 0 HP'], loot: 'epic', biome: ['dungeon'] },
+  mind_leech: { name: 'Mind Leech', cr: 7, hp: 71, ac: 15, stats: { str: 11, dex: 12, con: 12, int: 19, wis: 17, cha: 17 }, attacks: [{ name: 'Tendrils', hit: 7, damage: '2d10+4', type: 'psychic' }, { name: 'Thought Syphon', hit: 0, damage: '10d10', type: 'piercing' }], abilities: ['Psychic Cone: 60ft cone, DC 15 INT or stunned 1min', 'Telepathy 120ft', 'Magic Resistance', 'Thought Syphon: insta-kill stunned target at 0 HP'], loot: 'epic', biome: ['dungeon'] },
   golem_stone: { name: 'Stone Golem', cr: 10, hp: 178, ac: 17, stats: { str: 22, dex: 9, con: 20, int: 3, wis: 11, cha: 1 }, attacks: [{ name: 'Slam (x2)', hit: 10, damage: '3d8+6', type: 'bludgeoning' }], abilities: ['Immutable Form: Immune to form-changing spells', 'Magic Resistance', 'Immune: poison, psychic, nonmagical B/P/S not adamantine', 'Slow: 10ft radius, DC 17 WIS save or slowed 1min'], loot: 'epic', biome: ['dungeon', 'ruins'] },
   vampire_spawn: { name: 'Vampire Spawn', cr: 5, hp: 82, ac: 15, stats: { str: 16, dex: 16, con: 16, int: 11, wis: 10, cha: 12 }, attacks: [{ name: 'Claws', hit: 6, damage: '2d4+3', type: 'slashing' }, { name: 'Bite', hit: 6, damage: '1d6+3', type: 'piercing' }], abilities: ['Regeneration: 10HP (radiant/sunlight stops)', 'Vampire Weaknesses: sunlight, running water, invitation', 'Spider Climb'], loot: 'rare', biome: ['dungeon', 'ruins', 'town'] },
 
   // CR 9+
   dragon_adult: { name: 'Adult Dragon', cr: 14, hp: 225, ac: 19, stats: { str: 25, dex: 10, con: 23, int: 16, wis: 13, cha: 19 }, attacks: [{ name: 'Bite', hit: 11, damage: '2d10+7', type: 'piercing' }, { name: 'Claw (x2)', hit: 11, damage: '2d6+7', type: 'slashing' }, { name: 'Tail', hit: 11, damage: '2d8+7', type: 'bludgeoning' }, { name: 'Breath Weapon', hit: 0, damage: '18d6', type: 'varies (DC 19 DEX)' }], abilities: ['Frightful Presence: DC 16 WIS or frightened', 'Legendary Resistance: 3/day', 'Breath Weapon: 60ft cone, DC 19, recharge 5-6'], legendary: [{ name: 'Detect', cost: 1, description: 'Make a Wisdom (Perception) check' }, { name: 'Tail Attack', cost: 1, description: 'Make one tail attack' }, { name: 'Wing Attack', cost: 2, description: 'Beat wings, 15ft radius, DC 20 DEX or knocked prone, then fly 40ft' }], lair: [{ name: 'Regional Effects', description: '1-mile radius: water sources poisoned, fog lightly obscures, ambient temperature shifts +20/-20 degrees' }, { name: 'Lair Action: Magma Geyser', description: 'Erupts in 20ft radius, DC 16 DEX or 4d6 fire' }, { name: 'Lair Action: Tremors', description: '30ft radius, DC 16 DEX or knocked prone and can\'t concentrate' }], loot: 'epic', biome: ['mountain'] },
   lich: { name: 'Lich', cr: 21, hp: 135, ac: 17, stats: { str: 11, dex: 16, con: 16, int: 20, wis: 14, cha: 16 }, attacks: [{ name: 'Paralyzing Touch', hit: 12, damage: '3d6', type: 'cold' }], abilities: ['Spellcasting: 1x9th, 1x8th, 2x7th, 3x6th, 3x5th spells', 'Legendary Resistance: 3/day', 'Rejuvenation: Returns in 1d10 days unless phylactery destroyed', 'Turn Resistance', 'Damage Immunities: poison, nonmagical B/P/S'], legendary: [{ name: 'Cantrip', cost: 1, description: 'Cast a cantrip' }, { name: 'Paralyzing Touch', cost: 1, description: 'Make one Paralyzing Touch attack' }, { name: 'Disrupt Life', cost: 3, description: '20ft radius, 6d6 necrotic, DC 18 CON for half' }], lair: [{ name: 'Lair Action: Soul Drain', description: 'Target regains no HP until it leaves lair' }, { name: 'Lair Action: Apparition', description: 'Spectral form deals 4d10 necrotic in line' }], loot: 'epic', biome: ['dungeon'] },
-  beholder: { name: 'Beholder', cr: 13, hp: 180, ac: 18, stats: { str: 10, dex: 14, con: 18, int: 17, wis: 15, cha: 17 }, attacks: [{ name: 'Bite', hit: 5, damage: '4d6', type: 'piercing' }], abilities: ['Eye Rays: 6 random rays (charm/paralyze/fear/slow/enervation/telekinetic/petrification/disintegration/death/sleep), DC 16 saves', 'Antimagic Cone: 150ft cone, no magic functions', 'Legendary Resistance: 3/day'], legendary: [{ name: 'Eye Ray', cost: 1, description: 'Use one random eye ray' }], lair: [{ name: 'Lair Action: Eye Opens', description: 'Slimy, difficult terrain in 50ft radius' }, { name: 'Lair Action: Grasping Appendages', description: 'DC 15 STR or restrained by walls' }], loot: 'epic', biome: ['dungeon'] },
+  gaze_tyrant: { name: 'Gaze Tyrant', cr: 13, hp: 180, ac: 18, stats: { str: 10, dex: 14, con: 18, int: 17, wis: 15, cha: 17 }, attacks: [{ name: 'Bite', hit: 5, damage: '4d6', type: 'piercing' }], abilities: ['Ocular Rays: 6 random rays (charm/paralyze/fear/slow/enervation/telekinetic/petrification/disintegration/death/sleep), DC 16 saves', 'Null-Magic Cone: 150ft cone, no magic functions', 'Legendary Resistance: 3/day'], legendary: [{ name: 'Ocular Ray', cost: 1, description: 'Use one random ocular ray' }], lair: [{ name: 'Lair Action: Gaze Opens', description: 'Slimy, difficult terrain in 50ft radius' }, { name: 'Lair Action: Grasping Appendages', description: 'DC 15 STR or restrained by walls' }], loot: 'epic', biome: ['dungeon'] },
   pit_fiend: { name: 'Pit Fiend', cr: 20, hp: 300, ac: 19, stats: { str: 26, dex: 14, con: 24, int: 22, wis: 18, cha: 24 }, attacks: [{ name: 'Bite', hit: 14, damage: '4d6+8', type: 'piercing' }, { name: 'Claw (x2)', hit: 14, damage: '2d8+8', type: 'slashing' }, { name: 'Mace', hit: 14, damage: '2d6+8', type: 'bludgeoning' }, { name: 'Tail', hit: 14, damage: '3d10+8', type: 'bludgeoning' }], abilities: ['Fear Aura: 20ft DC 21 WIS or frightened', 'Magic Resistance', 'Fire Immunity, Cold Resist', 'At-will: fireball, hold monster, wall of fire'], legendary: [{ name: 'Detect', cost: 1, description: 'Perception or Insight check' }, { name: 'Tail Attack', cost: 1, description: 'One tail attack' }], loot: 'epic', biome: ['dungeon'] },
   giant: { name: 'Fire Giant', cr: 9, hp: 162, ac: 18, stats: { str: 25, dex: 9, con: 23, int: 10, wis: 14, cha: 13 }, attacks: [{ name: 'Greatsword (x2)', hit: 11, damage: '6d6+7', type: 'slashing' }, { name: 'Rock', hit: 11, damage: '4d10+7', type: 'bludgeoning', range: '60/240' }], abilities: ['Fire Immunity', 'Tactical: Can reposition allies'], loot: 'rare', biome: ['mountain'] },
   roc: { name: 'Roc', cr: 11, hp: 248, ac: 15, stats: { str: 28, dex: 10, con: 20, int: 3, wis: 10, cha: 9 }, attacks: [{ name: 'Beak', hit: 13, damage: '4d8+9', type: 'piercing' }, { name: 'Talons', hit: 13, damage: '4d6+9', type: 'slashing' }], abilities: ['Keen Sight', 'Grapple: Grabs on talon hit, can carry Huge creatures', 'Fly 120ft'], loot: 'rare', biome: ['mountain'] },
@@ -784,8 +717,15 @@ export const BESTIARY = {
   arcology_warden: { name: 'Arcology Warden Exosuit', cr: 6, hp: 112, ac: 18, stats: { str: 19, dex: 14, con: 17, int: 14, wis: 12, cha: 11 }, attacks: [{ name: 'Shock Glaive', hit: 8, damage: '2d8+4', type: 'lightning' }], abilities: ['Tactical Barrier', 'Stun Baton (DC 14 CON)'], loot: 'rare', biome: ['scifi'] },
 };
 
+const LEGACY_MONSTER_ALIASES = {
+  displacer_beast: 'mirage_panther',
+  mind_flayer: 'mind_leech',
+  beholder: 'gaze_tyrant',
+};
+
 export function getMonster(name) {
-  return BESTIARY[name?.toLowerCase().replace(/[^a-z0-9]+/g, '_')] || null;
+  const key = name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return BESTIARY[key] || BESTIARY[LEGACY_MONSTER_ALIASES[key]] || null;
 }
 
 export function getMonstersByBiome(biome, crMax = 30) {

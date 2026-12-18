@@ -3,7 +3,8 @@ import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
 import { ACHIEVEMENTS } from '../services/systems';
 import { getActiveTransformationSummary, getNextStageInTree } from '../services/transformations';
-import { randomSpeciesCoat } from '../services/media';
+import { applyAnatomyMutation, createAnatomyGraph } from '../services/anatomy-graph';
+import { characterPortraitSignature, getComfySettings, randomSpeciesCoat, setComfySettings } from '../services/media';
 import ContextMap from './ContextMap';
 import { useMediaSrc } from '../hooks/useMediaSrc';
 
@@ -24,10 +25,10 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+      <div className="modal-content" role="dialog" aria-modal="true" aria-label="Save and Load" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Save / Load</h2>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close save modal">&times;</button>
         </div>
         <div className="save-slots">
           {(() => {
@@ -52,7 +53,7 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
                 <div className="save-slot-actions">
                   <button className="btn-tiny" onClick={() => { onSave(slot); setRevision(r => r + 1); }}>Save</button>
                   {data && <button className="btn-tiny" onClick={() => { if (window.confirm('Load this save? Current progress will be lost.')) onLoad(slot); }}>Load</button>}
-                  {data && <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); onClose(); }}>Del</button>}
+                  {data && <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); setRevision(r => r + 1); }}>Del</button>}
                 </div>
               </div>
             );
@@ -66,10 +67,10 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
 export function HelpModal({ onClose }) {
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+      <div className="modal-content" role="dialog" aria-modal="true" aria-label="Guide and Shortcuts" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Guide &amp; Shortcuts</h2>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close guide">&times;</button>
         </div>
         <div className="help-content">
           <p>Type any natural action or pick one of the 3 forward choices. The world responds automatically—travel, rumors, shops, creative threats, and transformations unfold directly in the story.</p>
@@ -97,10 +98,10 @@ export function MapModal({ onClose }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content map-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal-content map-modal" role="dialog" aria-modal="true" aria-label="Living World Atlas" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Living World Atlas</h2>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close atlas">&times;</button>
         </div>
         <div className="map-container">
           <ContextMap expanded />
@@ -181,14 +182,14 @@ export function GalleryModal({ onClose, onPaintScene }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content gallery-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal-content gallery-modal" role="dialog" aria-modal="true" aria-label="Chronicle Art Gallery" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Chronicle Art ({images.length})</h2>
           <div className="modal-header-actions">
             {onPaintScene && state.history?.length > 0 && (
-              <button type="button" className="btn-tiny" onClick={onPaintScene}>Paint Current Scene</button>
+              <button type="button" className="btn-tiny" disabled={state.loading} onClick={onPaintScene}>Paint Current Scene</button>
             )}
-            <button className="modal-close" onClick={onClose}>&times;</button>
+            <button className="modal-close" onClick={onClose} aria-label="Close gallery">&times;</button>
           </div>
         </div>
         {images.length === 0 ? (
@@ -214,26 +215,42 @@ export function PortraitModal({ onClose, onRepaint }) {
   const { state, dispatch } = useGame();
   const char = state.character || {};
   const [identityDraft, setIdentityDraft] = useState(() => char.portraitIdentity || '');
-  const portrait = useMediaSrc(state.characterPortrait);
+  const [matureVisuals, setMatureVisuals] = useState(() => Boolean(getComfySettings().matureVisuals));
+  const rawPortrait = useMediaSrc(state.characterPortrait);
+  const portraitFormMismatch = Boolean(
+    rawPortrait
+    && state.characterPortrait?.promptSignature !== characterPortraitSignature(char, state.bodyAnatomy)
+    && String(state.characterPortrait?.form || 'Baseline').toLowerCase() !== String(char.form || 'Baseline').toLowerCase(),
+  );
+  const portrait = portraitFormMismatch ? '' : rawPortrait;
   const activeTransform = getActiveTransformationSummary(char);
   const timeline = state.portraitHistory || [];
   const nextStage = activeTransform ? getNextStageInTree(activeTransform.treeId, activeTransform.stage) : null;
   const isStabilized = Boolean(activeTransform && Number(state.flags?.[`stabilized_${activeTransform.treeId}`] || 0) >= activeTransform.stage);
 
   const purgeForm = () => {
-    const cost = 50;
-    if ((state.resources?.gold || 0) < cost) {
-      dispatch('SET_TOAST', 'Need 50 gp to purge transformation');
-      setTimeout(() => dispatch('SET_TOAST', null), 2200);
+    const cost = 150;
+    const hexShards = (state.shards?.hex || 0) + (state.shards?.arcane || 0);
+    if ((state.resources?.gold || 0) < cost || hexShards < 1) {
+      dispatch('SET_TOAST', 'High Consecration requires 150 gp + 1 Arcane/Hex Shard');
+      setTimeout(() => dispatch('SET_TOAST', null), 2600);
       return;
     }
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -cost });
+    if ((state.shards?.hex || 0) >= 1) dispatch('ADJUST_SHARDS', { type: 'hex', delta: -1 });
+    else dispatch('ADJUST_SHARDS', { type: 'arcane', delta: -1 });
     dispatch('UPDATE_CHARACTER_FORM', { form: '', description: '' });
     dispatch('UPDATE_CHARACTER_FORM_TAGS', []);
+    const purgedAnatomy = applyAnatomyMutation(
+      createAnatomyGraph({ ...char, form: '' }),
+      { id: 'consecration_purge', label: 'Purge Rite', scar: `faint purge-brand from ${char.form || 'wild hex'}` },
+    );
+    dispatch('SET_BODY_ANATOMY', purgedAnatomy);
     if (activeTransform) {
       dispatch('SET_FLAG', { key: `stabilized_${activeTransform.treeId}`, value: 0 });
     }
-    dispatch('ADD_SYSTEM', { text: `Purification Rite (50 gp): ${char.form || 'Your form'} clears, restoring your baseline shape.` });
+    dispatch('ADJUST_CORRUPTION', { delta: 0, churchNotorietyDelta: 1, scar: `faint purge-brand from ${char.form || 'wild hex'}` });
+    dispatch('ADD_SYSTEM', { text: `Consecration Purge Rite (150 gp + 1 Shard): ${char.form || 'Your form'} recedes painfully, leaving a faint ritual scar and drawing Church notice.` });
   };
 
   const stabilizeForm = () => {
@@ -267,6 +284,15 @@ export function PortraitModal({ onClose, onRepaint }) {
     }
     dispatch('UPDATE_CHARACTER_FORM', { form: nextStage.form, description: `${nextStage.form} — ${nextStage.boon}` });
     dispatch('UPDATE_CHARACTER_FORM_TAGS', activeTransform.tags || []);
+    const nextAnatomy = applyAnatomyMutation(
+      state.bodyAnatomy || createAnatomyGraph(char),
+      {
+        id: `catalyze_${nextStage.form.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        label: nextStage.form,
+        tags: activeTransform.tags || [],
+      },
+    );
+    dispatch('SET_BODY_ANATOMY', nextAnatomy);
     dispatch('ADD_SYSTEM', { text: `Morph Catalyzed (${costText}): You ascend to Stage ${nextStage.stage} — ${nextStage.form} (${nextStage.boon}).` });
     dispatch('SET_TOAST', `Evolved into ${nextStage.form}`);
     setTimeout(() => dispatch('SET_TOAST', null), 2400);
@@ -274,12 +300,12 @@ export function PortraitModal({ onClose, onRepaint }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content portrait-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal-content portrait-modal" role="dialog" aria-modal="true" aria-label="Character Portrait and Form" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>{char.name || 'Adventurer'}</h2>
           <div className="modal-header-actions">
-            {onRepaint && <button type="button" className="btn-tiny" onClick={onRepaint}>Repaint Portrait</button>}
-            <button className="modal-close" onClick={onClose}>&times;</button>
+            {onRepaint && <button type="button" className="btn-tiny" onClick={() => onRepaint?.()}>Repaint Portrait</button>}
+            <button className="modal-close" onClick={onClose} aria-label="Close portrait modal">&times;</button>
           </div>
         </div>
         <div className="portrait-modal-body">
@@ -316,10 +342,22 @@ export function PortraitModal({ onClose, onRepaint }) {
                   const trimmed = identityDraft.trim();
                   if (!trimmed) return;
                   dispatch('UPDATE_CHARACTER', { portraitIdentity: trimmed });
-                  onRepaint?.();
+                  onRepaint?.({ portraitIdentity: trimmed });
                 }}
               >
                 Save &amp; Repaint
+              </button>
+              <button
+                type="button"
+                className={`btn-tiny ${matureVisuals ? 'active' : ''}`}
+                onClick={() => {
+                  const next = !matureVisuals;
+                  setMatureVisuals(next);
+                  setComfySettings({ matureVisuals: next });
+                }}
+                title="Toggle 18+ uncensored visual prompt cues for Nova Furry XL"
+              >
+                18+ Art: {matureVisuals ? 'On' : 'Safe'}
               </button>
             </div>
             {activeTransform && (
@@ -339,7 +377,7 @@ export function PortraitModal({ onClose, onRepaint }) {
                       Catalyze → {nextStage.form}
                     </button>
                   )}
-                  <button type="button" className="btn-tiny danger" onClick={purgeForm}>Purge Form (50 gp)</button>
+                  <button type="button" className="btn-tiny danger" onClick={purgeForm} title="High Consecration costs 150 gp + 1 Shard and leaves a faint scar">Purge Rite (150 gp + 1 Shard)</button>
                 </div>
               </div>
             )}

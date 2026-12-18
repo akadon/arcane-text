@@ -181,6 +181,27 @@ export async function deleteSaveRecord(id) {
   });
 }
 
+// Walk one record at a time so opening the menu doesn't retain every
+// campaign history, undo log and illustration in a single getAll result.
+export async function listSaveHeaders() {
+  const header = ({ id, character, savedAt, currentLocation, day, turn, guidedMode }) => ({
+    id, character: { name: character?.name, class: character?.class },
+    savedAt, currentLocation, day, turn, guidedMode,
+  });
+  return dbTx('saves', 'readonly', (store, mem) => {
+    if (mem) return Array.from(mem.values(), header);
+    const entries = [];
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      entries.push(header(cursor.value));
+      cursor.continue();
+    };
+    return entries;
+  });
+}
+
 export async function listSaveRecords(prefix = '') {
   return dbTx('saves', 'readonly', (store, mem) => {
     if (mem) {

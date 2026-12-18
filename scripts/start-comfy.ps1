@@ -18,9 +18,15 @@ if ($listener) {
 }
 
 Set-Location $Comfy
-# Nova Furry XL (SDXL/Illustrious FP16) fits natively on 16 GB VRAM once Qwen4 unloads;
-# ComfyUI's default dynamic VRAM mode runs it at full GPU speed without CPU offloading.
-$vramArgs = if (Test-Path $NovaModel) { @() } else { @('--lowvram') }
-$modeLabel = if (Test-Path $NovaModel) { 'Nova Furry XL default dynamic VRAM' } else { 'legacy Ideogram --lowvram' }
+# Text narration now runs hosted (OpenUncensored + Command Code), leaving the full 16 GB GPU
+# dedicated to ComfyUI. Keep Nova Furry XL resident in VRAM (--highvram) with safe Ada FP16 tensor-core
+# acceleration (--fast fp16_accumulation cublas_ops) for instant warm turns without model reload delays.
+if (Test-Path $NovaModel) {
+    $vramArgs = @('--highvram', '--fast', 'fp16_accumulation', 'cublas_ops')
+    $modeLabel = 'Nova Furry XL dedicated GPU (--highvram + fp16_accumulation/cublas_ops)'
+} else {
+    $vramArgs = @('--lowvram')
+    $modeLabel = 'legacy Ideogram --lowvram'
+}
 Write-Host "[comfy] starting ComfyUI on http://127.0.0.1:8188 ($modeLabel)"
-& $Python main.py --listen 127.0.0.1 --port 8188 @vramArgs --disable-smart-memory --preview-method auto
+& $Python main.py --listen 127.0.0.1 --port 8188 @vramArgs --preview-method auto

@@ -27,12 +27,12 @@ const { STATE_DELIMITER, splitDelimitedReply, PROVIDER_CAPABILITIES } = await se
 const { computeStatePatch, applyStatePatch } = await server.ssrLoadModule('/src/services/patch-undo.js');
 const { createSeededRng, stableStateHash } = await server.ssrLoadModule('/src/services/prng.js');
 const { storeMediaBlob, exportCampaignBundle, buildZipArchive, crc32 } = await server.ssrLoadModule('/src/services/db.js');
-const { derivePositionAndEffect, getEnemyNextIntent, getBossVillainAction, resolveStrainFallout } = await server.ssrLoadModule('/src/services/tactical-open.js');
-const { TRANSFORMATION_TREES, findTransformationStage, getActiveTransformationSummary, getNextStageInTree } = await server.ssrLoadModule('/src/services/transformations.js');
+const { derivePositionAndEffect, getEnemyNextIntent, getBossVillainAction, resolveEnemyTurn, evaluateEnemyMorale, resolveNonLethalDefeat, resolveStrainFallout } = await server.ssrLoadModule('/src/services/tactical-open.js');
+const { TRANSFORMATION_TREES, findTransformationStage, getActiveTransformationSummary, getActiveTransformationBuild, getNextStageInTree } = await server.ssrLoadModule('/src/services/transformations.js');
 const { runFourInSixFactionTurns } = await server.ssrLoadModule('/src/services/factions.js');
-const { getPointcrawlRoutes, rollOverloadedHazardDie } = await server.ssrLoadModule('/src/services/world-graph.js');
-const { salvageShardYield, forgeAffixOnItem, FORGE_AFFIXES, goldToCredits, creditsToGold } = await server.ssrLoadModule('/src/services/salvage-forge.js');
-const { maxGambitSlotsForRank, evaluateCompanionGambit, advanceSimAdventurers } = await server.ssrLoadModule('/src/services/companions.js');
+const { getPointcrawlRoutes, rollOverloadedHazardDie, projectGraphToViewport } = await server.ssrLoadModule('/src/services/world-graph.js');
+const { salvageShardYield, forgeAffixOnItem, FORGE_AFFIXES, goldToCredits, creditsToGold, getSpeciesAttitudeMarketMultiplier } = await server.ssrLoadModule('/src/services/salvage-forge.js');
+const { maxGambitSlotsForRank, evaluateCompanionGambit, executeCompanionGambit, advanceSimAdventurers } = await server.ssrLoadModule('/src/services/companions.js');
 const { buildPrintableChronicleHtml } = await server.ssrLoadModule('/src/services/chronicle-export.js');
 const { buildMinimalPngBytes, buildCharacterCardV3Payload, writeCharacterCardPng, readCharacterCardPng, cardToSimAdventurer } = await server.ssrLoadModule('/src/services/card-interop.js');
 const { validateModPack, applyJsonPatchPack } = await server.ssrLoadModule('/src/services/mod-loader.js');
@@ -41,6 +41,46 @@ const { retrieveRelevantMemories, buildMemoryDocuments } = await server.ssrLoadM
 const { resolveAutoAmbient } = await server.ssrLoadModule('/src/services/ambient.js');
 const { getRestOptions } = await server.ssrLoadModule('/src/services/rest-rules.js');
 const { rollDirectorEvent } = await server.ssrLoadModule('/src/engine/director.js');
+const { narrateStreamWithRetry, narrateStream, buildTurnPrompt, readNarration } = await server.ssrLoadModule('/src/services/ai-narrate.js');
+const { buildChatBody, getConfig, requestRuleTip, reviewInventory } = await server.ssrLoadModule('/src/services/ai-config.js');
+const { buildNovaFurryWorkflow, buildNovaFurryNegativePrompt, buildWorldMapWorkflow, COMFY_QUALITY_PRESETS } = await server.ssrLoadModule('/src/services/comfyui.js');
+const { detectCharacterForm, detectAcquiredGold } = await server.ssrLoadModule('/src/services/narrative-parser.js');
+const { generateShopMagic } = await server.ssrLoadModule('/src/services/item-generator.js');
+const { getMonster } = await server.ssrLoadModule('/src/services/systems.js');
+const { createZoneChemistryState, applyZoneChemistry, tickZoneChemistry, summarizeZoneChemistry } = await server.ssrLoadModule('/src/services/zone-chemistry.js');
+const { createAnatomyGraph, applyAnatomyMutation, computeAveragedLimbAc, compileAnatomyBooruTags } = await server.ssrLoadModule('/src/services/anatomy-graph.js');
+const { createSocialDuel, resolveSocialExchange, getSignatureTraits, getPracticeAffordances } = await server.ssrLoadModule('/src/services/social-duel.js');
+const { buildActionSpec, interpretFreeTextIntent } = await server.ssrLoadModule('/src/services/action-spec.js');
+const { prepareTurnDraft, commitTurnDraft, claimEligibleReward, buildStructuredRecap, buildSpellPreEvents, buildLocalFallbackReply } = await server.ssrLoadModule('/src/engine/turn-engine.js');
+const { buildDawnEvents } = await server.ssrLoadModule('/src/engine/dawn.js');
+const { buildDockClerkOpeningReply, resolveDockClerkGuidedTurn, getClassCylinderClue, DOCK_CLERK_BOUNTY_ID } = await server.ssrLoadModule('/src/engine/dock-clerk-adventure.js');
+const {
+  characterPortraitSignature,
+  generateCharacterPortraitPrompt,
+  generateSceneImagePrompt,
+  currentScenePrompt,
+  proseToBooruTags,
+  inferSpeciesTexture,
+  extractFeralColorCues,
+  sanitizeGmImageTags,
+  finalizePromptTags,
+  buildDuoSubjectConditioning,
+  applyComfyPreset,
+  getComfySettings,
+} = await server.ssrLoadModule('/src/services/media.js');
+const {
+  detectPromptFamily,
+  detectPredictionType,
+  checkLoraCompatibility,
+  adaptPromptForFamily,
+  isFullFeralForm,
+  resolveRenderMode,
+  resolveRenderProfile,
+  pickNextBatchedJob,
+  setModeOverride,
+  resetModeOverrides,
+} = await server.ssrLoadModule('/src/services/render-profiles.js');
+const { castSpell, canCastSpell } = await server.ssrLoadModule('/src/services/spellbook.js');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const rng = createSeededRng(90210);
@@ -531,6 +571,100 @@ test('evolution reducer clamps currencies, strain, ranks, vows, and discoveries'
   assert.equal(s.fallout.length, 0);
 });
 
+test('stop aborts an in-flight stream, discards partial text, and never retries', async () => {
+  const savedFetch = globalThis.fetch;
+  const savedProvider = localStorage.getItem('at_ai_provider');
+  const savedKey = localStorage.getItem('at_ai_key_qwen');
+  const savedBase = localStorage.getItem('at_ai_baseUrl_qwen');
+  localStorage.setItem('at_ai_provider', 'qwen');
+  localStorage.setItem('at_ai_key_qwen', 'test-key');
+  localStorage.setItem('at_ai_baseUrl_qwen', 'http://mock.local/v1/chat/completions');
+  const encoder = new TextEncoder();
+
+  const mockAbortableStream = (fetchCounter) => async (_url, opts = {}) => {
+    assert.equal(_url, '/api/text/openuncensored/v1/chat/completions');
+    assert.equal(opts.headers.Authorization, undefined);
+    assert.ok(!opts.body.includes('test-key'));
+    fetchCounter.count += 1;
+    let sent = false;
+    const body = new ReadableStream({
+      start(controller) {
+        opts.signal?.addEventListener('abort', () => {
+          try {
+            const abortErr = Object.assign(new Error('Aborted'), { name: 'AbortError' });
+            controller.error(abortErr);
+          } catch { /* already closed */ }
+        });
+      },
+      pull(controller) {
+        if (sent) return;
+        sent = true;
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Partial narration"}}]}\n\n'));
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  try {
+    const wrapperCalls = { count: 0 };
+    globalThis.fetch = mockAbortableStream(wrapperCalls);
+    const wrapperResult = await new Promise((resolve) => {
+      let chunks = 0;
+      let doneCalls = 0;
+      let errorMessage = '';
+      let resolveChunk;
+      const chunkSeen = new Promise(r => { resolveChunk = r; });
+      const stream = narrateStreamWithRetry(base(), 'inspect the shrine', {
+        onChunk(_chunk, fullText) {
+          chunks += 1;
+          if (fullText.includes('Partial narration')) resolveChunk?.();
+        },
+        onDone() { doneCalls += 1; },
+        onError(err) { errorMessage = err?.message || String(err); },
+      });
+      (async () => {
+        await Promise.race([chunkSeen, new Promise(r => setTimeout(r, 1500))]);
+        stream.abort();
+        await new Promise(r => setTimeout(r, 100));
+        resolve({ chunks, doneCalls, errorMessage });
+      })();
+    });
+    assert.equal(wrapperResult.chunks, 1);
+    assert.equal(wrapperResult.doneCalls, 0, 'aborted stream called onDone and could commit partial text');
+    assert.match(wrapperResult.errorMessage, /stopped by the player/i);
+    assert.equal(wrapperCalls.count, 1, 'aborted stream should not retry');
+
+    const directCalls = { count: 0 };
+    globalThis.fetch = mockAbortableStream(directCalls);
+    const directResult = await new Promise((resolve) => {
+      let doneCalls = 0;
+      let errorMessage = '';
+      let resolveChunk;
+      const chunkSeen = new Promise(r => { resolveChunk = r; });
+      const stream = narrateStream(base(), 'inspect the shrine', {
+        onChunk(_chunk, fullText) {
+          if (fullText.includes('Partial narration')) resolveChunk?.();
+        },
+        onDone() { doneCalls += 1; },
+        onError(err) { errorMessage = err?.message || String(err); },
+      });
+      (async () => {
+        await Promise.race([chunkSeen, new Promise(r => setTimeout(r, 1500))]);
+        stream.abort();
+        await new Promise(r => setTimeout(r, 100));
+        resolve({ doneCalls, errorMessage });
+      })();
+    });
+    assert.equal(directResult.doneCalls, 0, 'direct abort called onDone');
+    assert.match(directResult.errorMessage, /stopped by the player/i);
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedProvider === null) localStorage.removeItem('at_ai_provider'); else localStorage.setItem('at_ai_provider', savedProvider);
+    if (savedKey === null) localStorage.removeItem('at_ai_key_qwen'); else localStorage.setItem('at_ai_key_qwen', savedKey);
+    if (savedBase === null) localStorage.removeItem('at_ai_baseUrl_qwen'); else localStorage.setItem('at_ai_baseUrl_qwen', savedBase);
+  }
+});
+
 test('patch undo/redo restores random nested state mutations over 150 iterations', () => {
   let current = { a: 1, nested: { x: 1, y: [1, 2] }, list: [{ id: 1 }], name: 'alpha' };
   for (let i = 0; i < 150; i += 1) {
@@ -835,6 +969,938 @@ test('providers, ambient resolution, rest edge cases, and story momentum helpers
   assert.equal(report.missingMainQuest, true);
   const fresh = analyzeStoryMomentum({ ...base(), turn: 1, quests: { active: [{ title: 'First Lead' }], completed: [], failed: [] } });
   assert.equal(fresh.missingMainQuest, false);
+});
+
+test('ComfyUI Nova Furry XL enforces Clip Skip -2, zero-bleed duo conditioning, and 1216x832 World Map workflow', () => {
+  const soloWf = buildNovaFurryWorkflow('anthro kitsune mage', { width: 832, height: 1216, seed: 42 });
+  assert.equal(soloWf[13]?.class_type, 'CLIPSetLastLayer');
+  assert.equal(soloWf[13]?.inputs?.stop_at_clip_layer, -2);
+  assert.deepEqual(soloWf[4]?.inputs?.clip, ['13', 0]);
+  assert.deepEqual(soloWf[5]?.inputs?.clip, ['13', 0]);
+
+  const duoWf = buildNovaFurryWorkflow('2characters, tavern', {
+    width: 1152,
+    height: 896,
+    seed: 77,
+    duoSubjects: {
+      left: 'anthro red fox rogue',
+      right: 'anthro silver wolf knight',
+      leftNeg: 'wolf, grey fur',
+      rightNeg: 'fox, orange fur',
+    },
+  });
+  assert.equal(duoWf[15]?.class_type, 'ConditioningSetArea');
+  assert.equal(duoWf[17]?.class_type, 'ConditioningSetArea');
+  assert.equal(duoWf[18]?.class_type, 'ConditioningCombine');
+  assert.deepEqual(duoWf[8]?.inputs?.positive, ['19', 0]);
+  assert.deepEqual(duoWf[8]?.inputs?.negative, ['25', 0]);
+
+  const mapWf = buildWorldMapWorkflow('', { seed: 99 });
+  assert.equal(mapWf[6]?.inputs?.width, 1216);
+  assert.equal(mapWf[6]?.inputs?.height, 832);
+  assert.equal(mapWf[11], undefined, 'world map should skip hiresFix');
+  assert.equal(mapWf[26], undefined, 'world map should disable PAG');
+  assert.ok(mapWf[5]?.inputs?.text.includes('character') && mapWf[5]?.inputs?.text.includes('text'));
+});
+
+test('ComfyUI RTX 4080 SUPER fine-tuning: PAG, Pixel Lanczos Hi-Res, img2img scale, species textures & duo conditioning', () => {
+  // 1. Pixel Lanczos Hi-Res + PAG + CFGZeroStar
+  const pxWf = buildNovaFurryWorkflow('anthro kitsune rogue', {
+    ...COMFY_QUALITY_PRESETS.balanced,
+    width: 832,
+    height: 1216,
+    seed: 101,
+    cfgZeroStar: true,
+  });
+  assert.equal(pxWf[26]?.class_type, 'PerturbedAttentionGuidance');
+  assert.equal(pxWf[26]?.inputs?.scale, 1.5);
+  assert.equal(pxWf[27]?.class_type, 'CFGZeroStar');
+  assert.equal(pxWf[28]?.class_type, 'VAEDecode');
+  assert.equal(pxWf[29]?.class_type, 'ImageScale');
+  assert.equal(pxWf[29]?.inputs?.upscale_method, 'lanczos');
+  assert.equal(pxWf[29]?.inputs?.width % 64, 0, 'Pixel Hi-Res width should align to 64px SDXL blocks');
+  assert.equal(pxWf[29]?.inputs?.height % 64, 0, 'Pixel Hi-Res height should align to 64px SDXL blocks');
+  assert.equal(pxWf[30]?.class_type, 'VAEEncode');
+  assert.equal(pxWf[12]?.class_type, 'KSampler');
+  assert.deepEqual(pxWf[12]?.inputs?.latent_image, ['30', 0]);
+  assert.equal(pxWf[33]?.class_type, 'ImageScale', 'Locked SSAA downsamples back to exact base canvas dimensions');
+  assert.equal(pxWf[33]?.inputs?.width, 832);
+  assert.equal(pxWf[33]?.inputs?.height, 1216);
+  assert.deepEqual(pxWf[10]?.inputs?.images, ['33', 0]);
+
+  // 2. Img2Img restores native SDXL portrait dimensions via ImageScale node 31
+  const imgWf = buildNovaFurryWorkflow('nine-tail ember kitsune', {
+    width: 832,
+    height: 1216,
+    seed: 101,
+    sourceImageFilename: 'base_kael.webp',
+    denoise: 0.55,
+  });
+  assert.equal(imgWf[31]?.class_type, 'ImageScale');
+  assert.equal(imgWf[31]?.inputs?.width, 832);
+  assert.equal(imgWf[31]?.inputs?.height, 1216);
+  assert.deepEqual(imgWf[7]?.inputs?.pixels, ['31', 0]);
+
+  // 3. Quality preset switching updates ComfyUI settings cleanly
+  const ultraCfg = applyComfyPreset('ultra');
+  assert.equal(ultraCfg.preset, 'ultra');
+  assert.equal(ultraCfg.sampler, 'dpmpp_2m_sde');
+  assert.equal(ultraCfg.hiresMode, 'pixel');
+  applyComfyPreset('balanced');
+  assert.equal(getComfySettings().preset, 'balanced');
+
+  // 4. Species-accurate textures & zero literal BREAK / leather muzzle bleed
+  assert.ok(inferSpeciesTexture('Drakkin').includes('scales'));
+  assert.ok(!inferSpeciesTexture('Drakkin').includes('fur'));
+  assert.ok(inferSpeciesTexture('Aven').includes('feathers'));
+  assert.ok(!inferSpeciesTexture('Aven').includes('fur'));
+
+  const drakkinPrompt = generateCharacterPortraitPrompt({ name: 'Veyra', race: 'Drakkin', class: 'Mage', sex: 'Female' });
+  assert.ok(!drakkinPrompt.includes('detailed fluffy fur'), 'Drakkin must not get fluffy fur');
+  assert.ok(!drakkinPrompt.includes('BREAK'), 'ComfyUI CLIPTextEncode must not receive literal BREAK');
+  assert.ok(drakkinPrompt.includes('standing, upright bipedal'));
+
+  const foxPrompt = generateCharacterPortraitPrompt({ name: 'Kael', race: 'Kitsune', class: 'Rogue', sex: 'Male' });
+  assert.ok(!/\bmuzzle\b/.test(foxPrompt), 'Avoid standalone e621 muzzle tag that spawns leather dog muzzle straps');
+  assert.ok(foxPrompt.includes('fox snout'));
+
+  // 5. Smart negative prompts per species / hybrid stage
+  const elfNeg = buildNovaFurryNegativePrompt(generateCharacterPortraitPrompt({ name: 'Lyra', race: 'Elf', class: 'Ranger', sex: 'Female' }));
+  assert.ok(elfNeg.includes('furry') && !/\bhuman\b/.test(elfNeg), 'Non-furry humanoid should not negate human');
+  const stage1Neg = buildNovaFurryNegativePrompt('1girl, kemonomimi fox-eared adventurer, Elf Rogue');
+  assert.ok(!/\bhuman\b/.test(stage1Neg), 'Stage-1 kemonomimi hybrid should not negate human');
+  const kitsuneNeg = buildNovaFurryNegativePrompt(foxPrompt);
+  assert.ok(kitsuneNeg.includes('leather muzzle') && kitsuneNeg.includes('four ears'));
+
+  // 6. Duo regional conditioning builds non-overlapping negative bleed masks
+  const duo = buildDuoSubjectConditioning(
+    { name: 'Kael', race: 'Kitsune', class: 'Rogue', sex: 'Male', portraitIdentity: 'russet-copper fur' },
+    { name: 'Torin', species: 'Wolfkin', role: 'Knight', coat: 'silver-grey winter pelt' },
+  );
+  assert.ok(duo.left.includes('fox') && duo.right.includes('wolf'));
+  assert.ok(duo.leftNeg.includes('wolf') && duo.rightNeg.includes('fox'));
+  const sameSpeciesDuo = buildDuoSubjectConditioning(
+    { name: 'Kael', race: 'Kitsune', class: 'Rogue' },
+    { name: 'Rina', species: 'Kitsune', role: 'Bard' },
+  );
+  assert.equal(sameSpeciesDuo.leftNeg, undefined, 'Same-species duos should not suppress shared species');
+
+  // 7. Extra scene context (timeOfDay, combat, zoneChemistry, scalie wet surface)
+  const chemTags = proseToBooruTags('Lightning arcs across rain-slick stone.', 'Helios-9 Arcology', 'rain', 'Drakkin', {
+    timeOfDay: 'night',
+    combat: { active: true, threatId: 'chrome_nanite_bloom' },
+    zoneChemistry: { Near: { surface: 'fire', cloud: 'electric' } },
+  });
+  assert.ok(chemTags.includes('wet scales') && !chemTags.includes('wet fur'));
+  assert.ok(chemTags.includes('blazing flames') && chemTags.includes('crackling blue lightning arcs'));
+  assert.ok(chemTags.includes('glowing hex aura'));
+  const sceneNoBreak = generateSceneImagePrompt('Sparks fly.', 'Veyra', 'Helios-9 Arcology', 'clear', undefined, 'Drakkin');
+  assert.ok(!sceneNoBreak.includes('BREAK'));
+});
+
+test('Multi-model render-profiles router, prompt families, queue batching & full-feral quadruped fixes work cleanly', () => {
+  // 1. Prompt family detection & tag preamble swapping
+  assert.equal(detectPromptFamily('novaFurryXL_ilV180A.safetensors'), 'illustrious');
+  assert.equal(detectPromptFamily('noobaiXL_v11.safetensors'), 'illustrious');
+  assert.equal(detectPromptFamily('ponyDiffusionV6XL.safetensors'), 'pony');
+  assert.equal(detectPromptFamily('juggernautXL_ragnarok.safetensors'), 'sdxl');
+
+  const ponyAdapted = adaptPromptForFamily('masterpiece, best quality, absurdres, newest, 1boy, fox rogue', 'pony');
+  assert.ok(ponyAdapted.startsWith('score_9, score_8_up, score_7_up, score_6_up, source_furry'));
+  assert.ok(ponyAdapted.includes('1boy, fox rogue') && !ponyAdapted.includes('newest'));
+
+  // 2. Render mode detection & per-mode checkpoint/LoRA routing
+  assert.equal(isFullFeralForm('red fox'), true);
+  assert.equal(isFullFeralForm('half-fox beastfolk'), false);
+  assert.equal(resolveRenderMode({ kind: 'world_map' }), 'world_map');
+  assert.equal(resolveRenderMode({ kind: 'portrait', form: 'red fox' }), 'feral');
+  assert.equal(resolveRenderMode({ kind: 'scene', hasDuo: true }), 'duo');
+  assert.equal(resolveRenderMode({ kind: 'scene', location: 'Helios-9 Arcology' }), 'scifi');
+
+  resetModeOverrides();
+  setModeOverride('feral', { checkpoint: 'ponyDiffusionV6XL.safetensors', loraName: 'feral_anatomy.safetensors' });
+  const feralProfile = resolveRenderProfile({ kind: 'portrait', form: 'red fox' }, getComfySettings());
+  assert.equal(feralProfile.mode, 'feral');
+  assert.equal(feralProfile.checkpoint, 'ponyDiffusionV6XL.safetensors');
+  assert.equal(feralProfile.promptFamily, 'pony');
+  assert.equal(feralProfile.cfg, 6.0, 'Secondary Pony checkpoint should adopt Pony native CFG');
+  assert.equal(feralProfile.useImg2Img, false, 'Full-feral Stage 3 must not inherit vertical bipedal img2img');
+  assert.equal(feralProfile.width, 832, 'by_slot locks all portraits (including feral) to exact 832x1216');
+  assert.equal(feralProfile.height, 1216);
+  const feralSceneProfile = resolveRenderProfile({ kind: 'scene', form: 'red fox' }, getComfySettings());
+  assert.equal(feralSceneProfile.width, 1152);
+  assert.equal(feralSceneProfile.height, 896);
+  const squareLockProfile = resolveRenderProfile({ kind: 'portrait', form: 'Kitsune' }, { ...getComfySettings(), resolutionLock: 'square' });
+  assert.equal(squareLockProfile.width, 1024);
+  assert.equal(squareLockProfile.height, 1024);
+
+  // 3. A/B raw baseline diagnostic disables PAG & Hi-Res
+  const abProfile = resolveRenderProfile({ mode: 'default', diagnosticBaseline: true }, getComfySettings());
+  assert.equal(abProfile.pagScale, 0);
+  assert.equal(abProfile.hiresFix, false);
+  resetModeOverrides();
+
+  // 4. Same-checkpoint queue batching avoids VRAM checkpoint thrashing
+  const q = [
+    { id: 'j1', kind: 'scene', checkpoint: 'ponyDiffusionV6XL.safetensors' },
+    { id: 'j2', kind: 'scene', checkpoint: 'novaFurryXL_ilV180A.safetensors' },
+    { id: 'j3', kind: 'portrait', checkpoint: 'novaFurryXL_ilV180A.safetensors' },
+  ];
+  assert.equal(pickNextBatchedJob(q, 'novaFurryXL_ilV180A.safetensors').id, 'j3', 'Batches resident checkpoint first, portrait prioritized');
+  assert.equal(pickNextBatchedJob(q, 'ponyDiffusionV6XL.safetensors').id, 'j1', 'Batches resident Pony checkpoint before switching');
+
+  // 5. Full-feral prompt strips humanoid clothing & suppresses anthro/bipedal in negatives
+  assert.equal(extractFeralColorCues('short auburn hair, amber eyes, emerald green hooded cloak, boots, white-tipped tail'), 'amber eyes, white-tipped tail');
+  const feralPrompt = generateCharacterPortraitPrompt({
+    name: 'Rowan',
+    race: 'Human',
+    class: 'Ranger',
+    sex: 'Male',
+    form: 'red fox',
+    portraitIdentity: 'short auburn hair, amber eyes, emerald green hooded cloak, boots',
+  });
+  assert.ok(feralPrompt.includes('(feral:1.4)') && feralPrompt.includes('(quadruped:1.4)'));
+  assert.ok(!/cloak|boots|adventure attire|anthro|standing, upright bipedal/i.test(feralPrompt));
+  const feralNeg = buildNovaFurryNegativePrompt(feralPrompt);
+  assert.ok(feralNeg.includes('(anthro:1.5)') && feralNeg.includes('(bipedal:1.5)') && feralNeg.includes('clothes'));
+
+  // 6. GM imageTags sanitizer: underscores->spaces, stray weight strip, dedup, feral/duo & framing conflict resolution
+  const cleanedTags = sanitizeGmImageTags('red_fox, Red Fox, (amber_eyes:1.9), muzzle, score_9, source_furry, hooded cloak, standing, close-up', { feralMode: true });
+  assert.ok(cleanedTags.includes('red fox') && cleanedTags.includes('amber eyes 1.9'));
+  assert.ok(cleanedTags.includes('score_9') && cleanedTags.includes('source_furry'), 'Preserve Pony score/source underscores');
+  assert.ok(cleanedTags.includes('snout') && !/\bmuzzle\b/.test(cleanedTags), 'Rewrite bare muzzle tag to snout');
+  assert.ok(!/cloak|standing/i.test(cleanedTags), 'Strip feral-conflicting humanoid tags');
+  assert.equal(cleanedTags.match(/red fox/gi)?.length, 1, 'Deduplicate case-insensitively');
+
+  const duoClean = sanitizeGmImageTags('solo, tavern_hearth, warm_glow', { hasDuo: true });
+  assert.ok(!/\bsolo\b/i.test(duoClean) && duoClean.includes('tavern hearth'));
+
+  const framingMerged = finalizePromptTags(['masterpiece, full body, amber eyes', 'close-up, Amber Eyes, lantern glow'], { explicitTags: 'close-up' });
+  assert.ok(framingMerged.includes('close-up') && !framingMerged.includes('full body'), 'GM close-up overrides static full body');
+  assert.equal(framingMerged.match(/amber eyes/gi)?.length, 1);
+
+  // 7. v-prediction detection, ModelSamplingDiscrete node 32, extraNegativePrompt & LoRA family mismatch guard
+  assert.equal(detectPredictionType('noobaiXL_vpred_1.0.safetensors'), 'v_prediction');
+  assert.equal(detectPredictionType('novaFurryXL_ilV180A.safetensors'), 'epsilon');
+  const vpredWf = buildNovaFurryWorkflow('anthro kitsune', { predictionType: 'v_prediction', extraNegativePrompt: 'rain, fog' });
+  assert.equal(vpredWf[32]?.class_type, 'ModelSamplingDiscrete');
+  assert.equal(vpredWf[32]?.inputs?.sampling, 'v_prediction');
+  assert.equal(vpredWf[32]?.inputs?.zsnr, true);
+  assert.ok(vpredWf[5]?.inputs?.text.includes('rain, fog'));
+
+  const mismatch = checkLoraCompatibility('pony_fluffy_style_pdxl.safetensors', 'novaFurryXL_ilV180A.safetensors');
+  assert.equal(mismatch.compatible, false);
+  assert.ok(mismatch.warning.includes('Pony'));
+  const match = checkLoraCompatibility('furry_painterly_ilxl.safetensors', 'noobaiXL_eps_1.1.safetensors');
+  assert.equal(match.compatible, true);
+
+  // 8. GM delta imageMode, imageChanged: false, imageNegTags & persistent history imageTags
+  const delta = sanitizeStateDelta({
+    imageTags: 'amber_eyes, tavern_lantern, close-up',
+    imageMode: 'scifi',
+    imageChanged: false,
+    imageNegTags: 'snow, winter',
+  });
+  assert.equal(delta.imageMode, 'scifi');
+  assert.equal(delta.imageChanged, false);
+  assert.equal(delta.imageNegTags, 'snow, winter');
+
+  const st = base();
+  const prep = prepareTurnDraft({ committedState: st, command: 'talk to the broker quietly' });
+  const reply = 'The broker leans across the brass counter.\n```json\n{"imageTags":"brass_counter, close-up, warm_lantern","imageMode":"default","imageChanged":false,"imageNegTags":"snow","choices":[{"label":"Ask price","command":"ask the price","check":"persuasion"},{"label":"Inspect seal","command":"inspect the seal","check":"investigation"},{"label":"Step outside","command":"step outside","check":"perception"}]}\n```';
+  const committed = commitTurnDraft({ draft: prep.draft, rawReply: reply });
+  assert.equal(committed.imageChanged, false);
+  assert.equal(committed.imageMode, 'default');
+  assert.equal(committed.imageNegTags, 'snow');
+  const savedNarration = [...committed.committedState.history].reverse().find(h => h.type === 'narration');
+  assert.equal(savedNarration.imageTags, 'brass_counter, close-up, warm_lantern');
+  const promptFromState = currentScenePrompt(committed.committedState);
+  assert.ok(promptFromState.includes('brass counter') && promptFromState.includes('close-up'));
+
+  const edited = reducer(committed.committedState, {
+    type: 'UPDATE_LAST_NARRATION_IMAGE_TAGS',
+    payload: { imageTags: 'amber eyes, moonlight', imageMode: 'feral' },
+  });
+  const editedEntry = [...edited.history].reverse().find(h => h.type === 'narration');
+  assert.equal(editedEntry.imageTags, 'amber eyes, moonlight');
+  assert.equal(editedEntry.imageMode, 'feral');
+});
+
+test('Hosted streams ignore reasoning, reject incomplete replies and isolate rules tips', async () => {
+  const sse = body => new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  const first = 'data:{"choices":[{"delta":{"reasoning_content":"hidden"}}]}\r\ndata: {"choices":[{"delta":{"content":"Dawn 🌄"}}]}\n';
+  assert.equal((await readNarration(sse(first + 'data: [DONE]'))).text, 'Dawn 🌄');
+  await assert.rejects(readNarration(sse(first)), /interrupted/);
+  await assert.rejects(readNarration(sse(first + 'data: {"choices":[{"finish_reason":"length"}]}')), /did not finish/);
+  await assert.rejects(readNarration(sse(first + 'data: {"error":{}}\n')), /interrupted/);
+  const savedFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, '/api/text/tip');
+      assert.equal(opts.body, '{"topic":"combat"}');
+      return Response.json({ provider: 'commandcode', content: 'Use cover.' });
+    };
+    assert.equal(await requestRuleTip('combat'), 'Use cover.');
+  } finally { globalThis.fetch = savedFetch; }
+});
+
+test('Gear advice uses visible stats only, validates the selected item and never changes the pack', async () => {
+  const savedFetch = globalThis.fetch;
+  const gear = {
+    hp: 9, maxHp: 18, history: ['private story'],
+    items: [{ id: 'secret', name: 'private label', description: 'private description', type: 'consumable', stats: { healing: 8 } },
+      { id: 'secret-curse', type: 'weapon', identified: false, name: 'private relic', stats: { damage: 18 } }],
+  };
+  const initial = JSON.stringify(gear);
+  let picked = 1;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, '/api/text/inventory');
+      assert.doesNotMatch(opts.body, /private|secret|weapon|damage/);
+      assert.equal(JSON.parse(opts.body).items[0].stats.healing, 8);
+      return Response.json({ provider: 'commandcode', content: JSON.stringify({ item: picked, advice: 'Heal now.', gold: 5000 }) });
+    };
+    assert.deepEqual(await reviewInventory(gear), { index: 0, advice: 'Heal now.' });
+    picked = 3;
+    await assert.rejects(reviewInventory(gear), /No matching item/);
+    assert.equal(JSON.stringify(gear), initial);
+  } finally { globalThis.fetch = savedFetch; }
+});
+
+test('multi-turn KV prompt keeps system message frozen, emits alternating turns, and omits local-only controls', () => {
+  const s1 = base();
+  s1.history = [
+    { type: 'action', text: 'enter the Bronze Guild Hall', turn: 1 },
+    { type: 'narration', text: 'Lanterns glow above oak counters.\n```json\n{"gold":10}\n```', turn: 1 },
+  ];
+  s1.inventory = [{ id: 'i1', name: 'Iron Dagger', identified: true }];
+  s1.quests = { active: [{ title: 'Track the Fox Shrine', objectives: [{ text: 'Scout West Gate', done: false }] }], completed: [], failed: [] };
+  const t1 = buildTurnPrompt(s1, 'question the guild clerk');
+
+  const s2 = clone(s1);
+  s2.turn = 14;
+  s2.day = 4;
+  s2.character.hp = 6;
+  s2.currentLocation = 'Helios-9 Arcology';
+  const t2 = buildTurnPrompt(s2, 'scan the neon checkpoint');
+
+  assert.equal(t1.messages[0].role, 'system');
+  assert.equal(t1.messages[0].content, t2.messages[0].content, 'system prefix must stay byte-identical across HP/turn/location shifts');
+  assert.ok(t1.messages.length >= 4, `expected multi-turn messages, got ${t1.messages.length}`);
+  assert.equal(t1.messages[1].role, 'user');
+  assert.equal(t1.messages[2].role, 'assistant');
+  assert.equal(t1.messages[2].content.includes('```json'), false, 'assistant history must strip JSON blocks');
+  const lastUser = t1.messages[t1.messages.length - 1].content;
+  assert.ok(lastUser.includes('Iron Dagger'));
+  assert.ok(lastUser.includes('Track the Fox Shrine'));
+  assert.equal(t1.messages[0].content.includes('"Yes, and"'), false, 'anti-sycophancy should replace Yes, and directive');
+
+  const hostedBody = buildChatBody(getConfig(), { messages: t1.messages, stream: true });
+  assert.equal(hostedBody.stream, true);
+  for (const local of ['dry_multiplier', 'min_p', 'cache_prompt', 'id_slot', 'chat_template_kwargs']) {
+    assert.equal(hostedBody[local], undefined);
+  }
+});
+
+test('gameplay truth: gold fallback, enemy intercept & morale cascades, safe shops, SRD aliases, and reducer sync', () => {
+  assert.equal(detectAcquiredGold('The captain hands you 25 gold pieces for the scout report.'), 25);
+  assert.equal(detectAcquiredGold('The blade costs 50 gold and the toll is 10 gp.'), 0);
+  assert.equal(detectCharacterForm('A wild red fox darts across the mossy lane, tail flashing.', ''), null);
+
+  // Safe city shop magic items never carry hidden curses
+  const shopRng = createSeededRng(777);
+  const stock = generateShopMagic(5, 12, shopRng);
+  assert.equal(stock.every(it => it.identified === true && !it.curse), true);
+
+  // Backwards-compatible SRD monster aliases
+  assert.equal(getMonster('displacer_beast')?.name, 'Mirage Panther');
+  assert.equal(getMonster('mind_flayer')?.name, 'Mind Leech');
+  assert.equal(getMonster('beholder')?.name, 'Gaze Tyrant');
+
+  // Vanguard Intercept Strike mitigation + combat.playerHp sync + day marker stamping
+  const combatState = {
+    ...base(),
+    armorClass: 10,
+    companions: [{ name: 'Bram', role: 'vanguard', gambits: [{ action: 'Intercept Strike' }] }],
+    combat: { active: true, playerHp: 30, enemies: [{ id: 'e1', name: 'Goblin', cr: 1, hp: 10, maxHp: 10, ac: 12 }] },
+  };
+  const enemyTurn = resolveEnemyTurn(combatState, { label: 'Strike 7 dmg' }, () => 0.9);
+  assert.ok(enemyTurn && enemyTurn.totalDamage >= 1);
+  assert.ok(enemyTurn.summary.includes('Bram'));
+
+  const morale = evaluateEnemyMorale([{ id: 'e2', name: 'Bandit', cr: 1, hp: 3, maxHp: 12, morale: 'steady' }], 1, () => 0.05);
+  assert.equal(morale.enemies[0].morale, 'wavering');
+
+  const defeat = resolveNonLethalDefeat(combatState.combat, combatState);
+  assert.equal(defeat.hp, 1);
+  assert.ok(defeat.narrativeHook.length > 10);
+
+  let s = reducer(combatState, { type: 'DAMAGE_CHARACTER', payload: { amount: 6 } });
+  assert.equal(s.character.hp, 24);
+  assert.equal(s.combat.playerHp, 24);
+  s = reducer(s, { type: 'ADJUST_CORRUPTION', payload: { delta: 4, churchNotorietyDelta: 2 } });
+  assert.equal(s.corruption.level, 4);
+  assert.equal(s.corruption.churchNotoriety, 2);
+  s = reducer(s, { type: 'INCREMENT_DAY' });
+  s = reducer(s, { type: 'ADD_DAY_BREAK_MARKER' });
+  assert.equal(s.history[s.history.length - 1].day, 2);
+
+  const morphBuild = getActiveTransformationBuild({ form: 'fox-eared adventurer' });
+  assert.ok(morphBuild && morphBuild.lineName && morphBuild.boon && morphBuild.flaw);
+});
+
+test('furry world depth & Pass-4 engines: Church/enclaves, Zone Chemistry, Anatomy Graph, and Social Duel', () => {
+  const world = buildOpenWorld(2026);
+  assert.ok(world.factions.some(f => f.name === 'Order of the Unblemished Sun'));
+  assert.ok(world.worldGraph.nodes['Highcrown Bastion']);
+  assert.ok(world.worldGraph.nodes['Fanghearth Warren']);
+
+  const kitsune = { race: 'Kitsune', form: '' };
+  assert.ok(getSpeciesAttitudeMarketMultiplier('purist_human', kitsune) > 1.0);
+  assert.ok(getSpeciesAttitudeMarketMultiplier('beastfolk_welcoming', kitsune) < 1.0);
+
+  // Corruption choices appear when corruption >= 3
+  const corruptState = { ...base(), corruption: { level: 4, churchNotoriety: 1, scars: [] } };
+  const corruptChoices = fallbackActionChoices(corruptState, 'A sealed corridor hums ahead.');
+  assert.equal(corruptChoices.length, 3);
+
+  // Zone Chemistry: oil + fire -> explosion + fire surface + smoke cloud, decays over turns
+  let chem = createZoneChemistryState();
+  chem = applyZoneChemistry(chem, 'near', 'oil').state;
+  const react = applyZoneChemistry(chem, 'near', 'fire');
+  assert.equal(react.reaction?.id, 'ignite_volatile');
+  assert.equal(react.state.near.surface, 'fire');
+  assert.equal(react.state.near.cloud, 'smoke');
+  assert.ok(summarizeZoneChemistry(react.state).includes('NEAR:'));
+  const decayed = tickZoneChemistry(tickZoneChemistry(tickZoneChemistry(react.state)));
+  assert.equal(decayed.near.surface, null);
+
+  // Anatomy Graph: averaged multi-limb AC & deterministic booru tag compilation
+  let graph = createAnatomyGraph({ race: 'Kitsune', coatDescription: 'russet fur' });
+  graph = applyAnatomyMutation(graph, { id: 'ember_wings', addPart: { id: 'wings', slot: 'back', label: 'ember wings' }, tags: ['fiery wings'], acBonus: 1, scar: 'silver cheek scar' });
+  const limbAc = computeAveragedLimbAc(graph, { chest: { armorBase: 14, identified: true } }, 2);
+  assert.ok(limbAc >= 14 && limbAc <= 19, `unexpected averaged limb AC: ${limbAc}`);
+  const booru = compileAnatomyBooruTags(graph, { formTags: ['fox ears'] });
+  assert.ok(booru.includes('fox') && booru.includes('fiery wings') && booru.includes('silver cheek scar'));
+
+  // Formal Social Duel: Resolve wall + 3-exchange resolution + signature traits + Versu affordances
+  let duel = createSocialDuel({
+    opponent: 'Inquisitor Vance',
+    practice: 'GuildHearing',
+    highStakesDemand: true,
+    activeForm: 'fox-eared adventurer',
+  });
+  assert.equal(duel.resolveWall, 8, 'high-stakes demand without revealed major intimacy must raise +8 Resolve wall');
+  assert.ok(duel.parasites.some(p => p.id === 'playful_mischief'));
+  duel = resolveSocialExchange(duel, 'instill', { playerBonus: 5, random: () => 0.7 });
+  assert.equal(duel.resolveWall, 0, 'instilling an intimacy should crack the Resolve wall');
+  duel = resolveSocialExchange(duel, 'feint', { playerBonus: 6, random: () => 0.8 });
+  if (duel.active) duel = resolveSocialExchange(duel, 'press_point', { playerBonus: 6, random: () => 0.8 });
+  assert.equal(duel.active, false);
+  assert.ok(duel.outcome?.winner && duel.outcome?.compromise);
+  assert.equal(getSignatureTraits({ merciful_ruthless: 17, honest_cunning: 3 }).length, 2);
+  assert.ok(getPracticeAffordances('GuildHearing', { has_evidence: true }).length === 3);
+});
+
+test('theplan §2A: transactional turn drafts discard cleanly on cancel and commit atomically once', () => {
+  const start = {
+    ...base(),
+    character: { ...base().character, class: 'Mage', stats: { str: 8, dex: 14, con: 12, int: 18, wis: 12, cha: 10 } },
+    resources: { gold: 80, rations: 4, torches: 2 },
+    spellSlots: { level1: { used: 0, max: 2 } },
+    knownSpells: [{ name: 'Magic Missile', level: 1, prepared: true }],
+    inventory: [{ id: 'pot_1', name: 'Healing Potion', type: 'consumable', stats: { healing: 8 }, identified: true }],
+  };
+  const snapshotBefore = JSON.stringify(start);
+
+  // 1. Travel to Helios-9 held strictly in draft -> discarding leaves committedState untouched
+  const travelPrep = prepareTurnDraft({ committedState: start, command: 'travel to Helios-9 Arcology' });
+  assert.equal(travelPrep.ok, true);
+  assert.equal(travelPrep.draft.draftState.currentLocation, 'Helios-9 Arcology');
+  assert.ok(travelPrep.draft.draftState.resources.gold < 80, 'draft should compute charter toll');
+  assert.equal(JSON.stringify(start), snapshotBefore, 'cancelled travel draft must NOT mutate committedState');
+
+  // 2. Spell cast held strictly in draft -> discarding preserves spell slots
+  const spellBuilt = buildSpellPreEvents(start, 'Magic Missile', 1, { castSpell, canCastSpell });
+  assert.equal(spellBuilt.ok, true);
+  const spellPrep = prepareTurnDraft({ committedState: start, command: 'cast Magic Missile', options: { preEvents: spellBuilt.preEvents, skipChecks: true, skipTravel: true } });
+  assert.equal(spellPrep.draft.draftState.spellSlots.level1.used, 1);
+  assert.equal(start.spellSlots.level1.used, 0, 'cancelled spell draft must NOT spend slots');
+
+  // 3. Retry with same draft preserves exact dice roll & commits ONCE
+  const checkPrep = prepareTurnDraft({ committedState: start, command: 'inspect the runes', options: { fixedNatural: 14 } });
+  assert.equal(checkPrep.draft.check.natural, 14);
+  const localReply = buildLocalFallbackReply(checkPrep.draft);
+  const committed = commitTurnDraft({ draft: checkPrep.draft, rawReply: localReply });
+  assert.equal(committed.committedState.turn, 1);
+  assert.equal(committed.committedState.undoStack.length, 1);
+  assert.equal(committed.committedState.patchTimeline.length, 1);
+  assert.ok(committed.committedState.sessionRecap.includes('Aurelia Crossing'));
+});
+
+test('A turn preserves art that arrived mid-stream and handles declared finds once locally', () => {
+  const start = { ...base(), inventory: [], guidedMode: false };
+  const prep = prepareTurnDraft({ committedState: start, command: 'inspect the table', options: { skipDirector: true } });
+  const reply = 'You find a brass key.\n' + STATE_DELIMITER + '\n{"items":["brass key","a brass key"]}';
+  const turn = commitTurnDraft({ draft: prep.draft, rawReply: reply });
+  const painted = reducer(start, { type: 'ADD_SCENE_ILLUSTRATION', payload: { id: 'one', url: '/comfy/view', turn: 0 } });
+  const next = reducer(painted, { type: 'COMMIT_TURN_STATE', payload: { state: turn.committedState } });
+  assert.equal(next.sceneIllustrations.at(-1).id, 'one');
+  assert.equal(next.inventory.filter(i => i.name.toLowerCase() === 'brass key').length, 1);
+  assert.equal(next.turn, start.turn + 1);
+});
+
+test('theplan §2B: unified ActionSpecs preserve exact skill/modifier/DC and intent parser handles multi-step, free, and stale actions', () => {
+  const mage = {
+    ...base(),
+    turn: 0,
+    proficiencyBonus: 2,
+    skillProficiencies: ['arcana', 'investigation'],
+    character: { ...base().character, class: 'Mage', stats: { str: 8, dex: 12, con: 12, int: 18, wis: 12, cha: 14 } },
+  };
+  const choices = buildActionChoices([
+    { label: 'Inspect the warded cylinder', command: 'examine the humming chrome cylinder for rift energy', check: 'arcana', dc: 20 },
+    { label: 'Question the courier', command: 'question the fox-eared courier about the cylinder', check: 'persuasion', dc: 14 },
+    { label: 'Slip past the watch', command: 'slip down the alley behind the wharf', check: 'stealth', dc: 13 },
+  ], mage, 'A courier drops a humming cylinder.');
+  mage.actionChoices = choices;
+
+  const cylSpec = choices[0];
+  assert.equal(cylSpec.skill, 'arcana');
+  assert.equal(cylSpec.modifier, 6);
+  assert.ok(cylSpec.oddsLabel.includes('Arcana +6'));
+
+  // Clicking cylinder choice by actionId with fixed d20=15 vs DC 20 MUST roll Arcana +6 = 21 (Success), NEVER Investigation +4
+  const prepCyl = prepareTurnDraft({
+    committedState: mage,
+    command: cylSpec.command,
+    options: { actionId: cylSpec.id, fixedNatural: 15 },
+  });
+  assert.equal(prepCyl.ok, true);
+  assert.equal(prepCyl.draft.check.skill, 'arcana');
+  assert.equal(prepCyl.draft.check.modifier, 6);
+  assert.equal(prepCyl.draft.check.total, 21);
+  assert.equal(prepCyl.draft.check.success, true);
+
+  // Stale actionId rejected after turn advances
+  const stale = prepareTurnDraft({
+    committedState: { ...mage, turn: 1 },
+    command: cylSpec.command,
+    options: { actionId: cylSpec.id, actionSpec: cylSpec },
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.stale, true);
+
+  // Free-text intent accuracy
+  const contact = interpretFreeTextIntent('track down a contact from the Silver Concord', mage);
+  assert.equal(contact.skill, 'persuasion', `expected persuasion for contact, got ${contact.skill}`);
+
+  const drawStrike = interpretFreeTextIntent('Draw my sword and attack', mage);
+  assert.equal(drawStrike.checkKind, 'attack');
+  assert.equal(drawStrike.followUpIntents.length, 0);
+
+  const chain = interpretFreeTextIntent('Pick the lock, empty the chest and flee', mage);
+  assert.equal(chain.skill, 'sleight_of_hand');
+  assert.equal(chain.followUpIntents.length, 2);
+
+  const gesture = interpretFreeTextIntent('smile and nod', mage);
+  assert.equal(gesture.checkKind, 'free');
+  assert.equal(gesture.modifier, null);
+});
+
+test('theplan §2C: closed reward, combat XP, defeated-foe, peaceful damage, and quoted-gold loopholes', () => {
+  const s0 = { ...base(), resources: { gold: 10, rations: 3, torches: 2 } };
+
+  // Empty scene refuses unrestricted loot minting
+  const emptyClaim = claimEligibleReward(s0);
+  assert.equal(emptyClaim.ok, false);
+  assert.equal(s0.resources.gold, 10);
+
+  // Eligible reward claims ONCE and refuses second claim
+  const withCache = reducer(s0, {
+    type: 'REGISTER_REWARD',
+    payload: { id: 'dock_crate_1', label: 'Berth 4 Lockbox', location: 'Aurelia Crossing', gold: 25, items: [] },
+  });
+  const firstClaim = claimEligibleReward(withCache);
+  assert.equal(firstClaim.ok, true);
+  assert.equal(firstClaim.state.resources.gold, 35);
+  const secondClaim = claimEligibleReward(firstClaim.state);
+  assert.equal(secondClaim.ok, false);
+
+  // Combat victory pays XP ONCE even if model emits xp: 500, and slain foe cannot strike back
+  const combatState = {
+    ...s0,
+    xp: 0,
+    character: { ...s0.character, hp: 30, maxHp: 30, stats: { str: 18, dex: 14, con: 14, int: 10, wis: 12, cha: 10 } },
+    equipment: { mainhand: { id: 'sw1', name: 'Longsword', damageDie: '1d8', stats: { damage: 4 }, identified: true } },
+    combat: {
+      id: 'cmb_single_xp',
+      active: true,
+      round: 1,
+      escalation: 0,
+      enemies: [{ id: 'e1', name: 'Dock Cutthroat', hp: 4, maxHp: 12, ac: 10, cr: 1, attackBonus: 12, damage: '2d8+4', defeated: false }],
+      nextIntent: { icon: '⚔', label: 'Strike 10 dmg' },
+    },
+  };
+  const attackPrep = prepareTurnDraft({
+    committedState: combatState,
+    command: 'strike the cutthroat with my sword',
+    options: { fixedNatural: 18, skipDirector: true },
+  });
+  assert.equal(attackPrep.draft.preResolvedPlayerHit?.defeated, true, 'player strike should defeat 4 HP foe');
+  assert.equal(attackPrep.draft.resolvedEnemyTurn, null, 'defeated foe must NOT strike back');
+  const victoryRes = commitTurnDraft({
+    draft: attackPrep.draft,
+    rawReply: 'The cutthroat drops at your feet.\n```json\n{"xp":500,"combatEnd":true}\n```',
+  });
+  assert.equal(victoryRes.committedState.xp, 35, 'combat victory must pay 35 XP once, ignoring model xp:500');
+  assert.equal(victoryRes.committedState.character.hp, 30, 'slain foe must deal 0 damage');
+
+  // Peaceful scene blocks unverified playerDamage and nearDeath HP slashes
+  const peacePrep = prepareTurnDraft({ committedState: s0, command: 'smile and nod', options: { skipDirector: true } });
+  const peaceRes = commitTurnDraft({
+    draft: peacePrep.draft,
+    rawReply: 'The merchant chuckles.\n```json\n{"playerDamage":12,"nearDeath":"a sudden sneeze"}\n```',
+  });
+  assert.equal(peaceRes.committedState.character.hp, 30, 'peaceful scene must reject unverified playerDamage and nearDeath damage');
+
+  // Quoted, hypothetical, and NPC-to-NPC gold mentions never mint gold
+  assert.equal(detectAcquiredGold('"I will pay you 20 gold if you bring the box," Halden says.'), 0);
+  assert.equal(detectAcquiredGold('The clerk promised 50 gold pieces once the ship arrives.'), 0);
+  assert.equal(detectAcquiredGold('The merchant paid the guard 15 gold for a pass.'), 0);
+  assert.equal(detectAcquiredGold('The steel dagger costs 40 gp on the counter.'), 0);
+  assert.equal(detectAcquiredGold('You pocket 18 gold coins from the pouch.'), 18);
+});
+
+test('theplan §2D: unified dawn event (DAY_BREAK, night->morning, buildDawnEvents) & v8 save migration', () => {
+  const duskState = {
+    ...base(),
+    day: 1,
+    timeOfDay: 'night',
+    character: { ...base().character, hp: 14, maxHp: 30 },
+    resources: { gold: 50, rations: 3, torches: 2 },
+  };
+  const dawnPrep = prepareTurnDraft({ committedState: duskState, command: 'watch the eastern sky brighten', options: { skipDirector: true, skipChecks: true } });
+  const implicitDawn = commitTurnDraft({
+    draft: dawnPrep.draft,
+    rawReply: 'Dawn breaks over Aurelia Crossing.\n```json\n{"timeOfDay":"morning"}\n```',
+  });
+  assert.equal(implicitDawn.committedState.day, 2);
+  assert.equal(implicitDawn.committedState.resources.rations, 2, 'night->morning dawn must consume daily rations');
+  assert.equal(implicitDawn.committedState.character.hp, 14, 'dawn must NOT grant free Long Rest HP');
+  assert.equal(implicitDawn.committedState.flags.factions_ticked_day, 2);
+
+  // buildDawnEvents idempotently produces day & world ticks
+  const { events: dawnEvs } = buildDawnEvents(duskState, { includeWorldTick: true });
+  assert.ok(dawnEvs.some(e => e.type === 'INCREMENT_DAY'));
+  assert.ok(dawnEvs.some(e => e.type === 'CONSUME_RESOURCES'));
+
+  // Pre-plan v8 save missing new fields migrates cleanly and idempotently
+  const legacyV8 = Store._pack(duskState);
+  delete legacyV8.claimedRewards;
+  delete legacyV8.availableRewards;
+  delete legacyV8.npcRefusals;
+  delete legacyV8.bodyAnatomy;
+  delete legacyV8.campaignId;
+  delete legacyV8.guidedMode;
+  const restoredA = Store.restore(Store.migrate(legacyV8), []);
+  const restoredB = Store.restore(Store.migrate(Store._pack(restoredA)), []);
+  assert.deepEqual(restoredA.claimedRewards, {});
+  assert.deepEqual(restoredA.npcRefusals, {});
+  assert.equal(stableStateHash({ ...restoredA, undoStack: [], patchTimeline: [] }), stableStateHash({ ...restoredB, undoStack: [], patchTimeline: [] }));
+});
+
+test('Continue keeps the full chronicle in IndexedDB and bounds the browser fallback', async () => {
+  const campaign = base();
+  campaign.history = Array.from({ length: 427 }, (_, turn) => ({ type: 'narration', text: `Turn ${turn}` }));
+  await Store.saveAsync('Long chronicle', 'auto', campaign);
+  const copy = Store.load('Long chronicle', 'auto');
+  assert.equal(copy.history.length, 300);
+  assert.equal(copy.archivedHistoryCount, 127);
+  const saved = await Store.loadAsync('Long chronicle', 'auto');
+  assert.deepEqual(saved.history, campaign.history);
+  assert.equal(saved.archivedHistoryCount, 0);
+  assert.ok((await Store.adventures()).some(item => item.owner === 'Long chronicle' && item.name === 'Talia'));
+});
+
+function startGuided() {
+  const state = { ...base(), guidedMode: true };
+  const draft = { committedState: state, draftState: state, command: '', preEvents: [], check: null, skipStateUpdates: false };
+  return commitTurnDraft({ draft, rawReply: buildDockClerkOpeningReply(state.character), options: { isOpening: true } }).committedState;
+}
+
+function guidedMove(state, move, fixedNatural = 18) {
+  const choice = typeof move === 'number' ? state.actionChoices[move] : null;
+  const command = choice?.command || move;
+  const prep = prepareTurnDraft({ committedState: state, command, options: { fixedNatural, actionId: choice?.id } });
+  assert.equal(prep.ok, true, `${command}: ${prep.reason}`);
+  assert.equal(prep.draft.directorEvent, null);
+  if (choice?.dc) assert.equal(prep.draft.check?.dc, choice.dc);
+  const rawReply = resolveDockClerkGuidedTurn(prep.draft);
+  const result = commitTurnDraft({ draft: prep.draft, rawReply });
+  assert.equal(result.committedState.actionChoices.length, 3);
+  return result.committedState;
+}
+
+test('Guided choices require proof, preserve alternate routes and never turn clues into items', () => {
+  const start = startGuided();
+  const early = guidedMove(guidedMove(start, 'spare Rusk'), 'bounty');
+  assert.equal(early.resources.gold, start.resources.gold);
+  assert.ok(!early.flags.rusk_spared && !early.claimedRewards[DOCK_CLERK_BOUNTY_ID]);
+  const partial = guidedMove(early, 0, 1);
+  assert.equal(partial.flags.cylinder_clue_found, 'berth_stamp');
+  assert.equal(partial.inventory.length, start.inventory.length);
+  const locked = guidedMove(partial, 'ask Guard Halden');
+  assert.ok(!locked.flags.manifest_access_granted);
+  const yard = guidedMove(locked, 1);
+  assert.ok(yard.flags.met_rusk && !yard.flags.manifest_access_granted);
+  const spared = guidedMove(yard, 1);
+  assert.ok(spared.flags.rusk_spared);
+  const paid = guidedMove(spared, 0);
+  assert.equal(paid.resources.gold, start.resources.gold + 35);
+  assert.equal(guidedMove(paid, 'bounty').resources.gold, paid.resources.gold);
+  const port = guidedMove(paid, 0);
+  assert.equal(port.currentLocation, 'Vespera Port');
+  assert.ok(guidedMove(port, 0).flags.maren_safe);
+});
+
+test('Rift uses displayed DCs, restores mid-run, pays only once at floors 2, 4 and 6', () => {
+  const crypt = guidedMove(startGuided(), 'travel to Hollowbone Crypts');
+  assert.equal(crypt.currentLocation, 'Hollowbone Crypts');
+  const first = guidedMove(crypt, 0);
+  assert.equal(first.flags.rift_step, 1);
+  assert.equal(first.actionChoices[0].dc, 10);
+  assert.equal(first.actionChoices[1].dc, 14);
+  const noExit = guidedMove(first, 'extract');
+  assert.equal(noExit.flags.rift_step, 1);
+  let current = guidedMove(first, 1, 20);
+  assert.equal(current.flags.rift_shards, 5);
+  const failed = guidedMove(current, 0, 1);
+  assert.equal(failed.flags.rift_rope, 2);
+  const slip = guidedMove(guidedMove(failed, 1), 0, 1);
+  const rescued = guidedMove(slip, 0, 1);
+  assert.ok(rescued.flags.rift_closed);
+  assert.equal(rescued.resources.gold, first.resources.gold + 6);
+  assert.deepEqual(rescued.equipment, first.equipment);
+  for (const floor of [2, 4, 6]) {
+    const saved = Store.restore(Store._pack(current), []);
+    current = guidedMove(saved, 1, 20);
+    assert.equal(current.flags.rift_step, 2 * floor);
+    const paid = guidedMove(current, 0);
+    assert.ok(paid.flags.rift_closed);
+    assert.equal(paid.resources.gold, first.resources.gold + 15 * floor);
+    assert.equal(guidedMove(paid, 'extract').resources.gold, paid.resources.gold);
+    if (floor < 6) current = guidedMove(guidedMove(current, 1), 1, 20);
+  }
+});
+
+test('Structured choices preserve checks, difficulty and stakes through execution', () => {
+  const state = base();
+  state.actionChoices = buildActionChoices([
+    { command: 'Cross the talus', check: 'athletics', dc: 19, effect: 'limited', position: 'desperate', advantage: 'advantage' },
+    { command: 'Investigate the wheel ruts', check: 'investigation', dc: 10 },
+    { command: 'Ask the wheelwright', check: 'persuasion' },
+  ], state);
+  const spec = state.actionChoices[0];
+  assert.equal(spec.dc, 19);
+  assert.equal(spec.position, 'desperate');
+  assert.equal(spec.effect, 'limited');
+  assert.equal(spec.advantage, 'advantage');
+  const { draft } = prepareTurnDraft({ committedState: state, command: spec.command, options: { actionId: spec.id } });
+  assert.equal(draft.check.dc, 19);
+});
+
+test('theplan §4: Missing Dock Clerk proof adventure (class clues, Halden refusal, hex resist/accept, spare Rusk, single bounty, reload)', () => {
+  assert.equal(getClassCylinderClue('Mage').choice.check, 'arcana');
+  assert.equal(getClassCylinderClue('Rogue').choice.check, 'sleight_of_hand');
+  assert.equal(getClassCylinderClue('Ranger').choice.check, 'survival');
+  assert.equal(getClassCylinderClue('Warrior').choice.check, 'investigation');
+
+  // Guided opening as Mage
+  let s = {
+    ...base(),
+    guidedMode: true,
+    proficiencyBonus: 2,
+    skillProficiencies: ['arcana', 'persuasion'],
+    character: { ...base().character, name: 'Mira', class: 'Mage', race: 'Human', stats: { str: 8, dex: 14, con: 12, int: 18, wis: 12, cha: 14 } },
+    resources: { gold: 20, rations: 4, torches: 2 },
+  };
+  const openDraft = { committedState: s, draftState: s, command: '', preEvents: [], check: null, skipStateUpdates: false };
+  s = commitTurnDraft({ draft: openDraft, rawReply: buildDockClerkOpeningReply(s.character), options: { isOpening: true } }).committedState;
+  assert.equal(s.actionChoices[0].skill, 'arcana');
+
+  const runGuided = (stateIn, command, fixedNatural = 16) => {
+    const prep = prepareTurnDraft({ committedState: stateIn, command, options: { fixedNatural, skipDirector: true } });
+    assert.equal(prep.ok, true);
+    const reply = resolveDockClerkGuidedTurn(prep.draft);
+    return commitTurnDraft({ draft: prep.draft, rawReply: reply }).committedState;
+  };
+
+  // Pressing Guard Halden twice without leverage stays refused!
+  s = runGuided(s, 'ask Guard Halden for the manifest', 18);
+  assert.equal(s.npcRefusals['guard halden::manifest']?.count, 1);
+  s = runGuided(s, 'press Guard Halden for the manifest again', 19);
+  assert.equal(s.npcRefusals['guard halden::manifest']?.count, 2);
+  assert.ok(!s.flags.manifest_access_granted);
+
+  // Question Vix -> gains lead -> Halden grants access & clears refusal
+  s = runGuided(s, 'question Vix the Courier about Maren Voss', 16);
+  assert.ok(s.flags.cylinder_clue_found);
+  s = runGuided(s, 'present the courier lead to Guard Halden for the manifest', 16);
+  assert.equal(s.flags.manifest_access_granted, true);
+  assert.equal(s.npcRefusals['guard halden::manifest'], undefined);
+
+  // Open cylinder -> exposes hex; test Branch A (resist -> human portrait signature unchanged) vs Branch B (embrace -> anatomy & portrait update)
+  const exposed = runGuided(s, 'open the sealed brass cylinder carefully', 16);
+  assert.equal(exposed.flags.cylinder_hex_exposed, true);
+  const sigBefore = characterPortraitSignature(exposed.character, exposed.bodyAnatomy);
+
+  const resisted = runGuided(exposed, 'resist and disrupt the amber fox-fire rune', 18);
+  assert.equal(resisted.character.form, '');
+  assert.equal(characterPortraitSignature(resisted.character, resisted.bodyAnatomy), sigBefore);
+
+  let embraced = runGuided(exposed, 'embrace the warm amber hex and let your senses sharpen', 16);
+  assert.equal(embraced.character.form, 'fox-eared adventurer');
+  assert.notEqual(characterPortraitSignature(embraced.character, embraced.bodyAnatomy), sigBefore);
+  assert.ok(embraced.corruption.level >= 1);
+
+  // Spare Rusk -> reveals Vespera Port & logs NPC memory
+  embraced = runGuided(embraced, 'disarm and spare Rusk at Berth 4', 17);
+  assert.equal(embraced.flags.rusk_spared, true);
+  assert.ok(embraced.npcMemory?.Rusk);
+
+  // Claim Vanguard bounty ONCE -> +35 gp; claiming again pays 0 gp
+  const goldBeforeBounty = embraced.resources.gold;
+  embraced = runGuided(embraced, 'turn in the Berth 4 ledger at the Vanguard Guild Board for the bounty', 16);
+  assert.equal(embraced.resources.gold, goldBeforeBounty + 35);
+  assert.ok(embraced.claimedRewards[DOCK_CLERK_BOUNTY_ID]);
+  embraced = runGuided(embraced, 'turn in the Berth 4 ledger at the Vanguard Guild Board for the bounty', 16);
+  assert.equal(embraced.resources.gold, goldBeforeBounty + 35, 'bounty must pay exactly once');
+
+  // Save/reload round-trip + recap consistency
+  const reloaded = Store.restore(Store.migrate(Store._pack(embraced)), []);
+  assert.equal(reloaded.claimedRewards[DOCK_CLERK_BOUNTY_ID]?.gold, 35);
+  assert.equal(reloaded.flags.rusk_spared, true);
+  const recap = buildStructuredRecap(reloaded);
+  assert.ok(recap.includes('Aurelia Crossing') && recap.includes('Rusk'));
+});
+
+test('theplan §5: stable atlas projection, anatomy->portrait bridge, private vs public corruption, and zoneChemistry cleanup', () => {
+  // 1. Discovering/revealing new nodes NEVER shifts Aurelia Crossing screen coordinates
+  const g1 = clone(buildOpenWorld(555).worldGraph);
+  const p1 = projectGraphToViewport(g1, 420, 640, { focusLocation: 'Aurelia Crossing' });
+  const hub1 = p1.nodes.find(n => n.name === 'Aurelia Crossing');
+  g1.nodes['Far Frontier'] = { name: 'Far Frontier', x: 240, y: -190, status: 'charted', environment: 'world', summary: 'Far away' };
+  const p2 = projectGraphToViewport(g1, 420, 640, { focusLocation: 'Aurelia Crossing' });
+  const hub2 = p2.nodes.find(n => n.name === 'Aurelia Crossing');
+  assert.equal(hub1.x, hub2.x, 'Aurelia Crossing X shifted after discovering distant node');
+  assert.equal(hub1.y, hub2.y, 'Aurelia Crossing Y shifted after discovering distant node');
+
+  // 2. bodyAnatomy drives characterPortraitSignature and generateCharacterPortraitPrompt
+  const hero = { name: 'Kael', race: 'Human', class: 'Ranger', form: '', formTags: [] };
+  const anat0 = createAnatomyGraph(hero);
+  const anat1 = applyAnatomyMutation(anat0, { id: 'fox_ears', label: 'russet fox ears', tags: ['fox ears', 'fluffy fox tail'] });
+  assert.notEqual(characterPortraitSignature(hero, anat0), characterPortraitSignature(hero, anat1));
+  const prompt1 = generateCharacterPortraitPrompt(hero, 'anime', anat1);
+  assert.ok(prompt1.toLowerCase().includes('fox ears'));
+
+  // 3. SET_LOCATION clears zoneChemistry
+  let s = { ...base(), zoneChemistry: applyZoneChemistry(createZoneChemistryState(), 'near', 'oil').state };
+  assert.ok(s.zoneChemistry);
+  s = reducer(s, { type: 'SET_LOCATION', payload: { name: 'Whispering Timberline', environment: 'world' } });
+  assert.equal(s.zoneChemistry, null, 'leaving location must clear stale zoneChemistry');
+
+  // 4. Private wilderness shift raises corruption.level ONLY (churchNotoriety stays 0); populated town raises BOTH
+  const wildShiftPrep = prepareTurnDraft({ committedState: s, command: 'embrace the forest hex', options: { skipDirector: true, skipChecks: true } });
+  const wildRes = commitTurnDraft({
+    draft: wildShiftPrep.draft,
+    rawReply: 'Fox ears bloom in the empty forest.\n```json\n{"characterForm":"fox-eared adventurer"}\n```',
+  });
+  assert.equal(wildRes.committedState.corruption.level, 1);
+  assert.equal(wildRes.committedState.corruption.churchNotoriety, 0, 'unwitnessed wilderness shift must NOT raise Church Watch');
+
+  const townState = { ...base(), currentLocation: 'Aurelia Crossing', locationEnvironment: 'town' };
+  const townShiftPrep = prepareTurnDraft({ committedState: townState, command: 'embrace the plaza hex', options: { skipDirector: true, skipChecks: true } });
+  const townRes = commitTurnDraft({
+    draft: townShiftPrep.draft,
+    rawReply: 'Fox ears bloom in full view of Aurelia plaza.\n```json\n{"characterForm":"fox-eared adventurer"}\n```',
+  });
+  assert.equal(townRes.committedState.level >= 0, true);
+  assert.equal(townRes.committedState.corruption.level, 1);
+  assert.equal(townRes.committedState.corruption.churchNotoriety, 1, 'witnessed town shift must raise Church Watch');
+});
+
+test('Wave 2.5 audit fixes: prompt tail budget <1050 tok, transactional contract preEvents, real companion gambits, vows, and choice DC preservation', () => {
+  // 1. Prompt tail stays <= 1050 tokens even at Turn 40 with active combat & quests, and never duplicates World Clocks
+  const busy = {
+    ...base(),
+    turn: 40,
+    quests: { active: [{ title: 'The Missing Dock Clerk', objectives: [{ text: 'Check Berth 4', done: false }] }], completed: [], failed: [] },
+    inventory: [{ id: 'sw1', name: 'Apprentice Staff', identified: true }, { id: 'p1', name: 'Healing Potion', identified: true }],
+    equipment: { mainhand: { id: 'sw1', name: 'Apprentice Staff', identified: true } },
+    combat: { active: true, round: 2, escalation: 1, enemies: [{ id: 'e1', name: 'Smuggler Rusk', hp: 12, maxHp: 20, ac: 12, cr: 1 }] },
+    sessionRecap: 'Day 2 at Aurelia Crossing.',
+  };
+  const prompt = buildTurnPrompt(busy, 'check the Berth 4 manifest');
+  const tail = prompt.messages[prompt.messages.length - 1].content;
+  assert.ok(estimateTokenCount(tail) <= 1050, `Volatile tail bloated to ${estimateTokenCount(tail)} tokens`);
+  assert.equal((tail.match(/The Wild Hex Spreads/g) || []).length, 1, 'World clock duplicated inside volatile tail');
+
+  // 2. Transactional contract preEvents hold quest & Guild Points inside draft until committed
+  const contractStart = { ...base(), guildPoints: 0, quests: { active: [], completed: [], failed: [] } };
+  const contractPrep = prepareTurnDraft({
+    committedState: contractStart,
+    command: 'accept guild contract',
+    options: {
+      skipDirector: true,
+      preEvents: [
+        { type: 'ADD_QUEST', payload: { title: 'Track Fox-Hex Outbreak', status: 'active', objectives: [] } },
+        { type: 'ADD_GUILD_POINTS', payload: 5 },
+      ],
+    },
+  });
+  assert.equal(contractStart.guildPoints, 0, 'cancelled contract draft must not commit guildPoints');
+  assert.equal(contractStart.quests.active.length, 0, 'cancelled contract draft must not commit quest');
+  assert.equal(contractPrep.draft.draftState.guildPoints, 5);
+  assert.equal(contractPrep.draft.draftState.quests.active.length, 1);
+
+  // 3. Real mechanical Companion Gambits heal injured hero and damage enemies
+  const injured = {
+    ...base(),
+    character: { ...base().character, hp: 8, maxHp: 30 },
+    companions: [{ name: 'Lyra', preset: 'healer' }],
+    combat: { active: true, round: 1, enemies: [{ id: 'e1', name: 'Raider', hp: 14, maxHp: 14, ac: 12, cr: 1 }] },
+  };
+  const healAct = executeCompanionGambit(injured.companions[0], injured, () => 0.5);
+  assert.equal(healAct.kind, 'heal');
+  assert.ok(healAct.heal >= 3 && healAct.heal <= 8);
+
+  const striker = {
+    ...injured,
+    character: { ...base().character, hp: 28, maxHp: 30 },
+    companions: [{ name: 'Bram', preset: 'vanguard' }],
+  };
+  const guardAct = executeCompanionGambit(striker.companions[0], striker, () => 0.5);
+  assert.equal(guardAct.kind, 'guard_strike');
+  assert.equal(guardAct.acBonus, 2);
+  assert.ok(guardAct.damage >= 1);
+
+  // 4. sanitizeChoice preserves explicit DC/position/effect & VOW/NPC_REFUSAL parse and commit cleanly
+  const delta = sanitizeStateDelta({
+    choices: [{ label: 'Study ward', command: 'study ward', check: 'arcana', dc: 19, position: 'desperate', effect: 'great' }],
+    vow: { id: 'vow_maren', title: 'Find Maren Voss', boxes: 2 },
+    npcRefusal: { npc: 'Guard Halden', topic: 'manifest', reason: 'No warrant', requiredLeverage: 'ledger proof' },
+  });
+  assert.equal(delta.choices[0].dc, 19);
+  assert.equal(delta.choices[0].position, 'desperate');
+  const vowPrep = prepareTurnDraft({ committedState: base(), command: 'swear to find Maren', options: { skipDirector: true, skipChecks: true } });
+  const vowCommitted = commitTurnDraft({
+    draft: vowPrep.draft,
+    rawReply: 'You swear a solemn vow.\n```json\n' + JSON.stringify(delta) + '\n```',
+  }).committedState;
+  assert.equal(vowCommitted.vows.length, 1);
+  assert.equal(vowCommitted.vows[0].progress, 2);
+  assert.ok(vowCommitted.npcRefusals['guard halden::manifest']);
 });
 
 let passed = 0;

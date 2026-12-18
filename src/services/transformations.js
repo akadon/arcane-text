@@ -130,6 +130,16 @@ export function getActiveTransformationSummary(character = {}) {
   };
 }
 
+export function getActiveTransformationBuild(character = {}) {
+  const summary = getActiveTransformationSummary(character);
+  if (!summary) return null;
+  return {
+    ...summary,
+    lineName: summary.treeName,
+    stabilized: summary.stage >= summary.maxStage,
+  };
+}
+
 export function getNextStageInTree(treeId, currentStage = 0) {
   const tree = TRANSFORMATION_TREES[treeId];
   if (!tree) return null;

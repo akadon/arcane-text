@@ -7,14 +7,13 @@ export default function ContentGate({ onAccept }) {
     <div className="content-gate" role="dialog" aria-modal="true" aria-label="Adult content notice">
       <div className="content-gate-card">
         <span className="content-gate-badge">18+</span>
-        <h2>Arcane Text is an adult fantasy</h2>
+        <h2>Before you enter</h2>
         <p>
-          This experience contains <strong>explicit consensual sexual content</strong>, graphic violence,
-          profanity, and other mature themes. All characters are adults. You must be 18 or older to enter.
+          Arcane Text is a fantasy RPG for adults. It contains <strong>explicit consensual sexual content</strong>, graphic violence,
+          profanity, and other mature themes. All characters are adults.
         </p>
         <p className="content-gate-small">
-          Explicit sex is allowed when consensual and between adults. Minors, non-consensual sexual content,
-          and sexual violence are never permitted. You can change the story, steer the tone, or stop at any time.
+          You must be 18 or older to enter. Sexual scenes are limited to consenting adults. Sexual violence is prohibited. You can change the tone or stop at any time.
         </p>
         {denied ? (
           <div className="content-gate-denied">You must be 18 or older to use Arcane Text.</div>

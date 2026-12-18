@@ -206,6 +206,13 @@ export function parseDiceCommand(input) {
     const skill = m[1].trim().toLowerCase().replace(/\s+/g, '_');
     return { type: 'skill', skill, mode: /adv/i.test(m[2] || '') ? 'advantage' : /dis/i.test(m[2] || '') ? 'disadvantage' : 'normal' };
   }
+  m = text.match(/^roll\s+([a-z_ ]+?)(?:\s+(adv|advantage|dis|disadvantage))?$/i);
+  if (m) {
+    const skill = m[1].trim().toLowerCase().replace(/\s+/g, '_');
+    if (SKILLS[skill]) {
+      return { type: 'skill', skill, mode: /adv/i.test(m[2] || '') ? 'advantage' : /dis/i.test(m[2] || '') ? 'disadvantage' : 'normal' };
+    }
+  }
   m = text.match(/^save\s+(str|dex|con|int|wis|cha)(?:\s+(adv|advantage|dis|disadvantage))?$/i);
   if (m) return { type: 'save', ability: m[1].toLowerCase(), mode: /adv/i.test(m[2] || '') ? 'advantage' : /dis/i.test(m[2] || '') ? 'disadvantage' : 'normal' };
   m = text.match(/^(?:roll|r)\s+(?:dice|d20|dice d20)$/i);

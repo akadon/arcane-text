@@ -141,8 +141,8 @@ await check('getEngineHealthSnapshot exposes TopBar-compatible health fields (on
   const realFetch = globalThis.fetch;
   try {
     globalThis.fetch = async (url) => {
-      if (String(url).includes('/llm/health')) {
-        return new Response(JSON.stringify({ loaded: true, model: 'Qwen3-14B', max_context: 16384 }), { status: 200 });
+      if (String(url).includes('/api/text/status')) {
+        return new Response(JSON.stringify({ openuncensored: true, light: false }), { status: 200 });
       }
       if (String(url).includes('/comfy/queue')) {
         return new Response(JSON.stringify({ queue_running: ['a'], queue_pending: ['b', 'c'] }), { status: 200 });
@@ -150,18 +150,17 @@ await check('getEngineHealthSnapshot exposes TopBar-compatible health fields (on
       throw new Error('unexpected url');
     };
     const snap = await getEngineHealthSnapshot();
-    assert.equal(snap.llmOnline, true);
-    assert.equal(snap.llmLoaded, true);
-    assert.equal(snap.llmModel, 'Qwen3-14B');
-    assert.equal(snap.llmContext, 16384);
+    assert.equal(snap.connected, true);
+    assert.equal(snap.configured, true);
+    assert.equal(snap.provider, 'openuncensored');
+    assert.equal(snap.light, false);
     assert.equal(snap.comfyOnline, true);
     assert.equal(snap.comfyQueue, 3);
-    assert.ok(snap.qwen);
-    assert.equal(snap.comfy, true);
+    assert.equal(snap.apiKey, undefined);
 
     globalThis.fetch = async () => { throw new Error('ECONNREFUSED'); };
     const off = await getEngineHealthSnapshot();
-    assert.equal(off.llmOnline, false);
+    assert.equal(off.connected, false);
     assert.equal(off.comfyOnline, false);
     assert.equal(off.comfyQueue, 0);
   } finally {
@@ -469,10 +468,11 @@ await check('.arcane.zip exports portraitHistory mediaHash assets & round-trips 
 });
 
 // 9. KV Prefix Cache & Prompt Non-Duplication
-await check('buildChatBody enables cache_prompt + id_slot for qwen and frozen prefix stays byte-stable', () => {
-  const body = buildChatBody({ provider: 'qwen', model: 'qwen3' }, { messages: [{ role: 'user', content: 'hi' }] });
-  assert.equal(body.cache_prompt, true);
-  assert.equal(body.id_slot, 0);
+await check('Hosted chat payload omits local controls and the frozen prefix stays byte-stable', () => {
+  const body = buildChatBody({ provider: 'openuncensored', model: 'flash' }, { messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(body.cache_prompt, undefined);
+  assert.equal(body.id_slot, undefined);
+  assert.equal(body.messages[0].content, 'hi');
 
   const st1 = {
     ...initialState,
@@ -617,30 +617,18 @@ await check('engine_hidden / npc_private NPCs never leak via grudgeRegistry or c
 });
 
 // 15. Provider Health Probe (/slots + Ollama + Cloud API key check)
-await check('checkServerStatus supports Ollama and getEngineHealthSnapshot probes /llm/slots & cloud keys', async () => {
+await check('Text status distinguishes missing key, configured tips, and unavailable gateway', async () => {
   const realFetch = globalThis.fetch;
   try {
-    globalThis.fetch = async (url) => {
-      const s = String(url);
-      if (s.includes('/v1/models')) return { ok: true, json: async () => ({ data: [{ id: 'llama3.2' }] }) };
-      if (s.includes('/llm/health')) return { ok: true, json: async () => ({ loaded: true, model: 'Qwen3-30B' }) };
-      if (s.includes('/llm/slots')) return { ok: true, json: async () => ([{ id: 0, n_ctx: 8192 }]) };
-      if (s.includes('/comfy/queue')) return { ok: false, status: 503 };
-      return { ok: false, status: 404 };
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, '/api/text/status');
+      assert.equal(opts.headers.Authorization, undefined);
+      return Response.json({ openuncensored: false, light: true, utility: 'commandcode' });
     };
-    const ollamaOk = await checkServerStatus({ provider: 'ollama', baseUrl: 'http://localhost:11434' });
-    assert.equal(ollamaOk.online, true);
-
-    const qwenHealth = await getEngineHealthSnapshot({ mode: 'local', provider: 'qwen', baseUrl: '/llm/v1/chat/completions' });
-    assert.equal(qwenHealth.llmOnline, true);
-    assert.equal(qwenHealth.kvSlots, true);
-    assert.equal(qwenHealth.llmContext, 8192);
-
-    const missingCloudKey = await getEngineHealthSnapshot({ mode: 'cloud', provider: 'openai', apiKey: '' });
-    assert.equal(missingCloudKey.llmOnline, false);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+    assert.deepEqual(await checkServerStatus(), { connected: true, configured: false, light: true, utility: 'commandcode' });
+    globalThis.fetch = async () => new Response('offline', { status: 503 });
+    assert.deepEqual(await checkServerStatus(), { connected: false, configured: false, light: false, utility: null });
+  } finally { globalThis.fetch = realFetch; }
 });
 
 // 16. blob: URL Stripping on Save/ZIP + skipHistory Portrait Hydration

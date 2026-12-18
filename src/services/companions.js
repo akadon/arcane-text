@@ -71,6 +71,86 @@ export function evaluateCompanionGambit(companion = {}, state = {}) {
   return activeRules[0] ? { companion: companion.name, rule: activeRules[0] } : null;
 }
 
+/**
+ * Resolve a companion's active Gambit into concrete deterministic combat effects
+ * (HP healing, Strain relief, guard AC buff, or sneak/flank damage) instead of text-only logs.
+ */
+export function executeCompanionGambit(companion = {}, state = {}, random = Math.random) {
+  const picked = evaluateCompanionGambit(companion, state);
+  if (!picked?.rule) return null;
+  const { rule } = picked;
+  const preset = companion.preset || 'vanguard';
+  const hp = state.character?.hp ?? 10;
+  const maxHp = state.character?.maxHp ?? 10;
+  const activeFoe = (state.combat?.enemies || []).find(e => !e.defeated && e.hp > 0);
+
+  if (preset === 'healer' && rule.trigger === 'ally_low' && hp < maxHp) {
+    const heal = Math.floor(random() * 6) + 3;
+    return {
+      companion: companion.name,
+      rule,
+      kind: 'heal',
+      heal,
+      summary: `${companion.name} casts Healing Word (+${heal} HP)!`,
+    };
+  }
+  if (preset === 'healer' && rule.trigger === 'strain_high') {
+    const entries = Object.entries(state.strain || {}).sort((a, b) => (b[1] || 0) - (a[1] || 0));
+    const topTrack = entries[0]?.[0] || 'body';
+    if ((entries[0]?.[1] || 0) > 0) {
+      return {
+        companion: companion.name,
+        rule,
+        kind: 'relieve_strain',
+        track: topTrack,
+        delta: -1,
+        summary: `${companion.name} channels Soothing Aura (-1 ${topTrack} Strain).`,
+      };
+    }
+  }
+  if (preset === 'vanguard' && (rule.trigger === 'ally_low' || rule.trigger === 'enemy_charging')) {
+    const dmg = activeFoe ? Math.floor(random() * 6) + Math.max(1, Math.min(4, state.level || 1)) : 0;
+    return {
+      companion: companion.name,
+      rule,
+      kind: 'guard_strike',
+      acBonus: 2,
+      damage: dmg,
+      targetId: activeFoe?.id || null,
+      targetName: activeFoe?.name || '',
+      summary: `${companion.name} intercepts with Shield Wall (+2 AC${dmg > 0 ? `, ${dmg} dmg to ${activeFoe.name}` : ''})!`,
+    };
+  }
+  if (activeFoe) {
+    const dmg = Math.floor(random() * 6) + (preset === 'trickster' ? 2 : 1);
+    return {
+      companion: companion.name,
+      rule,
+      kind: 'strike',
+      damage: dmg,
+      stripGuard: preset === 'trickster' && rule.trigger === 'enemy_guarding',
+      targetId: activeFoe.id,
+      targetName: activeFoe.name,
+      summary: `${companion.name} executes ${rule.action.split('(')[0].trim()} (${dmg} dmg to ${activeFoe.name})!`,
+    };
+  }
+  return {
+    companion: companion.name,
+    rule,
+    kind: 'assist',
+    summary: `${companion.name}: ${rule.action}`,
+  };
+}
+
+export function recordCompanionMemory(companions = [], note = '', turn = 0) {
+  if (!Array.isArray(companions) || companions.length === 0 || !note) return companions;
+  return companions.map(c => {
+    const prev = Array.isArray(c.memories) ? c.memories : [];
+    if (prev.some(m => m.note === note)) return c;
+    return { ...c, memories: [...prev, { note, turn }].slice(-8) };
+  });
+}
+
 export function advanceSimAdventurers(sims = [], worldGraph = {}, random = Math.random) {
   const nodes = Object.keys(worldGraph?.nodes || {});
   if (nodes.length === 0) return sims;

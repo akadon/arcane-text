@@ -100,7 +100,7 @@ function generateItemFromText(cleanName) {
  * Detect items mentioned as acquired in narrative text.
  * Returns array of item names the player appears to have found/received.
  */
-export function detectAcquiredItems(text, existingItems = []) {
+export function detectAcquiredItems(text, existingItems = [], declared = []) {
   const found = [];
   const existingNames = new Set(existingItems.filter(i => i?.identified !== false).map(i => i.name?.toLowerCase()).filter(Boolean));
 
@@ -119,6 +119,14 @@ export function detectAcquiredItems(text, existingItems = []) {
         }
       }
     }
+  }
+
+  // The narrator may declare a find in the delta and also describe it in prose.
+  for (const raw of declared.slice(0, 4)) {
+    if (typeof raw !== 'string' || raw.length > 100) continue;
+    const name = cleanItemName(raw.trim());
+    if (!name || isNonItemPhrase(name) || existingNames.has(name.toLowerCase())) continue;
+    found.push({ name, raw, item: generateItemFromText(name) });
   }
 
   // Deduplicate
@@ -233,6 +241,13 @@ const FORM_STOPWORDS = new Set([
   'sprawled', 'curled', 'bent', 'stretched', 'braced', 'poised', 'perched',
 ]);
 
+const SELF_BODY_RE = /\b(you|your body|your form|your shape|your flesh|your skin|your ears|your tail|your hands|your muzzle|your face|your bones)\b/i;
+const TRANSFORM_VERB_RE = /\b(transform(?:s|ed|ing)?|morph(?:s|ed|ing)?|polymorph(?:s|ed)?|reshap(?:e|es|ed|ing)?|remade|sprout(?:s|ed)?|(?:twist(?:s|ed|ing)?|shift(?:s|ed|ing)?|turn(?:s|ed|ing)?|chang(?:e|es|ed|ing)?)\s+(?:(?:you|your\s+(?:body|form|shape|flesh))\s+)?into)\b/i;
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function cleanCharacterForm(raw) {
   const value = String(raw || '')
     .toLowerCase()
@@ -264,13 +279,17 @@ export function detectCharacterForm(text, currentForm = '') {
     || /(?:your|the)\s+(?:human|original|true|normal)\s+(?:form|body)\s+(?:returns|is restored|surfaces)/i.test(source);
   if (restored) return current === 'human' ? null : 'human';
 
-  // Exact match against known transformation tree forms when shift/transform language appears
-  const lowerSource = source.toLowerCase();
-  if (/\b(transform|shift|morph|hex|curse|fur|scales|tail|ears|claws|wings|become|remade|reshaped)\b/.test(lowerSource)) {
+  // Only sentences that put the PLAYER's body under an explicit transformation verb count.
+  // Mentioning "a red fox darts past, tail flashing" must never transform the hero.
+  const sentences = source.split(/(?<=[.!?])\s+/).filter(s => SELF_BODY_RE.test(s) && TRANSFORM_VERB_RE.test(s));
+  if (sentences.length === 0) return null;
+
+  for (const sentence of sentences) {
+    const lowerSentence = sentence.toLowerCase();
     for (const tree of Object.values(TRANSFORMATION_TREES)) {
       for (const st of (tree.stages || [])) {
         const fname = String(st.form || '').toLowerCase();
-        if (fname && fname !== current && lowerSource.includes(fname)) {
+        if (fname && fname !== current && new RegExp(`\\b${escapeRegExp(fname)}\\b`).test(lowerSentence)) {
           return st.form;
         }
       }
@@ -278,20 +297,56 @@ export function detectCharacterForm(text, currentForm = '') {
   }
 
   const patterns = [
-    /\byou(?:r body|r shape|r form)?\b[^.!?]{0,60}?\b(?:turn(?:ed|s)?|transform(?:ed|s)?|chang(?:ed|es)?|shifts?|shifted|morph(?:ed|s)?|polymorph(?:ed|s)?|becom(?:e|es|ing)|became)\b[^.!?]{0,20}?\b(?:into|to)\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
-    /\byou(?:r body|r shape|r form)?\s+(?:is|are|have been|has been)\s+(?:now\s+)?(?:transformed|changed|remade|reshaped)\s+(?:into|to)\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
+    /\byou(?:r body|r shape|r form|r flesh)?\b[^.!?]{0,60}?\b(?:turn(?:ed|s|ing)?|transform(?:ed|s|ing)?|chang(?:ed|es|ing)?|shifts?|shifted|shifting|morph(?:ed|s|ing)?|polymorph(?:ed|s)?|twist(?:ed|s|ing)?|reshap(?:e|es|ed|ing)?)\b[^.!?]{0,20}?\binto\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
+    /\b(?:transforming|shifting|turning|morphing|twisting|reshaping|changing)\s+(?:you|your\s+(?:body|form|shape|flesh))\s+into\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
+    /\byou(?:r body|r shape|r form)?\s+(?:is|are|have been|has been)\s+(?:now\s+)?(?:transformed|changed|remade|reshaped|polymorphed)\s+(?:into|to)\s+(?:the\s+form\s+of\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
     /\byou\s+(?:now\s+)?(?:wear|take|assume|possess)\s+(?:the\s+form|the body|the shape)\s+of\s+(?:an?\s+)?([^.,;!?]{3,50})/i,
-    /\byou\s+(?:are|become|have become)\s+(?:now\s+)?(?:an?\s+)?([^.,;!?]{3,50})/i,
   ];
 
-  for (const pattern of patterns) {
-    const match = source.match(pattern);
-    if (!match) continue;
-    const form = cleanCharacterForm(match[1]);
-    if (!form || form === current) continue;
-    return form;
+  for (const sentence of sentences) {
+    for (const pattern of patterns) {
+      const match = sentence.match(pattern);
+      if (!match) continue;
+      const form = cleanCharacterForm(match[1]);
+      if (!form || form === current) continue;
+      return form;
+    }
   }
   return null;
+}
+
+const GOLD_GAIN_PATTERNS = [
+  /\b(?:you\s+(?:find|collect|pocket|loot|receive|earn|claim|take|scoop\s+up|gather|are\s+paid|are\s+awarded|are\s+handed)|hands?\s+you|slides?\s+(?:you|across\s+to\s+you)|pays?\s+you|awards?\s+you|reward(?:ed|s)?\s+you\s+(?:with\s+)?)\s+(?:a\s+(?:heavy\s+|small\s+)?(?:pouch|purse|sack|handful|stack)\s+of\s+)?(\d{1,4})\s*(?:gp|gold(?:\s+pieces|\s+coins?)?)\b/i,
+  /\byou\s+(?:open|uncover|discover|pry\s+open)\b[^.!?]{0,40}\b(?:pouch|purse|cache|coffer|bounty)\s+(?:containing|of|holding)\s+(\d{1,4})\s*(?:gp|gold(?:\s+pieces|\s+coins?)?)\b/i,
+];
+const GOLD_NON_GAIN_GUARD_RE = /\b(?:costs?|price|charge[sd]?|demands?|asks?\s+for|wants?|owes?|debt|fine\s+of|toll\s+of|fee\s+of|would\s+pay|will\s+pay|could\s+pay|might\s+pay|promised?|offers?\s+to\s+pay|if\s+you|pays?\s+(?:him|her|them|the\s+\w+)|hands?\s+(?:him|her|them|the\s+\w+))\b/i;
+
+/**
+ * Fallback detector for gold clearly transferred to the PLAYER in narrative prose
+ * when the GM omitted JSON `gold` / `loot`. Strips quoted dialogue and rejects
+ * debts, promises, hypotheticals, NPC-to-NPC payments, and shop prices.
+ */
+export function detectAcquiredGold(text) {
+  const source = String(text || '')
+    // Dialogue quotes ("I'll pay you 20 gold") cannot mint coins.
+    .replace(/["“][^"”\n]{1,280}["”]/g, ' ');
+  if (!source.trim()) return 0;
+  const sentences = source.split(/(?<=[.!?])\s+/);
+  let total = 0;
+  for (const sentence of sentences) {
+    if (GOLD_NON_GAIN_GUARD_RE.test(sentence)) continue;
+    for (const pattern of GOLD_GAIN_PATTERNS) {
+      const m = sentence.match(pattern);
+      if (m) {
+        const val = parseInt(m[1], 10);
+        if (Number.isFinite(val) && val > 0) {
+          total += Math.min(250, val);
+          break;
+        }
+      }
+    }
+  }
+  return Math.min(250, total);
 }
 
 /**

@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { getConfig } from '../services/ai-config';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { Store } from '../services/storage';
-import { getStories, getRaces, getClasses, getBackgrounds, SEXES } from '../data/gameData';
+import AdventureHome from './AdventureHome';
+import { getRaces, getClasses, getBackgrounds, SEXES } from '../data/gameData';
 import { getStartingHP } from '../services/character-systems';
-import { getModelLoaded, preloadModel, supportsModelControl } from '../services/model-control';
 import { generateName } from '../services/names';
 import { randomSpeciesCoat } from '../services/media';
 
@@ -51,11 +52,10 @@ function recommendedAllocFor(cls) {
 }
 
 export default function SetupScreen() {
-  const { state, dispatch } = useGame();
+  const { dispatch } = useGame();
   const [step, setStep] = useState('login');
-  const [playerName, setPlayerName] = useState(state.username || '');
+  const [playerName, setPlayerName] = useState('');
   const [customDataRev, setCustomDataRev] = useState(0);
-  const preloadStartedRef = useRef(false);
 
   const races = useMemo(() => { void customDataRev; return getRaces(); }, [customDataRev]);
   const classes = useMemo(() => { void customDataRev; return getClasses(); }, [customDataRev]);
@@ -74,26 +74,22 @@ export default function SetupScreen() {
   const [statsTouched, setStatsTouched] = useState(false);
   const [baseAlloc, setBaseAlloc] = useState(() => recommendedAllocFor(classes[0]));
 
+  const [saves, setSaves] = useState(null);
   useEffect(() => {
-    if (step === 'login' || preloadStartedRef.current || !supportsModelControl()) return;
-    preloadStartedRef.current = true;
-    getModelLoaded().then(loaded => {
-      if (loaded === false) preloadModel();
-    });
-  }, [step]);
+    let current = true;
+    Store.adventures().then(records => { if (current) setSaves(records); });
+    return () => { current = false; };
+  }, []);
 
-  const existingSaves = useMemo(() => {
-    const key = `at_saves_${playerName.trim() || state.username || 'default'}`;
-    try {
-      const saves = JSON.parse(localStorage.getItem(key) || '{}');
-      return Object.entries(saves)
-        .filter(([k]) => k.startsWith('slot_'))
-        .map(([k, v]) => ({ slot: k.replace('slot_', ''), ...v }))
-        .sort((a, b) => new Date(b.savedAt || 0) - new Date(a.savedAt || 0));
-    } catch {
-      return [];
+  function newOwner(name) {
+    // Each run has its own autosave, manual slots and journal, even for repeat heroes.
+    let owner = name;
+    let suffix = 2;
+    while (saves.some(save => save.owner === owner) || localStorage.getItem(Store.key(owner))) {
+      owner = `${name} (${suffix++})`;
     }
-  }, [playerName, state.username]);
+    return owner;
+  }
 
   const isPresetRace = !customRace.trim();
   const effectiveRace = customRace.trim() || race;
@@ -166,24 +162,63 @@ export default function SetupScreen() {
     setCustomTale('');
   };
 
-  const handleContinue = (data) => {
-    if (!data) return;
-    dispatch('SET_USERNAME', playerName.trim() || state.username || 'Wanderer');
-    const restored = Store.restore(data, getStories());
-    restored.gameStarted = true;
-    dispatch('RESTORE_STATE', restored);
+  const handlePlayNow = (guided = false) => {
+    const clean = playerName.trim() || 'Wanderer';
+    dispatch('SET_USERNAME', newOwner(clean));
+    const readyRace = races.find(r => /kitsune/i.test(r.name)) || races[0];
+    const readyCls = classes.find(c => /mage|rogue/i.test(c.name)) || classes[0];
+    const readyBg = backgrounds[0];
+    const readyAlloc = recommendedAllocFor(readyCls);
+    const readyStats = {};
+    for (const k of STAT_NAMES) {
+      readyStats[k] = (readyAlloc[k] || STAT_MIN) + (readyRace?.stats?.[k] || 0) + (readyCls?.stats?.[k] || 0) + (readyBg?.stats?.[k] || 0);
+    }
+    const conMod = Math.floor(((readyStats.con ?? 10) - 10) / 2);
+    const hp = Math.max(10, getStartingHP(readyCls?.name || 'Mage', conMod));
+    const readyItems = [
+      ...(readyCls?.items || []),
+      ...(readyBg?.items || []),
+      {
+        name: 'Healing Draught',
+        type: 'consumable',
+        slot: 'none',
+        stats: { healing: 12 },
+        identified: true,
+        rarity: 'common',
+        description: 'A guild-issue crimson tonic that heals wounds quickly in combat or exploration.',
+      },
+    ];
+    dispatch('START_GAME', {
+      story: null,
+      openWorldSeed: Date.now(),
+      difficulty: 'Medium',
+      character: {
+        name: clean === 'Wanderer' ? 'Mira' : clean,
+        sex: 'Female',
+        race: readyRace?.name || 'Kitsune',
+        class: readyCls?.name || 'Mage',
+        background: readyBg?.name || 'Guild Initiate',
+        description: `A sharp-eyed ${readyRace?.name || 'Kitsune'} ${readyCls?.name || 'Mage'} arriving in Aurelia Crossing ready for adventure.`,
+        portraitIdentity: randomSpeciesCoat(readyRace?.name || 'Kitsune'),
+        hp,
+        maxHp: hp,
+        stats: readyStats,
+        status: [],
+      },
+      startingItems: readyItems,
+    });
+    if (guided) dispatch('SET_GUIDED_MODE', true);
   };
 
   const handleCreateNew = () => {
-    const clean = playerName.trim();
-    if (!clean) return;
-    dispatch('SET_USERNAME', clean);
+    const clean = playerName.trim() || 'Wanderer';
     if (!charName.trim()) setCharName(clean);
     setStep('create');
   };
 
-  const startGame = () => {
+  const startGame = (guided = false) => {
     const finalCharName = charName.trim() || playerName.trim() || 'Wanderer';
+    dispatch('SET_USERNAME', newOwner(playerName.trim() || finalCharName));
     const sexLabel = SEXES.find(s => s.id === sex)?.label || sex;
     const desc = customTale.trim() || autoTale;
     const startingItems = [
@@ -219,6 +254,7 @@ export default function SetupScreen() {
       },
       startingItems,
     });
+    if (guided) dispatch('SET_GUIDED_MODE', true);
   };
 
   const statModifier = (val) => {
@@ -228,75 +264,15 @@ export default function SetupScreen() {
 
   if (step === 'login') {
     return (
-      <div className="setup-screen">
-        <div className="setup-header">
-          <h1 className="setup-title">Arcane Text</h1>
-          <p className="setup-subtitle">Living Open-World Text RPG</p>
-          <p className="content-gate-small setup-adult-note">
-            18+ uncensored furry &amp; dark-fantasy RPG sandbox. Play kitsune, wolfkin, drakkin, or humans in Aurelia Crossing—free-roam into hexed woods, dungeons, fey courts, or Helios-9 Arcology.
-          </p>
-        </div>
-
-        <div className="setup-panel setup-panel-narrow">
-          <div className="login-input-group">
-            <label className="setup-label">Your Name</label>
-            <input
-              className="setup-input setup-input-lg"
-              type="text"
-              value={playerName}
-              onChange={e => setPlayerName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleCreateNew()}
-              placeholder="What should we call you?"
-              autoFocus
-            />
-          </div>
-
-          {existingSaves.length > 0 && (
-            <div className="continue-section">
-              <div className="continue-header">
-                <span className="continue-icon">📂</span>
-                <span>Continue Journey · <strong>{playerName.trim() || state.username}</strong></span>
-              </div>
-              <div className="save-slots-mini">
-                {existingSaves.map((data) => (
-                  <button
-                    key={data.slot}
-                    className="btn-ghost load-save-btn"
-                    onClick={() => handleContinue(data)}
-                  >
-                    <span className="load-save-name">
-                      {data.character?.name || 'Unknown'}
-                      <span className="load-save-race"> the {data.character?.race || '?'}</span>
-                    </span>
-                    <span className="save-meta">
-                      {data.currentLocation || 'Aurelia Crossing'} · Lv {data.level || 1} · Turn {data.turn || 0}
-                    </span>
-                    <span className="save-date">{data.savedAt ? new Date(data.savedAt).toLocaleDateString() : ''}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <button
-            className="btn-primary btn-create-new"
-            onClick={handleCreateNew}
-            disabled={!playerName.trim()}
-          >
-            Create New Adventure
-          </button>
-
-          <button className="btn-ghost editor-link" onClick={() => setShowEditor(true)}>
-            ⚙ Customize races, classes &amp; backgrounds
-          </button>
-
-          {showEditor && (
-            <Suspense fallback={null}>
-              <ScenarioEditor onClose={() => { setShowEditor(false); setCustomDataRev(r => r + 1); }} />
-            </Suspense>
-          )}
-        </div>
-      </div>
+      <>
+        <AdventureHome saves={saves} name={playerName} onName={setPlayerName}
+          onPlay={handlePlayNow} onCreate={handleCreateNew} onEditor={() => setShowEditor(true)} />
+        {showEditor && (
+          <Suspense fallback={null}>
+            <ScenarioEditor onClose={() => { setShowEditor(false); setCustomDataRev(r => r + 1); }} />
+          </Suspense>
+        )}
+      </>
     );
   }
 
@@ -305,7 +281,7 @@ export default function SetupScreen() {
       <div className="setup-header">
         <h1 className="setup-title">Character Forge</h1>
         <p className="setup-subtitle">
-          Starting Hub: <strong>Aurelia Crossing</strong> · Open World · No fixed story
+          Begin at <strong>Aurelia Crossing</strong> · Stats and gear are ready to use
         </p>
       </div>
 
@@ -319,10 +295,12 @@ export default function SetupScreen() {
 
         <div className="forge-identity-row">
           <div className="forge-field">
-            <label className="setup-label">Character Name</label>
+            <label className="setup-label" htmlFor="hero-name">Character name</label>
             <input
               className="setup-input"
               type="text"
+              id="hero-name"
+              maxLength={50}
               value={charName}
               onChange={e => setCharName(e.target.value)}
               placeholder={playerName.trim() || 'Adventurer name'}
@@ -335,6 +313,7 @@ export default function SetupScreen() {
                 <button
                   key={s.id}
                   type="button"
+                  aria-pressed={sex === s.id}
                   className={`sex-btn ${sex === s.id ? 'selected' : ''}`}
                   onClick={() => setSex(s.id)}
                 >
@@ -351,6 +330,7 @@ export default function SetupScreen() {
                 <button
                   key={d}
                   type="button"
+                  aria-pressed={difficulty === d}
                   className={`difficulty-btn ${difficulty === d ? 'active' : ''}`}
                   onClick={() => setDifficulty(d)}
                 >
@@ -368,6 +348,7 @@ export default function SetupScreen() {
               <button
                 key={r.id}
                 type="button"
+                aria-pressed={race === r.name && isPresetRace}
                 className={`race-btn forge-race-pill ${race === r.name && isPresetRace ? 'selected' : ''}`}
                 onClick={() => { setRace(r.name); setCustomRace(''); }}
                 title={r.desc}
@@ -380,18 +361,20 @@ export default function SetupScreen() {
           <input
             className="setup-input custom-race-input"
             type="text"
+            aria-label="Custom race"
             value={customRace}
             onChange={e => setCustomRace(e.target.value)}
-            placeholder="Or type any custom race (Foxkin, Dragonborn, Synth, Goblin...)"
+            placeholder="Custom race (optional)"
           />
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <input
               className="setup-input"
               style={{ flex: 1 }}
               type="text"
+              aria-label="Appearance"
               value={appearance}
               onChange={e => setAppearance(e.target.value)}
-              placeholder={`Coat / scales / markings / build (e.g. ${randomSpeciesCoat(effectiveRace, () => 0.1)})`}
+              placeholder="Appearance (optional)"
             />
             <button
               type="button"
@@ -411,6 +394,7 @@ export default function SetupScreen() {
               <button
                 key={c.id}
                 type="button"
+                aria-pressed={cls?.id === c.id}
                 className={`class-card forge-class-card ${cls?.id === c.id ? 'selected' : ''}`}
                 onClick={() => selectClass(c)}
               >
@@ -432,6 +416,7 @@ export default function SetupScreen() {
               <button
                 key={bg.id}
                 type="button"
+                aria-pressed={background?.id === bg.id}
                 className={`bg-card forge-bg-pill ${background?.id === bg.id ? 'selected' : ''}`}
                 onClick={() => setBackground(bg)}
                 title={bg.desc}
@@ -502,11 +487,10 @@ export default function SetupScreen() {
         </details>
 
         <div className="forge-footer">
-          <div className="forge-world-note">
-            <strong>Open World:</strong> Begin at <em>Aurelia Crossing</em> — take guild contracts, stumble into random hexes, or venture out to wild forests, ancient crypts, fey glades, and the sci-fi spires of <em>Helios-9 Arcology</em>.
-          </div>
-          <button type="button" className="btn-primary start-btn" onClick={startGame}>
-            Begin Adventure
+          <div className="hero-summary"><strong>{charName.trim() || 'Wanderer'}</strong> · {effectiveRace} {cls?.name} · {startingHp} HP</div>
+          <button type="button" className="btn-ghost" onClick={() => startGame(true)}>Guided story · Offline</button>
+          <button type="button" className="btn-primary start-btn" onClick={() => startGame(false)}>
+            Begin Adventure · {getConfig().label}
           </button>
         </div>
       </div>

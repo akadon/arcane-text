@@ -426,7 +426,7 @@ export function generateLoot({ level = 1, cr = 0, rarity, count = 1, theme, type
 
 export function generateShopMagic(level = 1, count = 3, random = Math.random) {
   return Array.from({ length: count }, () => {
-    const item = generateItem({ rarity: rollRarity(Math.max(1, level - 2), random), level, identified: true, random });
+    const item = generateItem({ rarity: rollRarity(Math.max(1, level - 2), random), level, cursed: false, identified: true, random });
     item.price = itemPrice(item);
     return item;
   });

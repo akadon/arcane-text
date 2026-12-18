@@ -1,8 +1,12 @@
 const QUICK_COMMANDS = [
   { cmd: '/oracle', desc: 'Ask fate a yes/no question', hint: 'Ctrl+O' },
+  { cmd: '/inventory', desc: 'Open your pack and review gear', hint: 'I' },
   { cmd: '/rest', desc: 'Make camp & recover HP/slots', hint: 'R' },
   { cmd: '/shop', desc: 'Trade at a local merchant', hint: '' },
   { cmd: '/cast', desc: 'Cast a prepared spell (e.g. /cast Fire Bolt)', hint: '' },
+  { cmd: '/spells', desc: 'Open inline quick Spell Picker', hint: '' },
+  { cmd: '/duel', desc: 'Open a formal Social Duel vs an NPC', hint: '' },
+  { cmd: '/vow', desc: 'Swear a 10-box Ironsworn Vow (or /vow progress)', hint: '' },
   { cmd: '/goal', desc: 'Pin a personal wanderer goal', hint: '' },
   { cmd: '/mood [type]', desc: 'Shift tone: epic, grim, lighthearted, tense, mysterious', hint: '' },
   { cmd: '/frame', desc: 'Guide the tone of the next scene', hint: '' },

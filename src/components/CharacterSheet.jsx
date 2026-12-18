@@ -2,7 +2,8 @@ import { useGame } from '../context/GameContext';
 import { CONDITIONS_REF } from '../services/systems';
 import { itemDisplayName } from '../services/item-generator';
 import { SKILLS, getSkillModifier } from '../services/character-systems';
-import { getTransformationSkillBonus } from '../services/transformations';
+import { getTransformationSkillBonus, getActiveTransformationBuild } from '../services/transformations';
+import { getSignatureTraits } from '../services/social-duel';
 
 export default function CharacterSheet() {
   const { state } = useGame();
@@ -15,6 +16,19 @@ export default function CharacterSheet() {
   const conditions = state.conditions || [];
   const ds = state.deathSaves || {};
   const achievements = state.achievements || [];
+  const strain = state.strain || { body: 0, mind: 0, hex: 0, standing: 0 };
+  const fallouts = state.fallout || [];
+  const corruption = state.corruption || { level: 0, churchNotoriety: 0, scars: [] };
+  const shards = state.shards || { iron: 0, arcane: 0, hex: 0, nanite: 0 };
+  const sigTraits = getSignatureTraits(state.dramaticTraits);
+  const anatomyTags = [...new Set([...(state.bodyAnatomy?.tags || []), ...(c.formTags || [])])];
+  const anatomyScars = [...new Set([...(state.bodyAnatomy?.scars || []), ...(corruption.scars || [])])];
+  const activeRefusals = Object.values(state.npcRefusals || {});
+  const morphBuild = getActiveTransformationBuild(c);
+  const initVal = state.initiative !== undefined
+    ? state.initiative
+    : Math.floor(((c.stats?.dex || 10) - 10) / 2);
+  const formatSigned = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
   const statMod = (val) => {
     const mod = Math.floor((val - 10) / 2);
@@ -47,7 +61,7 @@ export default function CharacterSheet() {
 
       <div className="char-stat-block">
         <div className="char-stat-label"><span>AC</span><span>{state.armorClass || 10}</span></div>
-        <div className="char-stat-label"><span>Initiative</span><span>{state.initiative !== undefined ? (state.initiative >= 0 ? '+' : '') + state.initiative : '+' + Math.floor(((c.stats?.dex || 10) - 10) / 2)}</span></div>
+        <div className="char-stat-label"><span>Initiative</span><span>{formatSigned(initVal)}</span></div>
         <div className="char-stat-label"><span>Proficiency</span><span>+{state.proficiencyBonus || 2}</span></div>
         <div className="char-stat-label"><span>Speed</span><span>{state.exhaustion >= 5 ? '0' : state.exhaustion >= 2 ? Math.floor(30 * 0.5) : '30'} ft</span></div>
       </div>
@@ -58,8 +72,72 @@ export default function CharacterSheet() {
         <div className="resource-item" title="Torches"><span>🔥</span><span>{res.torches || 0}</span></div>
         <div className="resource-item" title="Ammo"><span>🏹</span><span>{res.ammo || 0}</span></div>
         <div className="resource-item" title="Gold"><span>💰</span><span>{res.gold || 0}</span></div>
+        <div className="resource-item" title="Helios Credits"><span>⚡</span><span>{state.credits || 0} cr</span></div>
         <div className="resource-item" title="Components"><span>🧪</span><span>{res.components || 0}</span></div>
       </div>
+
+      <div className="char-status-chips" title="4-Track Strain, Corruption & Forge Shards">
+        <span className="char-chip">Body {strain.body || 0}/6</span>
+        <span className="char-chip">Mind {strain.mind || 0}/6</span>
+        <span className="char-chip">Hex {strain.hex || 0}/6</span>
+        <span className="char-chip">Standing {strain.standing || 0}/6</span>
+        <span className={`char-chip ${(corruption.level || 0) >= 3 ? 'warn' : ''}`}>Corruption {corruption.level || 0}/10</span>
+        {(corruption.churchNotoriety || 0) > 0 && (
+          <span className="char-chip danger">Church Watch {corruption.churchNotoriety}/10</span>
+        )}
+        <span className="char-chip">⚒ {shards.iron || 0} · ✨ {shards.arcane || 0} · 🦊 {shards.hex || 0} · ⚡ {shards.nanite || 0}</span>
+        <span className="char-chip" title="Hillfolk Drama Tokens: spend 2 in a Social Duel for +5 Inspired">🎭 Drama {state.dramaTokens ?? 1}/5</span>
+        {sigTraits.map(t => (
+          <span key={t.id} className="char-chip warn" title="Signature Pendragon Trait (>=16)">★ {t.label} ({t.value})</span>
+        ))}
+      </div>
+
+      {(anatomyTags.length > 0 || anatomyScars.length > 0) && (
+        <div className="char-fallouts">
+          <span className="char-section-label">Body &amp; Marks</span>
+          <div className="char-status-chips">
+            {anatomyTags.map(tag => <span key={tag} className="char-chip">🐾 {tag}</span>)}
+            {anatomyScars.map(scar => <span key={scar} className="char-chip warn">✦ {scar}</span>)}
+          </div>
+        </div>
+      )}
+
+      {activeRefusals.length > 0 && (
+        <div className="char-fallouts">
+          <span className="char-section-label">Standing Refusals</span>
+          <div className="char-status-chips">
+            {activeRefusals.map(r => (
+              <span key={`${r.npc}_${r.topic}`} className="char-chip danger" title={r.requiredLeverage ? `Needs: ${r.requiredLeverage}` : r.reason}>
+                ⛔ {r.npc} ({r.topic})
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {morphBuild && (
+        <div className="char-morph-summary">
+          <div className="char-morph-head">
+            <strong>{morphBuild.lineName} · Stage {morphBuild.stage}/{morphBuild.maxStage}</strong>
+            <span>{morphBuild.stabilized ? 'Stabilized' : 'Mutating'}</span>
+          </div>
+          <div className="morph-boon">▲ {morphBuild.boon}</div>
+          <div className="morph-flaw">▼ {morphBuild.flaw}</div>
+        </div>
+      )}
+
+      {fallouts.length > 0 && (
+        <div className="char-fallouts">
+          <span className="char-section-label">Active Fallouts</span>
+          <div className="char-status-chips">
+            {fallouts.map((f, idx) => (
+              <span key={`${f.id || f.name || idx}`} className="combat-fallout-tag" title={f.note || ''}>
+                {f.label || f.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Death Saves (#6) */}
       {(ds.failures > 0 || ds.successes > 0 || ds.stable) && (
@@ -79,32 +157,32 @@ export default function CharacterSheet() {
         </div>
       )}
 
-      <div className="attr-grid">
-        <div className="attr-item"><span className="attr-name">STR</span><span className="attr-val">{stats.str}</span><span className="attr-mod">{statMod(stats.str)}</span></div>
-        <div className="attr-item"><span className="attr-name">DEX</span><span className="attr-val">{stats.dex}</span><span className="attr-mod">{statMod(stats.dex)}</span></div>
-        <div className="attr-item"><span className="attr-name">CON</span><span className="attr-val">{stats.con}</span><span className="attr-mod">{statMod(stats.con)}</span></div>
-        <div className="attr-item"><span className="attr-name">INT</span><span className="attr-val">{stats.int}</span><span className="attr-mod">{statMod(stats.int)}</span></div>
-        <div className="attr-item"><span className="attr-name">WIS</span><span className="attr-val">{stats.wis}</span><span className="attr-mod">{statMod(stats.wis)}</span></div>
-        <div className="attr-item"><span className="attr-name">CHA</span><span className="attr-val">{stats.cha}</span><span className="attr-mod">{statMod(stats.cha)}</span></div>
-        <div className="attr-item"><span className="attr-name">Turn</span><span className="attr-val">{state.turn}</span></div>
-      </div>
-
-      <div className="saves-row">
-        {['str','dex','con','int','wis','cha'].map(ab => {
-          const mod = Math.floor(((c.stats?.[ab] || 10) - 10) / 2);
-          const prof = (state.saveProficiencies || []).includes(ab) ? (state.proficiencyBonus || 2) : 0;
-          const total = mod + prof;
-          return (
-            <div key={ab} className={`save-chip ${prof > 0 ? 'proficient' : ''}`}>
-              <span className="save-ab">{ab.toUpperCase()}</span>
-              <span className="save-val">{total >= 0 ? '+' : ''}{total}</span>
-            </div>
-          );
-        })}
-      </div>
-
       <details className="char-skills-details">
-        <summary className="char-section-label">Skills</summary>
+        <summary className="char-section-label">Attributes, Saves &amp; Skills (18)</summary>
+        <div className="attr-grid">
+          <div className="attr-item"><span className="attr-name">STR</span><span className="attr-val">{stats.str}</span><span className="attr-mod">{statMod(stats.str)}</span></div>
+          <div className="attr-item"><span className="attr-name">DEX</span><span className="attr-val">{stats.dex}</span><span className="attr-mod">{statMod(stats.dex)}</span></div>
+          <div className="attr-item"><span className="attr-name">CON</span><span className="attr-val">{stats.con}</span><span className="attr-mod">{statMod(stats.con)}</span></div>
+          <div className="attr-item"><span className="attr-name">INT</span><span className="attr-val">{stats.int}</span><span className="attr-mod">{statMod(stats.int)}</span></div>
+          <div className="attr-item"><span className="attr-name">WIS</span><span className="attr-val">{stats.wis}</span><span className="attr-mod">{statMod(stats.wis)}</span></div>
+          <div className="attr-item"><span className="attr-name">CHA</span><span className="attr-val">{stats.cha}</span><span className="attr-mod">{statMod(stats.cha)}</span></div>
+          <div className="attr-item"><span className="attr-name">Turn</span><span className="attr-val">{state.turn}</span></div>
+        </div>
+
+        <div className="saves-row">
+          {['str','dex','con','int','wis','cha'].map(ab => {
+            const mod = Math.floor(((c.stats?.[ab] || 10) - 10) / 2);
+            const prof = (state.saveProficiencies || []).includes(ab) ? (state.proficiencyBonus || 2) : 0;
+            const total = mod + prof;
+            return (
+              <div key={ab} className={`save-chip ${prof > 0 ? 'proficient' : ''}`}>
+                <span className="save-ab">{ab.toUpperCase()}</span>
+                <span className="save-val">{total >= 0 ? '+' : ''}{total}</span>
+              </div>
+            );
+          })}
+        </div>
+
         <div className="skills-grid">
           {Object.entries(SKILLS).map(([key, skill]) => {
             const mod = getSkillModifier(key, c.stats, state.proficiencyBonus, state.skillProficiencies, state.skillExpertise) + getTransformationSkillBonus(c, key);

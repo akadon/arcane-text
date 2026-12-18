@@ -129,6 +129,22 @@ export function getZoneMarketMultiplier(zoneState = '') {
   }
 }
 
+export function getSpeciesAttitudeMarketMultiplier(speciesAttitude = '', character = {}) {
+  const attitude = String(speciesAttitude || '').toLowerCase();
+  const race = String(character?.race || 'Human').toLowerCase();
+  const form = String(character?.form || '').toLowerCase();
+  const isAnthroOrShifted = Boolean(form && !/^(human|baseline|original)$/.test(form))
+    || /kitsune|wolf|felin|cat|fox|drak|dragon|stag|deer|aven|avian|otter|hyena|shark|lepor|rabbit|beast|fey/.test(race);
+
+  if (attitude.includes('purist_human')) {
+    return isAnthroOrShifted ? 1.2 : 0.95;
+  }
+  if (attitude.includes('beastfolk_welcoming')) {
+    return isAnthroOrShifted ? 0.9 : 1.05;
+  }
+  return 1.0;
+}
+
 export function goldToCredits(gp = 0, exchangeRate = 1.2) {
   const amount = Number(gp);
   if (!Number.isFinite(amount) || amount <= 0) return 0;

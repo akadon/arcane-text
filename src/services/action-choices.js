@@ -3,6 +3,7 @@ import { SKILLS, getSkillModifier } from './character-systems';
 import { getConnectedLocations } from './world-graph';
 import { curseForCheck } from './curses';
 import { getTransformationSkillBonus } from './transformations';
+import { buildActionSpec } from './action-spec';
 
 export function getChoiceOddsLabel(choice, state = {}) {
   const rawCheck = String(choice?.check || '').toLowerCase().replace(/\s+/g, '_');
@@ -222,7 +223,8 @@ export function isNearDuplicateChoice(a, b) {
 
 function normalizeCheck(value, command) {
   const explicit = normalize(value, 32).toLowerCase().replace(/\s+/g, '_');
-  if (explicit && explicit !== 'none' && explicit !== 'free') return explicit;
+  if (explicit === 'none' || explicit === 'free') return 'free';
+  if (explicit) return explicit;
   return inferCheck(command)?.skill || '';
 }
 
@@ -466,6 +468,25 @@ function contextCandidates(state, narrative) {
     add({ icon: '👁', label: 'Call their bluff right now', command: 'expose what they really want and force their hand', check: 'insight' });
   }
 
+  // Corruption intrusive shortcuts & disciplined counter-options when corruption >= 3
+  const corruptionLevel = Number(state.corruption?.level) || 0;
+  if (corruptionLevel >= 3) {
+    add({ icon: '🩸', label: 'Give in to the feral pulse', command: 'let the corruption surge through your instincts to seize an immediate reckless edge', check: 'intimidation' });
+    add({ icon: '🛡', label: 'Master the creeping hex', command: 'steady your breath and force the corruption back under calm discipline', check: 'insight' });
+  }
+
+  // Class Discovery Lens tailored fallback
+  const cls = String(state.character?.class || '').toLowerCase();
+  if (cls === 'mage' || cls === 'warlock') {
+    add({ icon: '✨', label: 'Trace the hidden ley-seam', command: 'probe the scene for lingering arcane residue or pact wards', check: 'arcana' });
+  } else if (cls === 'rogue') {
+    add({ icon: '🪄', label: 'Spot the hidden dead-drop', command: 'check blind spots, loose latches, and smuggling marks nearby', check: 'sleight_of_hand' });
+  } else if (cls === 'ranger') {
+    add({ icon: '🐾', label: 'Read fresh scent & tracks', command: 'read the freshest footprints, broken twigs, and lingering scents', check: 'survival' });
+  } else if (cls === 'cleric') {
+    add({ icon: '⛪', label: 'Sense hexes or broken oaths', command: 'test the aura here for concealed curses, shrines, or false vows', check: 'religion' });
+  }
+
   for (const choice of FORWARD_CHOICES) add(choice);
   return candidates;
 }
@@ -485,7 +506,7 @@ export function fallbackActionChoices(state = {}, narrative = '', previous = sta
     result.push(candidate);
     commands.add(commandKey);
     if (candidate.check) checks.add(candidate.check);
-    if (result.length === 3) return result;
+    if (result.length === 3) return result.map((c, idx) => buildActionSpec(c, state, idx));
   }
 
   for (const candidate of FORWARD_CHOICES) {
@@ -497,7 +518,7 @@ export function fallbackActionChoices(state = {}, narrative = '', previous = sta
     result.push({ ...candidate, check });
     commands.add(commandKey);
     if (check) checks.add(check);
-    if (result.length === 3) return result;
+    if (result.length === 3) return result.map((c, idx) => buildActionSpec(c, state, idx));
   }
 
   const location = normalize(state.currentLocation, 50) || 'here';
@@ -513,7 +534,7 @@ export function fallbackActionChoices(state = {}, narrative = '', previous = sta
     result.push(candidate);
     checks.add(check);
   }
-  return result.slice(0, 3);
+  return result.slice(0, 3).map((c, idx) => buildActionSpec(c, state, idx));
 }
 
 export function buildActionChoices(raw, state = {}, narrative = '') {
@@ -525,6 +546,11 @@ export function buildActionChoices(raw, state = {}, narrative = '') {
   const choices = [];
 
   const items = Array.isArray(raw) ? raw : [];
+  // A scripted exit can be the only way out of a scene. Repeated options
+  // and two different uses of the same skill are intentional in guided play.
+  if (state.guidedMode && items.length >= 3 && items.every(item => item?.label && item?.command)) {
+    return items.slice(0, 3).map((item, index) => buildActionSpec(item, state, index));
+  }
   for (const item of items) {
     const value = typeof item === 'string' ? { label: item, command: item } : item;
     const label = normalize(value?.label || value?.command, 72);
@@ -537,12 +563,16 @@ export function buildActionChoices(raw, state = {}, narrative = '') {
     if (matchesForbidden({ label, command }, [...pool, ...acceptedTexts])) continue;
     const check = normalizeCheck(value?.check, command);
     if (check && seenChecks.has(check)) continue;
-    choices.push({
+    choices.push(buildActionSpec({
+      dc: value.dc,
+      position: value.position,
+      effect: value.effect,
+      advantage: value.advantage,
       icon: normalize(value?.icon, 4) || iconFor(check),
       label,
       command,
       check,
-    });
+    }, state, choices.length));
     seenCommands.add(commandKey);
     seenLabels.add(labelKey);
     acceptedTexts.push(command, label);
@@ -557,7 +587,7 @@ export function buildActionChoices(raw, state = {}, narrative = '') {
     if (seenCommands.has(commandKey) || seenLabels.has(labelKey)) continue;
     const check = choice.check || '';
     if (check && seenChecks.has(check)) continue;
-    choices.push(choice);
+    choices.push(buildActionSpec(choice, state, choices.length));
     seenCommands.add(commandKey);
     seenLabels.add(labelKey);
     if (check) seenChecks.add(check);

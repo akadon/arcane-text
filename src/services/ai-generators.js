@@ -1,3 +1,4 @@
+import { itemDisplayName } from './item-generator';
 import { apiCall } from './ai-config';
 
 // Extract a complete JSON value even when it contains nested objects/arrays
@@ -25,10 +26,6 @@ function extractJson(text, opener, closer) {
     }
   }
   return null;
-}
-
-function freshItemId() {
-  return `item_ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 // --- Session summary cache ---
@@ -122,29 +119,6 @@ export async function generateLocationDescription(locationName, context) {
   }
 }
 
-// --- generateItem ---
-export async function generateItem(state, narrative) {
-  try {
-    const text = await apiCall([
-      { role: 'system', content: 'You are an item generator for a text adventure. Return ONE item as JSON: {"id":"unique-item-id","name":"Item Name","type":"weapon|armor|consumable|quest|misc","slot":"mainhand|offhand|head|chest|ring|none","stats":{"damage":0,"armor":0,"healing":0},"description":"short description","rarity":"common|uncommon|rare|very rare"}' },
-      { role: 'user', content: `Generate an item based on this narrative: "${narrative.slice(0, 300)}". Character: ${state.character.name}, ${state.character.race}. Use a fresh unique id.` },
-    ], { temperature: 0.9, max_tokens: 200 });
-    const json = extractJson(text, '{', '}');
-    if (!json) return null;
-    const parsed = JSON.parse(json);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      ...parsed,
-      id: freshItemId(),
-      name: parsed.name || 'Curious Item',
-      stats: parsed.stats && typeof parsed.stats === 'object' ? { damage: 0, armor: 0, healing: 0, ...parsed.stats } : { damage: 0, armor: 0, healing: 0 },
-    };
-  } catch (err) {
-    if (import.meta.env.DEV) console.warn('[item] generation failed:', err?.message || err);
-  }
-  return null;
-}
-
 // --- generateCodexEntries ---
 export async function generateCodexEntries(state, narrative) {
   try {
@@ -163,8 +137,8 @@ export async function generateHint(state) {
   try {
     const text = await apiCall([
       { role: 'system', content: 'You are a hint generator for a text adventure RPG. The player is stuck. Give ONE hint that is contextually relevant and helpful but does not solve the problem outright. Be suggestive, not prescriptive. 1-2 sentences max.' },
-      { role: 'user', content: `Scene: ${state.sceneType}. Location: ${state.currentLocation}. Active quests: ${(state.quests?.active || []).map(q => q.title).join(', ') || 'none'}. Inventory: ${state.inventory.map(i => i.name).join(', ') || 'nothing'}. Recent history: ${state.history.slice(-3).map(h => h.text).join(' ')}` },
-    ], { temperature: 0.7, max_tokens: 100 });
+      { role: 'user', content: `Scene: ${state.sceneType}. Location: ${state.currentLocation}. Active quests: ${(state.quests?.active || []).map(q => q.title).join(', ') || 'none'}. Inventory: ${(state.inventory || []).map(itemDisplayName).join(', ') || 'nothing'}. Recent history: ${state.history.slice(-3).map(h => h.text).join(' ')}` },
+    ], { temperature: 0.7, max_tokens: 300 });
     return text.trim();
   } catch { return null; }
 }
@@ -180,7 +154,7 @@ export async function backgroundGmCheck(narrativeText, state, playerAction) {
     const weather = state.weather || 'clear';
     const turn = state.turn || 0;
     const hp = `${state.character?.hp || 0}/${state.character?.maxHp || 100}`;
-    const inventory = (state.inventory || []).map(i => i.name).join(', ') || 'nothing';
+    const inventory = (state.inventory || []).map(itemDisplayName).join(', ') || 'nothing';
     const conditions = (state.conditions || []).map(c => c.name).join(', ') || 'none';
     const activeQuests = (state.quests?.active || []).map(q => q.title).join(', ') || 'none';
     const knownNpcs = (state.codex?.npcs || []).map(n => n.name).join(', ') || 'none';

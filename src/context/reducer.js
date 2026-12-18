@@ -1,3 +1,4 @@
+import { startingAbilities } from '../engine/hero';
 import { getHPOnLevelUp, getProficiencyBonus } from '../services/character-systems';
 import { emptyWorldGraph, recordLocationVisit, revealAtlasNode } from '../services/world-graph';
 import { buildOpenWorld } from '../engine/world-genesis';
@@ -6,6 +7,7 @@ import { createSeededRng, seedFromInput } from '../services/prng';
 import { applyStatePatch, computeStatePatch, createPatchTimelineEntry, snapshotGameState } from '../services/patch-undo';
 import { findTransformationStage, getTransformationAcBonus } from '../services/transformations';
 import { computeRiftExchangeRate } from '../services/salvage-forge';
+import { createAnatomyGraph } from '../services/anatomy-graph';
 
 const baseStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 
@@ -134,7 +136,7 @@ export const initialState = {
   act: 1,
   difficulty: 'Medium',
   narrativeVerbosity: 'enhanced',
-  tutorialSeen: false,
+  tutorialSeen: true,
   puzzleNodes: {},
   companions: [],
   reputation: {},
@@ -233,6 +235,26 @@ export const initialState = {
   epiphanies: [],
   visibilityTags: { curses: {}, npcs: {}, rules: {} },
   slopStats: { turnsScanned: 0, totalHits: 0, lastIssues: [] },
+  corruption: { level: 0, churchNotoriety: 0, scars: [] },
+  worldMapArt: null,
+  socialDuel: null,
+  dramaTokens: 1,
+  dramaticTraits: {
+    merciful_ruthless: 10,
+    honest_cunning: 10,
+    devoted_hedonistic: 10,
+    prudent_reckless: 10,
+    arcane_chrome: 10,
+  },
+  zoneChemistry: null,
+  bodyAnatomy: null,
+  campaignId: '',
+  claimedRewards: {},
+  availableRewards: [],
+  npcRefusals: {},
+  pendingDefenses: [],
+  guidedMode: false,
+  archivedHistoryCount: 0,
 };
 
 function makeId(name) {
@@ -296,8 +318,17 @@ export function reducer(state, action) {
         theme: state.theme,
         fontSize: state.fontSize,
         story,
+        campaignId: `camp_${numericSeed.toString(36)}`,
         character: initialCharacter,
+        ...startingAbilities(initialCharacter),
+        bodyAnatomy: createAnatomyGraph(initialCharacter),
         armorClass: initialAc,
+        claimedRewards: {},
+        availableRewards: [],
+        npcRefusals: {},
+        pendingDefenses: [],
+        zoneChemistry: null,
+        tutorialSeen: true,
         history: [],
         turn: 0,
         flags: {},
@@ -344,8 +375,6 @@ export function reducer(state, action) {
         factions: seededFactions,
         calendar: { day: 1, month: 1, year: 1, holiday: null },
         npcMemory: {},
-        spellSlots: { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } },
-        knownSpells: [],
         readyAction: null,
         downtimeActivities: [],
         moraleState: {},
@@ -365,9 +394,6 @@ export function reducer(state, action) {
         socialCombat: null,
         sceneIllustrations: [],
         playerGoals: [],
-        proficiencyBonus: 2,
-        skillProficiencies: [],
-        saveProficiencies: [],
         skillExpertise: [],
         featList: [],
         classes: { [character.class]: 1 },
@@ -377,8 +403,6 @@ export function reducer(state, action) {
         damageResistances: [],
         damageVulnerabilities: [],
         damageImmunities: [],
-        languages: ['Common'],
-        senses: { darkvision: 0, special: null },
         armorType: 'none',
         shield: false,
         concentrating: null,
@@ -426,10 +450,37 @@ export function reducer(state, action) {
             type: 'narration',
             text: action.payload.text,
             turn: state.turn,
+            sceneMeta: action.payload.sceneMeta || {
+              location: state.currentLocation || 'Aurelia Crossing',
+              day: state.day || 1,
+              timeOfDay: state.timeOfDay || 'morning',
+              weather: state.weather || 'clear',
+              turn: state.turn || 0,
+            },
             ...(action.payload.passiveAside ? { passiveAside: action.payload.passiveAside } : {}),
+            ...(action.payload.sceneBlocks ? { sceneBlocks: action.payload.sceneBlocks } : {}),
+            ...(action.payload.imageTags ? { imageTags: action.payload.imageTags } : {}),
+            ...(action.payload.imageMode ? { imageMode: action.payload.imageMode } : {}),
+            ...(action.payload.imageNegTags ? { imageNegTags: action.payload.imageNegTags } : {}),
           },
         ],
       };
+    }
+
+    case 'UPDATE_LAST_NARRATION_IMAGE_TAGS': {
+      const h = [...state.history];
+      for (let i = h.length - 1; i >= 0; i -= 1) {
+        if (h[i]?.type === 'narration') {
+          h[i] = {
+            ...h[i],
+            imageTags: String(action.payload?.imageTags ?? '').slice(0, 280),
+            ...(action.payload?.imageMode !== undefined ? { imageMode: action.payload.imageMode || '' } : {}),
+            ...(action.payload?.imageNegTags !== undefined ? { imageNegTags: String(action.payload.imageNegTags || '').slice(0, 160) } : {}),
+          };
+          return { ...state, history: h };
+        }
+      }
+      return state;
     }
 
     case 'ADD_ACTION': {
@@ -453,15 +504,19 @@ export function reducer(state, action) {
     case 'ADD_DAY_BREAK_MARKER':
       return {
         ...state,
-        history: [...state.history, { type: 'day_break', text: '', turn: state.turn }],
+        history: [...state.history, { type: 'day_break', text: '', day: state.day || 1, turn: state.turn }],
       };
 
     case 'UPDATE_CHARACTER': {
       const character = { ...state.character, ...action.payload };
       const healed = typeof character.hp === 'number' && character.hp > 0;
+      const combat = state.combat?.active && typeof character.hp === 'number'
+        ? { ...state.combat, playerHp: character.hp }
+        : state.combat;
       return {
         ...state,
         character,
+        combat,
         deathSaves: healed ? { successes: 0, failures: 0, stable: false } : state.deathSaves,
       };
     }
@@ -507,10 +562,12 @@ export function reducer(state, action) {
       const existingNodeEnv = state.worldGraph?.nodes?.[nextLoc]?.environment || null;
       const nextEnv = payloadObj ? (action.payload.environment || existingNodeEnv || state.locationEnvironment) : existingNodeEnv;
       const summary = payloadObj ? (action.payload.summary || '') : '';
+      const moved = Boolean(nextLoc && nextLoc !== state.currentLocation);
       return {
         ...state,
         currentLocation: nextLoc,
         locationEnvironment: nextEnv,
+        ...(moved ? { zoneChemistry: null } : {}),
         worldGraph: recordLocationVisit(state.worldGraph, state.currentLocation, nextLoc, {
           turn: state.turn || 0,
           environment: nextEnv,
@@ -1002,9 +1059,11 @@ export function reducer(state, action) {
       const newHp = Math.max(0, state.character.hp - damage);
       const statuses = [...(state.character.status || [])];
       if (bodyPart) statuses.push({ bodyPart: bodyPart.part, effect: bodyPart.effect, turns: 1 });
+      const combat = state.combat?.active ? { ...state.combat, playerHp: newHp } : state.combat;
       return {
         ...state,
         character: { ...state.character, hp: newHp, status: statuses },
+        combat,
         deathSaves: newHp <= 0 ? { successes: 0, failures: 0, stable: false } : state.deathSaves,
       };
     }
@@ -1020,8 +1079,11 @@ export function reducer(state, action) {
     }
 
     case 'ADJUST_RESOURCE': {
-      const { resource, delta } = action.payload;
-      return { ...state, resources: { ...state.resources, [resource]: Math.max(0, (state.resources[resource] || 0) + delta) } };
+      const { resource, delta } = action.payload || {};
+      const amount = Number(delta);
+      if (!resource || !Number.isFinite(amount) || amount === 0) return state;
+      const current = Number(state.resources?.[resource]) || 0;
+      return { ...state, resources: { ...state.resources, [resource]: Math.max(0, current + amount) } };
     }
 
     case 'CONSUME_RESOURCES': {
@@ -1682,14 +1744,16 @@ export function reducer(state, action) {
     case 'ADD_VOW': {
       const vow = action.payload;
       if (!vow?.title) return state;
+      const max = Math.max(1, Math.min(20, Number(vow.max) || 10));
+      const progress = Math.max(0, Math.min(max, Number(vow.progress) || 0));
       const entry = {
         id: vow.id || `vow_${Date.now().toString(36)}`,
         title: vow.title,
         rank: vow.rank || 'Dangerous',
-        progress: 0,
-        max: 10,
+        progress,
+        max,
         faction: vow.faction || '',
-        completed: false,
+        completed: progress >= max,
       };
       return { ...state, vows: [...(state.vows || []), entry].slice(-8) };
     }
@@ -1911,6 +1975,105 @@ export function reducer(state, action) {
 
     case 'SET_SESSION_RECAP':
       return { ...state, sessionRecap: action.payload };
+
+    case 'ADJUST_CORRUPTION': {
+      const cur = state.corruption || { level: 0, churchNotoriety: 0, scars: [] };
+      const level = Math.max(0, Math.min(10, (cur.level || 0) + (Number(action.payload?.delta) || 0)));
+      const churchNotoriety = Math.max(0, Math.min(10, (cur.churchNotoriety || 0) + (Number(action.payload?.churchNotorietyDelta) || 0)));
+      const scars = action.payload?.scar
+        ? [...new Set([...(cur.scars || []), String(action.payload.scar)])].slice(-8)
+        : (cur.scars || []);
+      return { ...state, corruption: { level, churchNotoriety, scars } };
+    }
+
+    case 'SET_WORLD_MAP_ART':
+      return { ...state, worldMapArt: action.payload || null };
+
+    case 'SET_SOCIAL_DUEL':
+      return { ...state, socialDuel: action.payload || null };
+
+    case 'ADJUST_DRAMA_TOKENS':
+      return { ...state, dramaTokens: Math.max(0, Math.min(5, (state.dramaTokens ?? 1) + (Number(action.payload) || 0))) };
+
+    case 'SHIFT_DRAMATIC_TRAIT': {
+      const { key, delta } = action.payload || {};
+      if (!key) return state;
+      const cur = state.dramaticTraits || initialState.dramaticTraits;
+      const nextVal = Math.max(0, Math.min(20, (cur[key] ?? 10) + (Number(delta) || 0)));
+      return { ...state, dramaticTraits: { ...cur, [key]: nextVal } };
+    }
+
+    case 'SET_ZONE_CHEMISTRY':
+      return { ...state, zoneChemistry: action.payload || null };
+
+    case 'SET_BODY_ANATOMY':
+      return { ...state, bodyAnatomy: action.payload || null };
+
+    case 'COMMIT_TURN_STATE': {
+      const committed = action.payload?.state;
+      if (!committed || typeof committed !== 'object') return state;
+      return {
+        ...state,
+        ...committed,
+        // The image queue can finish during narration. Its results are independent
+        // of the turn snapshot and must survive the eventual draft commit.
+        characterPortrait: state.characterPortrait,
+        portraitHistory: state.portraitHistory,
+        sceneIllustrations: state.sceneIllustrations,
+        worldMapArt: state.worldMapArt,
+        loading: false,
+      };
+    }
+
+    case 'REGISTER_REWARD': {
+      const rew = action.payload;
+      if (!rew?.id) return state;
+      if (state.claimedRewards?.[rew.id]) return state;
+      if ((state.availableRewards || []).some(r => r.id === rew.id)) return state;
+      return { ...state, availableRewards: [...(state.availableRewards || []), rew].slice(-24) };
+    }
+
+    case 'CLAIM_REWARD': {
+      const { id, source = 'reward', gold = 0, items = [] } = action.payload || {};
+      if (!id || state.claimedRewards?.[id]) return state;
+      return {
+        ...state,
+        claimedRewards: {
+          ...(state.claimedRewards || {}),
+          [id]: { turn: state.turn || 0, source, gold: Number(gold) || 0, itemCount: (items || []).length },
+        },
+        availableRewards: (state.availableRewards || []).filter(r => r.id !== id),
+      };
+    }
+
+    case 'RECORD_NPC_REFUSAL': {
+      const { npc, topic, reason = '', requiredLeverage = '' } = action.payload || {};
+      if (!npc || !topic) return state;
+      const key = `${String(npc).toLowerCase()}::${String(topic).toLowerCase()}`;
+      return {
+        ...state,
+        npcRefusals: {
+          ...(state.npcRefusals || {}),
+          [key]: { npc, topic, reason, requiredLeverage, turn: state.turn || 0, count: ((state.npcRefusals?.[key]?.count) || 0) + 1 },
+        },
+      };
+    }
+
+    case 'CLEAR_NPC_REFUSAL': {
+      const { npc, topic } = action.payload || {};
+      if (!npc || !topic) return state;
+      const key = `${String(npc).toLowerCase()}::${String(topic).toLowerCase()}`;
+      if (!state.npcRefusals?.[key]) return state;
+      const next = { ...(state.npcRefusals || {}) };
+      delete next[key];
+      return { ...state, npcRefusals: next };
+    }
+
+    case 'SET_PENDING_DEFENSES':
+      return { ...state, pendingDefenses: Array.isArray(action.payload) ? action.payload : [] };
+
+    case 'SET_GUIDED_MODE':
+      return { ...state, guidedMode: Boolean(action.payload) };
 
     default:
       return state;

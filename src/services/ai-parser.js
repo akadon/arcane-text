@@ -388,7 +388,7 @@ export function parseStateBlock(text) {
 
   // 4. A trailing, unfenced JSON object that looks like state.
   if (updates.length === 0) {
-    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|mood|narrativeMood|choices|characterForm|quests|npcs|items|xp|beat|flags|condition|resource|loot|enemyDamage|rumors|clock|strain|sparkDelta|dreadDelta|grudge|imageTags)"[\s\S]*\})\s*$/i);
+    const tail = prose.match(/(\{\s*"(?:location|weather|timeOfDay|sceneType|mood|narrativeMood|choices|characterForm|quests|npcs|items|xp|beat|flags|condition|resource|loot|enemyDamage|rumors|clock|strain|sparkDelta|dreadDelta|grudge|imageTags|imageMode|imageChanged|imageNegTags)"[\s\S]*\})\s*$/i);
     if (tail) {
       try {
         updates.push(...jsonToUpdates(sanitizeStateDelta(JSON.parse(tail[1]))));
@@ -419,6 +419,14 @@ export function jsonToUpdates(json) {
   }
   if (Array.isArray(json.choices)) updates.push({ type: 'CHOICES', choices: json.choices });
   if (json.imageTags) updates.push({ type: 'IMAGE_TAGS', value: json.imageTags });
+  if (json.imageMode || typeof json.imageChanged === 'boolean' || json.imageNegTags) {
+    updates.push({
+      type: 'IMAGE_META',
+      mode: json.imageMode || '',
+      changed: typeof json.imageChanged === 'boolean' ? json.imageChanged : undefined,
+      negTags: json.imageNegTags || '',
+    });
+  }
   if (json.characterForm) updates.push({ type: 'CHARACTER_FORM', form: json.characterForm, description: json.characterAppearance || '' });
   if (json.dayBreak) updates.push({ type: 'DAY_BREAK' });
   if (json.endGame) updates.push({ type: 'END_GAME' });
@@ -428,6 +436,15 @@ export function jsonToUpdates(json) {
   if (json.beat) updates.push({ type: 'BEAT', value: json.beat });
   if (json.nearDeath) updates.push({ type: 'NEAR_DEATH', consequence: json.nearDeath });
   if (Number(json.enemyDamage) > 0) updates.push({ type: 'ENEMY_DAMAGE', amount: Math.round(Number(json.enemyDamage)) });
+  if (Number(json.playerDamage) > 0) updates.push({ type: 'PLAYER_DAMAGE', amount: Math.round(Number(json.playerDamage)) });
+  if (json.sceneBlocks) updates.push({ type: 'SCENE_BLOCKS', value: json.sceneBlocks });
+  if (json.corruptionDelta || json.churchNotorietyDelta) {
+    updates.push({
+      type: 'CORRUPTION',
+      delta: Number(json.corruptionDelta) || 0,
+      churchNotorietyDelta: Number(json.churchNotorietyDelta) || 0,
+    });
+  }
   if (json.threatStage) updates.push({ type: 'THREAT_STAGE' });
   if (json.combatEnd) updates.push({ type: 'COMBAT_END' });
   if (Array.isArray(json.rumors)) {
@@ -444,7 +461,8 @@ export function jsonToUpdates(json) {
   if (json.sparkDelta) updates.push({ type: 'SPARK_DELTA', delta: json.sparkDelta });
   if (json.dreadDelta) updates.push({ type: 'DREAD_DELTA', delta: json.dreadDelta });
   if (json.grudge?.name) updates.push({ type: 'GRUDGE', ...json.grudge });
-  if (typeof json.gold === 'number' && json.gold !== 0) updates.push({ type: 'RESOURCE', name: 'gold', delta: json.gold });
+  const goldDelta = Number(json.gold);
+  if (Number.isFinite(goldDelta) && goldDelta !== 0) updates.push({ type: 'RESOURCE', name: 'gold', delta: Math.round(goldDelta) });
 
   if (Array.isArray(json.flags)) {
     json.flags.forEach(f => updates.push({ type: 'FLAG', key: f.key, value: f.value }));
@@ -476,6 +494,8 @@ export function jsonToUpdates(json) {
   if (json.rest) updates.push({ type: 'REST', restType: json.rest.type || 'short', interrupted: json.rest.interrupted || false });
   if (json.faction) updates.push({ type: 'FACTION', name: json.faction.name, delta: json.faction.delta || 0 });
   if (json.progress) updates.push({ type: 'PROGRESS', id: json.progress.id, progress: json.progress.progress, max: json.progress.max });
+  if (json.vow) updates.push({ type: 'VOW', id: json.vow.id, title: json.vow.title, boxes: json.vow.boxes || 2 });
+  if (json.npcRefusal) updates.push({ type: 'NPC_REFUSAL', ...json.npcRefusal });
   if (json.twist) updates.push({ type: 'TWIST', description: json.twist });
   if (json.achievement) updates.push({ type: 'ACHIEVEMENT', id: json.achievement.id, name: json.achievement.name });
   if (json.roll) updates.push({ type: 'ROLL', check: json.roll.check, dc: json.roll.dc, roll: json.roll.roll, modifier: json.roll.modifier, result: json.roll.result });

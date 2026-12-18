@@ -1,14 +1,15 @@
 // Encounter builder — CR-balanced encounter generation, environmental clues, monster harvesting
 import { BESTIARY, getLootRarityForDifficulty } from './systems';
+import { createCombatEnemy } from './tactical-open';
 
 export const ENVIRONMENTS = {
   forest: {
-    monsters: ['wolf', 'dire_wolf', 'owlbear', 'treant', 'harpy', 'displacer_beast'],
+    monsters: ['wolf', 'dire_wolf', 'owlbear', 'treant', 'harpy', 'mirage_panther'],
     clues: ['torn fur on low branches', 'large claw marks on a trunk', 'a half-eaten deer carcass', 'strange howls echoing between trees', 'tracks leading into the undergrowth'],
     hazards: ['poisonous mushrooms', 'hidden ravine', 'thorny thicket', 'slippery moss on rocks'],
   },
   dungeon: {
-    monsters: ['skeleton', 'gelatinous_cube', 'mimic', 'ghoul', 'wraith', 'mind_flayer'],
+    monsters: ['skeleton', 'gelatinous_cube', 'mimic', 'ghoul', 'wraith', 'mind_leech'],
     clues: ['scratch marks on the stone floor', 'a faint smell of decay', 'guttering torchlight that shouldn\'t be lit', 'distant clicking sounds', 'a trail of dried blood'],
     hazards: ['crumbling floor', 'poison dart trap', 'magical darkness', 'portcullis trap'],
   },
@@ -107,19 +108,20 @@ export function buildEncounter(partyLevel, environment, partySize = 1, random = 
     const monster = candidates[Math.floor(random() * candidates.length)];
     const monsterData = BESTIARY[monster.key] || monster;
     const attack = monsterData?.attacks?.[0];
-    enemies.push({
+    const baseEnemy = createCombatEnemy({
       name: monsterData?.name || monster.name || monster.key,
       cr: monster.cr,
       hp: monsterData?.hp || (10 + monster.cr * 15),
-      maxHp: monsterData?.hp || (10 + monster.cr * 15),
       ac: monsterData?.ac || (10 + Math.floor(monster.cr / 2)),
       attackBonus: attack?.hit ?? monsterData?.attackBonus ?? (2 + Math.floor(monster.cr / 2)),
       damage: attack?.damage || monsterData?.damage || `1d6+${Math.floor(monster.cr / 2)}`,
       damageType: attack?.type || monsterData?.damageType || 'bludgeoning',
       abilities: monsterData?.abilities || [],
+    }, partyLevel, random);
+    enemies.push({
+      ...baseEnemy,
       lootTier: difficulty,
       biome: environment,
-      defeated: false,
     });
     remainingBudget -= monster.cr * 100;
   }

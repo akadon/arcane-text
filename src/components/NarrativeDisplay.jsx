@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { memo, useLayoutEffect, useSyncExternalStore, useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { isTtsSupported } from '../services/media';
 import { speakWithLocalOrBrowserTts, stopAllTts } from '../services/tts-local';
@@ -82,6 +82,7 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
   isLastAction,
   speaking,
   canFork,
+  showForkBtn,
   isLoading,
   inventory,
   npcs,
@@ -146,6 +147,16 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
       {entry.type === 'action' && <span className="entry-prefix">&gt; </span>}
       {entry.type === 'system' && <span className="entry-prefix">✦ </span>}
       <div className="entry-text">
+        {entry.sceneBlocks && (entry.sceneBlocks.place || entry.sceneBlocks.weather || entry.sceneBlocks.event) && (
+          <details className="scene-summary">
+            <summary>Scene details</summary>
+            <div className="scene-blocks">
+              {entry.sceneBlocks.place && <div className="scene-block-item"><b>Place</b><span>{entry.sceneBlocks.place}</span></div>}
+              {entry.sceneBlocks.weather && <div className="scene-block-item"><b>Weather</b><span>{entry.sceneBlocks.weather}</span></div>}
+              {entry.sceneBlocks.event && <div className="scene-block-item"><b>Event</b><span>{entry.sceneBlocks.event}</span></div>}
+            </div>
+          </details>
+        )}
         {paragraphs ? paragraphs.map((p, pIdx) => renderParagraph(p, pIdx)) : cleanActionText}
         {passiveAsideText && (
           <div className="narrative-passive-aside">👁 {passiveAsideText}</div>
@@ -161,13 +172,15 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
           {speaking ? '■' : '🔊'}
         </button>
       )}
-      {canFork && (
+      {(canFork || showForkBtn) && (
         <button
           type="button"
           className="narrative-fork-btn"
-          disabled={isLoading}
-          onClick={() => onFork(entry.turn)}
-          title={`Branch timeline from Turn ${entry.turn}`}
+          disabled={isLoading || !canFork}
+          onClick={() => canFork && onFork(entry.turn)}
+          title={canFork
+            ? `Branch timeline from Turn ${entry.turn}`
+            : `Fork unavailable — Turn ${entry.turn} is outside the retained reversible undo window`}
         >
           ⑂ Fork
         </button>
@@ -200,8 +213,15 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
   );
 });
 
-export default function NarrativeDisplay({ onRegenerateAction, onEditAction, streamingText }) {
+export default function NarrativeDisplay({
+  onRegenerateAction,
+  onEditAction,
+  stream,
+  onViewingHistoricalChange,
+  jumpToLatestSignal = 0,
+}) {
   const { state, dispatch } = useGame();
+  const streamingText = useSyncExternalStore(stream.subscribe, stream.snapshot);
   const latestScene = state.sceneIllustrations?.[state.sceneIllustrations.length - 1] || null;
   const latestSceneSrc = useMediaSrc(latestScene);
   const displayRef = useRef(null);
@@ -213,6 +233,17 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
   const speakingKeyRef = useRef(null);
   const [scrolledUp, setScrolledUp] = useState(false);
   const [showAllEntries, setShowAllEntries] = useState(false);
+  // §3 Reading: Default to finished, paged turns while retaining continuous scroll as a saved preference.
+  const [readerMode, setReaderMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('at_reader_mode');
+      return saved === 'scroll' ? 'scroll' : 'paged';
+    } catch {
+      return 'paged';
+    }
+  });
+  const [pageIdx, setPageIdx] = useState(-1);
+  const [seenNarrationCount, setSeenNarrationCount] = useState(0);
 
   const days = useMemo(() => {
     const groups = [];
@@ -223,7 +254,7 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
       if (isDayBreak(entry) && current.length > 0) {
         groups.push({ day: num, entries: current });
         current = [];
-        num++;
+        num = Number(entry.day) > num ? Number(entry.day) : num + 1;
       }
       current.push(entry);
     }
@@ -237,7 +268,51 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
   const activeDayIdx = viewDay >= 0 && viewDay < days.length ? viewDay : lastDay;
   const activeDay = days[activeDayIdx];
   const isFollowing = viewDay < 0 || viewDay === lastDay;
-  const lastActionIndex = activeDay.entries.reduce((acc, entry, index) => (entry.type === 'action' ? index : acc), -1);
+  const activeEntries = isFollowing ? state.history : activeDay.entries;
+  const lastActionIndex = activeEntries.reduce((acc, entry, index) => (entry.type === 'action' ? index : acc), -1);
+
+  const turnBuckets = useMemo(() => {
+    const buckets = [];
+    let bucket = [];
+    for (let idx = 0; idx < activeEntries.length; idx++) {
+      const item = activeEntries[idx];
+      if (item.type === 'action' && bucket.length > 0) {
+        buckets.push(bucket);
+        bucket = [];
+      }
+      bucket.push({ entry: item, origIndex: idx });
+    }
+    if (bucket.length > 0) buckets.push(bucket);
+    return buckets;
+  }, [activeEntries]);
+
+  const activePage = pageIdx >= 0 && pageIdx < turnBuckets.length ? pageIdx : Math.max(0, turnBuckets.length - 1);
+  const viewingHistoricalPage = !isFollowing || (readerMode === 'paged' && pageIdx >= 0 && activePage < turnBuckets.length - 1);
+  const totalNarrations = useMemo(() => (state.history || []).filter(e => e?.type === 'narration').length, [state.history]);
+  const unseenNewReply = viewingHistoricalPage && totalNarrations > seenNarrationCount;
+
+  useLayoutEffect(() => {
+    onViewingHistoricalChange?.(viewingHistoricalPage);
+  }, [viewingHistoricalPage, onViewingHistoricalChange]);
+
+  useEffect(() => {
+    if (jumpToLatestSignal <= 0) return;
+    Promise.resolve().then(() => {
+      setViewDay(-1);
+      setPageIdx(-1);
+      setSeenNarrationCount(totalNarrations);
+    });
+  }, [jumpToLatestSignal, totalNarrations]);
+
+  const toggleReaderMode = () => {
+    setReaderMode(prev => {
+      const next = prev === 'paged' ? 'scroll' : 'paged';
+      try { localStorage.setItem('at_reader_mode', next); } catch { /* ignore */ }
+      return next;
+    });
+    setPageIdx(-1);
+    setSeenNarrationCount(totalNarrations);
+  };
 
   const handleScroll = useCallback(() => {
     const el = displayRef.current;
@@ -252,11 +327,19 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
   }, []);
 
   useEffect(() => {
+    if (readerMode === 'paged' && !streamingText) return;
     if (isFollowing && !scrolledUp) {
       const behavior = streamingText ? 'auto' : 'smooth';
       bottomRef.current?.scrollIntoView({ behavior });
     }
-  }, [state.history, isFollowing, streamingText, scrolledUp]);
+  }, [state.history, isFollowing, streamingText, scrolledUp, readerMode]);
+
+  useEffect(() => {
+    if (readerMode === 'paged' && !state.loading) {
+      // Only move the reader. scrollIntoView also moves the mobile layout.
+      if (displayRef.current) displayRef.current.scrollTop = 0;
+    }
+  }, [readerMode, activePage, activeDayIdx, state.loading, totalNarrations]);
 
   useEffect(() => {
     if (!isFollowing && dayRefs.current[activeDayIdx]) {
@@ -371,28 +454,104 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
         </div>
       )}
 
-      {/* Active day entries (windowed cleanly past 45 entries for 60fps scrolling) */}
+      {/* Active entries (Finished Paged Reader default, or optional Scroll View) */}
       {(() => {
         const WINDOW_SIZE = 45;
-        const hiddenCount = !showAllEntries && activeDay.entries.length > WINDOW_SIZE
-          ? activeDay.entries.length - WINDOW_SIZE
+        const hiddenCount = readerMode === 'scroll' && !showAllEntries && activeEntries.length > WINDOW_SIZE
+          ? activeEntries.length - WINDOW_SIZE
           : 0;
-        const visibleEntries = hiddenCount > 0 ? activeDay.entries.slice(hiddenCount) : activeDay.entries;
+        const visibleItems = readerMode === 'paged' && turnBuckets.length > 0
+          ? turnBuckets[activePage]
+          : (hiddenCount > 0 ? activeEntries.slice(hiddenCount) : activeEntries).map((entry, idx) => ({ entry, origIndex: idx + hiddenCount }));
+        const pageNarration = visibleItems.find(it => it.entry?.type === 'narration')?.entry || null;
+        const pageMeta = pageNarration?.sceneMeta || null;
+
         return (
           <div ref={el => { dayRefs.current[activeDayIdx] = el; }}>
+            {turnBuckets.length > 0 && (
+              <div className="narrative-pager-bar">
+                <span>
+                  {readerMode === 'paged'
+                    ? `Page ${activePage + 1} / ${turnBuckets.length}${pageMeta?.day ? ` · Day ${pageMeta.day}` : ` · Day ${activeDay.day}`}`
+                    : `Day ${activeDay.day} · ${turnBuckets.length} scene${turnBuckets.length === 1 ? '' : 's'}`}
+                  {(state.archivedHistoryCount || 0) > 0 && ` (+${state.archivedHistoryCount} archived)`}
+                </span>
+                <div className="narrative-pager-actions">
+                  {readerMode === 'paged' && turnBuckets.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-tiny"
+                        disabled={activePage <= 0}
+                        onClick={() => {
+                          setSeenNarrationCount(totalNarrations);
+                          setPageIdx(Math.max(0, activePage - 1));
+                        }}
+                      >
+                        ‹ Back
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-tiny"
+                        disabled={activePage >= turnBuckets.length - 1}
+                        onClick={() => {
+                          const next = Math.min(turnBuckets.length - 1, activePage + 1);
+                          setPageIdx(next >= turnBuckets.length - 1 ? -1 : next);
+                          if (next >= turnBuckets.length - 1) setSeenNarrationCount(totalNarrations);
+                        }}
+                      >
+                        Next ›
+                      </button>
+                      {(activePage < turnBuckets.length - 1 || unseenNewReply) && (
+                        <button
+                          type="button"
+                          className={`btn-tiny ${unseenNewReply ? 'pager-new-alert' : ''}`}
+                          onClick={() => { setPageIdx(-1); setViewDay(-1); setSeenNarrationCount(totalNarrations); }}
+                        >
+                          {unseenNewReply ? 'Latest • New' : 'Latest'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    onClick={toggleReaderMode}
+                    title="Switch between finished Paged turns and continuous Scroll view"
+                  >
+                    {readerMode === 'paged' ? 'Scroll View' : 'Paged View'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {readerMode === 'paged' && viewingHistoricalPage && pageMeta && (
+              <div className="page-scene-meta" role="note">
+                <span>📍 {pageMeta.location}</span>
+                <span>Day {pageMeta.day} · {pageMeta.timeOfDay} · {pageMeta.weather}</span>
+              </div>
+            )}
             {hiddenCount > 0 && (
               <button type="button" className="btn-tiny narrative-load-earlier" onClick={() => setShowAllEntries(true)}>
-                Show {hiddenCount} earlier entries in Day {activeDay.day}
+                Show {hiddenCount} earlier entries
               </button>
             )}
-            {visibleEntries.map((entry, idx) => {
-              const i = idx + hiddenCount;
-              const entryKey = `${activeDayIdx}-${i}`;
+            {visibleItems.map(({ entry, origIndex: i }) => {
+              const entryKey = `${isFollowing ? 'live' : activeDayIdx}-${i}`;
+              if (isDayBreak(entry)) {
+                return (
+                  <div key={entryKey} className="day-divider">
+                    <span className="day-divider-line" />
+                    <span className="day-divider-label">Day {entry.day || activeDay.day}</span>
+                    <span className="day-divider-line" />
+                  </div>
+                );
+              }
               const isLastAction = entry.type === 'action' &&
-                isFollowing &&
+                !viewingHistoricalPage &&
                 i === lastActionIndex &&
                 activeDayIdx === lastDay;
-              const canFork = entry.type === 'narration' && (entry.turn || 0) > 0 && (state.patchTimeline || []).some(p => p.turn <= entry.turn);
+              const isNarr = entry.type === 'narration' && (entry.turn || 0) > 0;
+              const canFork = isNarr && (state.patchTimeline || []).some(p => p.turn <= entry.turn);
 
               return (
                 <NarrativeEntryRow
@@ -402,6 +561,7 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
                   isLastAction={isLastAction}
                   speaking={speakingKey === entryKey}
                   canFork={canFork}
+                  showForkBtn={isNarr}
                   isLoading={Boolean(state.loading)}
                   inventory={state.inventory || []}
                   npcs={state.codex?.npcs || []}
@@ -417,14 +577,15 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
         );
       })()}
 
-      {state.loading && !streamingText && (
+      {/* §3 Reading: In paged mode, keep streaming internal and show a crisp writing indicator until validated. */}
+      {state.loading && (readerMode === 'paged' || !streamingText) && (
         <div className="narrative-loading">
-          <span className="loading-dots">{loadingMsg}</span>
+          <span className="loading-dots">{loadingMsg || 'Game Master is writing…'}</span>
         </div>
       )}
 
-      {/* Streaming text with blinking cursor */}
-      {streamingText && (
+      {/* Streaming live preview (Scroll view preference only) */}
+      {readerMode === 'scroll' && streamingText && (
         <div className="narrative-entry narration streaming">
           <div className="entry-text">
             {(() => {
@@ -463,7 +624,7 @@ export default function NarrativeDisplay({ onRegenerateAction, onEditAction, str
       )}
 
       {/* End-of-day marker for current day */}
-      {isFollowing && activeDay.entries.length > 0 && (
+      {readerMode === 'scroll' && isFollowing && activeDay.entries.length > 0 && (
         <div className="day-marker">
           <span className="day-marker-line" />
           <span className="day-marker-label">Day {activeDay.day}</span>

@@ -52,7 +52,7 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} />
-      <div className="panel-drawer unified-drawer" role="dialog" aria-label="Wanderer drawer">
+      <div className="panel-drawer unified-drawer" role="dialog" aria-modal="true" aria-label="Wanderer drawer">
         <div className="panel-drawer-header">
           <span className="panel-drawer-title">
             {DRAWER_TABS.find(t => t.id === activeTab)?.label || 'Hero'}
@@ -267,15 +267,22 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
                           <button
                             type="button"
                             className="btn-tiny"
-                            disabled={(f.standing || 0) < 2}
-                            title="Spend 2 Standing to reveal an unseen Atlas lead via Pact Ritual"
+                            disabled={(f.standing || 0) < 2 || (!Object.values(state.worldGraph?.nodes || {}).some(n => n.status === 'unseen') && !(state.worldClocks || []).some(c => c.progress > 0 && c.progress < c.max))}
+                            title="Spend 2 Standing to reveal an unseen Atlas lead or ease an active World Clock (-1)"
                             onClick={() => {
-                              const res = spendFactionFavor(f, 2, 'hidden Atlas lead');
+                              const unseen = Object.values(state.worldGraph?.nodes || {}).find(n => n.status === 'unseen');
+                              const activeClock = (state.worldClocks || []).find(c => c.progress > 0 && c.progress < c.max);
+                              if (!unseen && !activeClock) return;
+                              const res = spendFactionFavor(f, 2, unseen ? 'hidden Atlas lead' : `easing ${activeClock.name}`);
                               if (!res.ok) return;
                               dispatch('SET_FACTION_STANDING', { name: f.name, standing: -2 });
-                              const unseen = Object.values(state.worldGraph?.nodes || {}).find(n => n.status === 'unseen');
-                              if (unseen) dispatch('REVEAL_ATLAS_NODE', { name: unseen.name });
-                              dispatch('ADD_SYSTEM', { text: `${res.message}${unseen ? ` Charted: ${unseen.name}.` : ''}` });
+                              if (unseen) {
+                                dispatch('REVEAL_ATLAS_NODE', { name: unseen.name });
+                                dispatch('ADD_SYSTEM', { text: `${res.message} Charted: ${unseen.name}.` });
+                              } else if (activeClock) {
+                                dispatch('ADVANCE_WORLD_CLOCK', { id: activeClock.id, delta: -1 });
+                                dispatch('ADD_SYSTEM', { text: `${res.message} Eased clock "${activeClock.name}" by 1 segment.` });
+                              }
                             }}
                           >
                             Pact (2)

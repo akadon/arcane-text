@@ -1,5 +1,5 @@
-const CACHE = 'arcane-text-v3';
-const SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg'];
+const CACHE = 'arcane-text-v4';
+const SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg', '/crossing.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -13,7 +13,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('arcane-text-') && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

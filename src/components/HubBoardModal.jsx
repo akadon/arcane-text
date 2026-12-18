@@ -150,11 +150,13 @@ export default function HubBoardModal({ onClose, onSelectContract }) {
                     disabled={state.loading || alreadyTaken}
                     onClick={() => {
                       if (alreadyTaken) return;
-                      dispatch('ADD_QUEST', { title: c.title, status: 'active', objectives: [{ text: c.title, done: false }] });
-                      dispatch('ADD_GUILD_POINTS', 5);
-                      dispatch('UNLOCK_SYSTEM', 'guild');
+                      const contractPreEvents = [
+                        { type: 'ADD_QUEST', payload: { title: c.title, status: 'active', objectives: [{ text: c.title, done: false }] } },
+                        { type: 'ADD_GUILD_POINTS', payload: 5 },
+                        { type: 'UNLOCK_SYSTEM', payload: 'guild' },
+                      ];
                       onClose();
-                      onSelectContract?.(c.cmd);
+                      onSelectContract?.(c.cmd, contractPreEvents);
                     }}
                   >
                     {alreadyTaken ? 'Active / Claimed' : 'Take Contract'}

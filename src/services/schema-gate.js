@@ -24,12 +24,21 @@ export function sanitizeChoice(raw) {
   const label = clipString(raw.label || raw.command, 72);
   const command = clipString(raw.command || raw.label, 160);
   if (!label || !command) return null;
-  return {
+  const out = {
     icon: clipString(raw.icon, 4),
     label,
     command,
     check: clipString(raw.check, 32).toLowerCase().replace(/\s+/g, '_'),
   };
+  const dc = clampInt(raw.dc, 5, 25, null);
+  if (dc !== null) out.dc = dc;
+  const pos = clipString(raw.position, 16).toLowerCase();
+  if (['controlled', 'risky', 'desperate'].includes(pos)) out.position = pos;
+  const eff = clipString(raw.effect, 16).toLowerCase();
+  if (['limited', 'standard', 'great'].includes(eff)) out.effect = eff;
+  const adv = clipString(raw.advantage, 16).toLowerCase();
+  if (['advantage', 'disadvantage', 'normal'].includes(adv)) out.advantage = adv;
+  return out;
 }
 
 function sanitizeBounded(val, depth = 0) {
@@ -85,8 +94,18 @@ export function sanitizeStateDelta(raw) {
   if (typeof raw.characterAppearance === 'string') {
     clean.characterAppearance = clipString(raw.characterAppearance, 260);
   }
-  if (typeof raw.imageTags === 'string' && clipString(raw.imageTags, 180)) {
-    clean.imageTags = clipString(raw.imageTags, 180);
+  if (typeof raw.imageTags === 'string' && clipString(raw.imageTags, 280)) {
+    clean.imageTags = clipString(raw.imageTags, 280);
+  }
+  if (typeof raw.imageMode === 'string') {
+    const mode = raw.imageMode.trim().toLowerCase();
+    if (['default', 'feral', 'duo', 'scifi'].includes(mode)) clean.imageMode = mode;
+  }
+  if (typeof raw.imageChanged === 'boolean') {
+    clean.imageChanged = raw.imageChanged;
+  }
+  if (typeof raw.imageNegTags === 'string' && clipString(raw.imageNegTags, 160)) {
+    clean.imageNegTags = clipString(raw.imageNegTags, 160);
   }
 
   if (typeof raw.dayBreak === 'boolean') clean.dayBreak = raw.dayBreak;
@@ -97,6 +116,22 @@ export function sanitizeStateDelta(raw) {
 
   const enemyDamage = clampInt(raw.enemyDamage, 0, 200, null);
   if (enemyDamage !== null && enemyDamage > 0) clean.enemyDamage = enemyDamage;
+
+  const playerDamage = clampInt(raw.playerDamage, 0, 30, null);
+  if (playerDamage !== null && playerDamage > 0) clean.playerDamage = playerDamage;
+
+  if (raw.sceneBlocks && typeof raw.sceneBlocks === 'object' && !Array.isArray(raw.sceneBlocks)) {
+    const place = clipString(raw.sceneBlocks.place, 120);
+    const weather = clipString(raw.sceneBlocks.weather, 120);
+    const event = clipString(raw.sceneBlocks.event, 200);
+    if (place || weather || event) clean.sceneBlocks = { place, weather, event };
+  }
+
+  const corruptionDelta = clampInt(raw.corruptionDelta, -2, 3, null);
+  if (corruptionDelta !== null && corruptionDelta !== 0) clean.corruptionDelta = corruptionDelta;
+
+  const churchNotorietyDelta = clampInt(raw.churchNotorietyDelta, -2, 3, null);
+  if (churchNotorietyDelta !== null && churchNotorietyDelta !== 0) clean.churchNotorietyDelta = churchNotorietyDelta;
 
   if (raw.threatStage === true) clean.threatStage = true;
   if (raw.combatEnd === true) clean.combatEnd = true;
@@ -109,19 +144,19 @@ export function sanitizeStateDelta(raw) {
     }
   }
 
-  if (typeof raw.hp === 'number') {
+  if (raw.hp !== undefined && raw.hp !== null && raw.hp !== '') {
     const h = clampInt(raw.hp, -500, 500, 0);
     if (h !== 0) clean.hp = h;
   }
-  if (typeof raw.gold === 'number') {
+  if (raw.gold !== undefined && raw.gold !== null && raw.gold !== '') {
     const g = clampInt(raw.gold, -500, 500, 0);
     if (g !== 0) clean.gold = g;
   }
-  if (typeof raw.sparkDelta === 'number') {
+  if (raw.sparkDelta !== undefined && raw.sparkDelta !== null && raw.sparkDelta !== '') {
     const sd = clampInt(raw.sparkDelta, -3, 3, 0);
     if (sd !== 0) clean.sparkDelta = sd;
   }
-  if (typeof raw.dreadDelta === 'number') {
+  if (raw.dreadDelta !== undefined && raw.dreadDelta !== null && raw.dreadDelta !== '') {
     const dd = clampInt(raw.dreadDelta, -5, 5, 0);
     if (dd !== 0) clean.dreadDelta = dd;
   }
@@ -253,6 +288,23 @@ export function sanitizeStateDelta(raw) {
       id: clipString(raw.progress.id, 60),
       progress: clampInt(raw.progress.progress, 0, 100, 0),
       max: clampInt(raw.progress.max, 1, 100, 10),
+    };
+  }
+
+  if (raw.vow && typeof raw.vow === 'object' && (clipString(raw.vow.title, 80) || clipString(raw.vow.id, 60))) {
+    clean.vow = {
+      id: clipString(raw.vow.id, 60),
+      title: clipString(raw.vow.title, 80),
+      boxes: clampInt(raw.vow.boxes, 1, 4, 2),
+    };
+  }
+
+  if (raw.npcRefusal && typeof raw.npcRefusal === 'object' && clipString(raw.npcRefusal.npc, 50)) {
+    clean.npcRefusal = {
+      npc: clipString(raw.npcRefusal.npc, 50),
+      topic: clipString(raw.npcRefusal.topic || 'request', 40),
+      reason: clipString(raw.npcRefusal.reason, 120),
+      requiredLeverage: clipString(raw.npcRefusal.requiredLeverage, 100),
     };
   }
 

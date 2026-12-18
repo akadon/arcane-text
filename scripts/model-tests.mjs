@@ -1,69 +1,117 @@
+// HTTP boundary tests with a stub upstream. No network traffic leaves this machine.
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { lightConfig, textMiddleware } from '../server/text-gateway.mjs';
+import { NARRATOR, GEAR_PATH, UTILITY } from '../src/services/text-providers.js';
 
-const storage = new Map();
-globalThis.localStorage = {
-  getItem: (key) => storage.has(key) ? storage.get(key) : null,
-  setItem: (key, value) => { storage.set(key, String(value)); },
-  removeItem: (key) => { storage.delete(key); },
+const tip = '/api/text/tip';
+const narrator = NARRATOR.baseUrl;
+const keys = { openuncensored: 'mock-narrator', commandcode: 'mock-goat' };
+const body = {
+  messages: [{ role: 'user', content: 'Private campaign text' }], temperature: 0.6,
+  max_tokens: 80, model: 'ignored', stream: false,
 };
-globalThis.window = { location: { href: 'http://localhost:5173/' } };
-
-const calls = [];
-let unloadStatus = 200;
-globalThis.fetch = async (url) => {
-  const target = String(url);
-  calls.push(target);
-  await new Promise((resolve) => setTimeout(resolve, 40));
-  if (target.endsWith('/health')) {
-    return { ok: true, json: async () => ({ loaded: false }) };
-  }
-  if (target.endsWith('/unload') && unloadStatus !== 200) {
-    return { ok: false, status: unloadStatus, json: async () => ({ status: 'busy', error: { message: 'busy' } }) };
-  }
-  return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
+const lightEnv = {
+  ARCANE_LIGHT_URL: 'https://example.test/v1/chat/completions',
+  ARCANE_LIGHT_API_KEY: 'mock-light', ARCANE_LIGHT_MODEL: 'small',
 };
+assert.equal(lightConfig({}), null);
+assert.equal(lightConfig({ ...lightEnv, ARCANE_LIGHT_API_KEY: '' }), null);
+assert.equal(lightConfig({ ...lightEnv, ARCANE_LIGHT_URL: 'http://example.test' }), null);
 
-const server = await createServer({
-  root: process.cwd(),
-  server: { middlewareMode: true },
-  appType: 'custom',
-  logLevel: 'error',
+async function withServer(options, run) {
+  const calls = [];
+  const request = async (url, opts) => {
+    calls.push({ url, ...opts, body: JSON.parse(opts.body) });
+    if (opts.body.includes('return-denied')) return Response.json({ error: { message: 'mock-narrator' } }, { status: 403 });
+    return opts.body.includes('"stream":true')
+      ? new Response('data: {"choices":[{"delta":{"content":"A"}}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+      : Response.json({ choices: [{ message: { content: 'OK' } }] });
+  };
+  const server = createServer(textMiddleware({ keys, request, ...options }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = (path, data, headers) => fetch(base + path, {
+    method: data ? 'POST' : 'GET',
+    headers: { 'X-Arcane-Text': '1', 'Content-Type': 'application/json', Origin: base, ...headers },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  try { await run(send, calls); }
+  finally { server.closeAllConnections(); server.close(); }
+}
+
+await withServer({}, async (send, calls) => {
+  assert.deepEqual(await (await send('/api/text/status')).json(), { openuncensored: true, light: true, utility: 'commandcode' });
+  assert.equal((await send(narrator, body, { Origin: 'https://example.test' })).status, 403);
+  assert.equal((await send(narrator, body, { 'X-Arcane-Text': '' })).status, 403);
+  assert.equal((await send('/api/text/commandcode/v1/chat/completions', body)).status, 404);
+  assert.equal((await send(narrator, { ...body, max_tokens: 99999 })).status, 400);
+  assert.equal((await send(tip, { topic: 'Private campaign text' })).status, 400);
+  assert.equal(calls.length, 0);
+  assert.equal((await send(narrator, body)).status, 200);
+  assert.equal(calls[0].url, 'https://api.openuncensored.com/v1/chat/completions');
+  assert.equal(calls[0].body.model, NARRATOR.model);
+  assert.equal(calls[0].headers.Authorization, 'Bearer mock-narrator');
+  assert.equal(calls[0].redirect, 'error');
+  const stream = await send(narrator, { ...body, stream: true });
+  assert.match(await stream.text(), /data: \[DONE\]/);
+  assert.equal((await send(tip, { topic: 'combat' })).status, 200);
+  assert.equal(calls[2].url, 'https://api.commandcode.ai/provider/v1/chat/completions');
+  assert.equal(calls[2].body.model, UTILITY.model);
+  assert.match(calls[2].headers['CommandCode-Session-Id'], /^[a-f\d-]{36}$/);
+  assert.equal(calls[2].headers.Authorization, 'Bearer mock-goat');
+  assert.equal(calls[0].headers['CommandCode-Session-Id'], undefined);
+  const failed = await send(narrator, { ...body, messages: [{role:'user', content:'return-denied'}] });
+  assert.equal(failed.status, 403);
+  assert.doesNotMatch(await failed.text(), /mock-narrator/);
+  assert.equal(calls.length, 4, 'provider failure must not trigger extra billing');
 });
 
-const model = await server.ssrLoadModule('/src/services/model-control.js');
-assert.equal(model.supportsModelControl(), true);
-assert.equal(model.getCachedModelLoaded(), null);
-assert.equal(await model.getModelLoaded(), false);
-assert.equal(model.getCachedModelLoaded(), false);
+await withServer({}, async (send, calls) => {
+  const packed = {
+    ...body, hp: 11, maxHp: 22, inCombat: true, character: 'Private hero',
+    items: [
+      { type: 'weapon', name: 'Private label', damageDie: '2d6', slot: 'mainhand', equipped: true, stats: { damage: 6, notes: 'Private notes' } },
+      { type: 'armor', name: 'Private unknown', identified: false, stats: { armor: 95 } },
+      { type: 'Private type', slot: 'Private slot', damageDie: 'Private die', rarity: 'Private rarity' },
+    ],
+  };
+  assert.equal((await send(GEAR_PATH, packed)).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.commandcode.ai/provider/v1/chat/completions');
+  assert.equal(calls[0].headers.Authorization, 'Bearer mock-goat');
+  assert.doesNotMatch(JSON.stringify(calls[0]), /Private|mock-narrator/);
+  const facts = JSON.parse(calls[0].body.messages.at(-1).content);
+  assert.equal(facts.hp, 11);
+  assert.equal(facts.items[0].stats.damage, 6);
+  assert.deepEqual(facts.items[1], { type: 'unknown' });
+  assert.deepEqual(facts.items[2], { type: 'misc', equipped: false });
+  assert.equal((await send(GEAR_PATH, { items: [] })).status, 400);
+  assert.equal(calls.length, 1);
+});
 
-const first = model.preloadModel();
-const second = model.preloadModel();
-assert.equal(first, second);
-const results = await Promise.all([first, second]);
-assert.equal(results.filter(result => result.ok).length, 2);
-assert.equal(calls.filter(url => url.endsWith('/load')).length, 1);
-assert.equal(model.getCachedModelLoaded(), true);
+await withServer({ keys: { openuncensored: 'mock-narrator' }, light: null }, async (send, calls) => {
+  assert.equal((await send(tip, { topic: 'combat' })).status, 503);
+  assert.equal((await send(GEAR_PATH, {items:[{}]})).status, 503);
+  assert.equal(calls.length, 0, 'missing utility key must not spend narrator credits');
+});
 
-await model.unloadModel();
-assert.equal(model.getCachedModelLoaded(), false);
-assert.equal(calls.filter(url => url.endsWith('/unload')).length, 1);
+await withServer({ keys: {} }, async (send, calls) => {
+  assert.equal((await send(narrator, body)).status, 503);
+  assert.equal(calls.length, 0);
+});
 
-const third = model.preloadModel();
-await third;
-assert.equal(calls.filter(url => url.endsWith('/load')).length, 2);
-assert.equal(model.getCachedModelLoaded(), true);
+await withServer({ light: lightConfig(lightEnv) }, async (send, calls) => {
+  await send(narrator, { ...body, topic: 'combat' });
+  assert.equal(calls[0].body.model, NARRATOR.model);
+  await send(tip, { ...body, topic: 'inventory' });
+  assert.equal(calls[1].url, lightEnv.ARCANE_LIGHT_URL);
+  assert.equal(calls[1].body.model, lightEnv.ARCANE_LIGHT_MODEL);
+  assert.equal(calls[1].headers.Authorization, 'Bearer mock-light');
+  assert.doesNotMatch(JSON.stringify(calls[1]), /Private campaign text|mock-narrator/);
+  assert.match(calls[1].body.messages[0].content, /potion/);
+});
 
-unloadStatus = 409;
-const conflict = await model.unloadModel();
-assert.equal(conflict.ok, false);
-assert.equal(conflict.httpStatus, 409);
-assert.equal(model.getCachedModelLoaded(), true);
-
-unloadStatus = 200;
-const finalUnload = await model.unloadModel();
-assert.equal(finalUnload.ok, true);
-assert.equal(model.getCachedModelLoaded(), false);
-
-console.log('model lifecycle tests passed: load dedupe, cache, 409 conflict, unload, reload');
-await server.close();
+console.log('Hosted text tests passed. Separate narration, gear and general tips, streaming, errors and access controls.');

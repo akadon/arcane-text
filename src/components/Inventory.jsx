@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { reviewInventory } from '../services/ai-config';
+import { gearSnapshot, MAX_REVIEW_ITEMS } from '../services/gear-review';
+import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { getCraftableRecipes } from '../services/systems';
 import { identifyItem, itemAppearanceSummary } from '../services/item-generator';
@@ -13,6 +15,58 @@ function createCraftedItem(recipe) {
   };
 }
 
+function GearReview({ snapshot, items, onShow }) {
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(null);
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function review() {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      const advice = await reviewInventory(snapshot, controller.signal);
+      if (!controller.signal.aborted) setResult(advice);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err.name === 'TimeoutError' ? 'Gear review timed out.' : err.message);
+      }
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    }
+  }
+
+  const pick = result && items[result.index];
+  return (
+    <section className="gear-review" aria-label="Gear review">
+      <div className="provider-line">
+        <span>{busy ? 'Comparing gear…' : pick ? 'Suggested item' : 'What should I use?'}</span>
+        {busy ? <button type="button" className="btn-tiny" onClick={() => {
+          pending.current?.abort();
+          pending.current = null;
+          setBusy(false);
+        }}>Cancel</button> : pick
+          ? <button type="button" className="btn-tiny" onClick={() => onShow(pick)}>Show item</button>
+          : <button type="button" className="btn-tiny" onClick={review}>Review gear</button>}
+      </div>
+      <div role="status">
+        {error ? <p>{error}</p> : pick ? <>
+          <strong>{pick.identified === false ? 'Unidentified item' : pick.name}</strong>
+          <p>{result.advice}</p>
+        </> : <p>Compare {Math.min(items.length, MAX_REVIEW_ITEMS)}{items.length > MAX_REVIEW_ITEMS ? ` of ${items.length}` : ''} items using visible stats and HP. No turn spent.</p>}
+      </div>
+    </section>
+  );
+}
+
 export default function Inventory() {
   const { state, dispatch } = useGame();
   const [filter, setFilter] = useState('All');
@@ -25,9 +79,26 @@ export default function Inventory() {
   const resources = state.resources || {};
   const equipment = state.equipment || {};
   const attunedItems = state.attunedItems || [];
-  const equippedItems = Object.entries(equipment).map(([slot, item]) => ({ ...item, slot, equipped: true }));
+  const equippedItems = Object.entries(equipment).filter(([, item]) => item).map(([slot, item]) => ({ ...item, slot, equipped: true }));
   const allItems = [...inventory, ...equippedItems];
   const attunedCount = attunedItems.length;
+  const reviewItems = [...equippedItems, ...inventory];
+  const snapshot = gearSnapshot({
+    hp: state.character?.hp, maxHp: state.character?.maxHp,
+    inCombat: state.combat?.active || state.combatState?.active,
+    items: reviewItems.map(item => ({ ...item, attuned: attunedItems.includes(item.id) })),
+  });
+  const reviewKey = JSON.stringify([snapshot, reviewItems.slice(0, MAX_REVIEW_ITEMS).map(item => item.id)]);
+  const itemRefs = useRef(new Map());
+  function showItem(item) {
+    setFilter('All');
+    setExpanded(item.id);
+    requestAnimationFrame(() => {
+      const card = itemRefs.current.get(item.id);
+      card?.scrollIntoView({ block: 'nearest' });
+      card?.focus({ preventScroll: true });
+    });
+  }
 
   const filtered = filter === 'All'
     ? allItems
@@ -193,6 +264,10 @@ export default function Inventory() {
         </div>
       )}
 
+      {!state.guidedMode && reviewItems.length > 0 && (
+        <GearReview key={reviewKey} items={reviewItems} snapshot={snapshot} onShow={showItem} />
+      )}
+
       <div className="inv-tabs">
         {tabs.map(t => (
           <button
@@ -223,6 +298,11 @@ export default function Inventory() {
             <div
               key={item.id}
               data-item-id={item.id}
+              tabIndex={-1}
+              ref={node => {
+                if (node) itemRefs.current.set(item.id, node);
+                else itemRefs.current.delete(item.id);
+              }}
               className={`inv-item ${equipped ? 'equipped' : ''} ${attuned && !unidentified ? 'attuned' : ''} ${curse && !unidentified ? 'cursed' : ''} ${isExpanded ? 'expanded' : ''}`}
               onClick={() => setExpanded(isExpanded ? null : item.id)}
             >
@@ -279,11 +359,11 @@ export default function Inventory() {
                 )}
                 {eligibleAffixes.length > 0 && (
                   <button
-                    className="btn-tiny"
-                    onClick={() => handleForgeAffix(item, eligibleAffixes[0].id)}
-                    title={`Reforge with ${eligibleAffixes[0].name} (${eligibleAffixes[0].bonus}, ${eligibleAffixes[0].shardCost} ${eligibleAffixes[0].shardType}${eligibleAffixes[0].goldFee ? `, ${eligibleAffixes[0].goldFee} gp` : ''}) — expand item for all ${eligibleAffixes.length} affixes`}
+                    className="btn-tiny inv-forge-btn"
+                    onClick={() => setExpanded(isExpanded ? null : item.id)}
+                    title={`Inspect ${eligibleAffixes.length} deterministic forge affix${eligibleAffixes.length > 1 ? 'es' : ''} for this item`}
                   >
-                    Forge
+                    {isExpanded ? 'Hide Forge' : `Forge (${eligibleAffixes.length})`}
                   </button>
                 )}
                 <button className="btn-tiny danger" onClick={() => handleDrop(item)}>Drop</button>

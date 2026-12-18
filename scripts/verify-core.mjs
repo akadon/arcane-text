@@ -24,7 +24,7 @@ const { generateShop, getBuyPrice, getSellPrice, hagglePrice, SHOP_TYPES } = awa
 const { rollStoryMutation } = await server.ssrLoadModule('/src/services/story-mutations.js');
 const { getImageSettings, generateCharacterPortraitPrompt, generateSceneImagePrompt, setComfySettings, proseToBooruTags, randomSpeciesCoat, speakNarration } = await server.ssrLoadModule('/src/services/media.js');
 const { buildNovaFurryWorkflow, buildNovaFurryNegativePrompt } = await server.ssrLoadModule('/src/services/comfyui.js');
-const { setQwenTuning, buildChatBody } = await server.ssrLoadModule('/src/services/ai-config.js');
+const { getConfig, buildChatBody } = await server.ssrLoadModule('/src/services/ai-config.js');
 const { getRaces } = await server.ssrLoadModule('/src/data/gameData.js');
 const { getRestOptions, isSafeHaven } = await server.ssrLoadModule('/src/services/rest-rules.js');
 const { buildSystemPrompt } = await server.ssrLoadModule('/src/services/ai-prompt.js');
@@ -452,7 +452,7 @@ test('open-world genesis builds Aurelia Crossing hub, Helios-9 sci-fi city, fact
   assert.equal(world.worldGraph.nodes['Helios-9 Arcology'].environment, 'scifi');
   assert.equal(world.worldGraph.nodes['Helios-9 Arcology'].status, 'rumored');
   assert.equal(inferEnvironment('Helios-9 Arcology'), 'scifi');
-  assert.equal(world.factions.length, 4);
+  assert.equal(world.factions.length, 5);
   assert.equal(world.worldClocks.length, 3);
   assert.ok(Object.keys(world.worldGraph.nodes).length >= 9);
 
@@ -470,7 +470,7 @@ test('open-world genesis builds Aurelia Crossing hub, Helios-9 sci-fi city, fact
   assert.equal(started.currentLocation, 'Aurelia Crossing');
   assert.equal(started.worldGraph.nodes['Helios-9 Arcology'].environment, 'scifi');
   assert.equal(started.worldClocks.length, 3);
-  assert.equal(started.factions.length, 4);
+  assert.equal(started.factions.length, 5);
 });
 
 test('director engine rolls rumors, clocks, stagnation breaks, and progressive transformation encounters', () => {
@@ -569,7 +569,7 @@ test('v6 saves migrate cleanly into v8 open-world atlas, clocks, factions, and e
   assert.ok(migrated.worldGraph.nodes['Helios-9 Arcology']);
   assert.ok(migrated.worldGraph.nodes['Mossy Crossroads']);
   assert.equal(migrated.worldClocks.length, 3);
-  assert.equal(migrated.factions.length, 4);
+  assert.equal(migrated.factions.length, 5);
   const restored = Store.restore(clone(legacyV6), []);
   assert.equal(restored.character.name, 'Rowan');
   assert.equal(restored.history.length, 1);
@@ -814,8 +814,8 @@ test('anti-slop scanner catches Tier-1 clichés and prose-first delimiter splits
   assert.ok(dirty.hitCount >= 3);
   assert.ok(buildSlopFeedback({ lastIssues: dirty.issues }).includes('Prose refinement'));
 
-  const caps = getProviderCapabilities('qwen');
-  assert.equal(caps.supportsKvSlotSave, true);
+  const caps = getProviderCapabilities('openuncensored');
+  assert.equal(caps.supportsKvSlotSave, false);
   const delimitedReply = `Rain tapped the brass shutters.\n${STATE_DELIMITER}\n{"mood":"tense","sparkDelta":1}`;
   const split = splitDelimitedReply(delimitedReply);
   assert.equal(split.hasDelimiter, true);
@@ -1037,14 +1037,14 @@ test('furry SimAdventurers, duo scene prompts, and prose form detection align se
   assert.equal(detectCharacterForm('Molten scales unfurl across your shoulders as you transform into a horned drakkin.'), 'horned drakkin');
 });
 
-test('Qwen4-Heretic sampling presets, <think> stripping, and furry races/transformations align', () => {
-  const deep = setQwenTuning({ mode: 'deep_campaign' });
-  assert.equal(deep.thinking, true);
-  const body = buildChatBody({ provider: 'qwen', model: 'Qwen4-35B-A3B', noThinking: true }, { messages: [] });
-  assert.equal(body.reasoning_effort, 'low');
-  assert.equal(body.chat_template_kwargs.enable_thinking, true);
-  assert.ok(body.max_tokens >= 2200);
-  setQwenTuning({ mode: 'furry_rp' });
+test('Hosted defaults ignore old local provider settings, strip reasoning and preserve transformations', () => {
+  const config = getConfig();
+  assert.equal(config.provider, 'openuncensored');
+  assert.equal(config.apiKey, undefined);
+  const body = buildChatBody(config, { messages: [], temperature: 0.65 });
+  assert.equal(body.temperature, 0.65);
+  assert.equal(body.chat_template_kwargs, undefined);
+  assert.equal(body.model, 'deepseek-v4.1-flash-1214-uncensored');
 
   const stripped = stripNarrativeArtifacts('<think>planning furry ambush</think>\nMoonlight spills through cedar branches.');
   assert.equal(stripped, 'Moonlight spills through cedar branches.');

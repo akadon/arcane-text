@@ -1,3 +1,4 @@
+import { requestRuleTip } from '../services/ai-config';
 import { useState, useMemo } from 'react';
 import { generateHints } from '../services/systems';
 import { generateHint } from '../services/ai';
@@ -15,12 +16,12 @@ export default function HintPanel({ state, onClose }) {
     companions: state.companions,
   }), [state.sceneType, state.currentLocation, state.quests, state.inventory, state.flags, state.companions]);
 
-  const requestAiHint = async () => {
+  const requestAiHint = async (topic) => {
     setLoadingAi(true);
     try {
-      const hint = await generateHint(state);
-      if (hint) setAiHint(hint);
-    } catch { setAiHint('The mists are silent. Try again later.'); }
+      const hint = topic ? await requestRuleTip(topic) : await generateHint(state);
+      setAiHint(hint || 'No hint available right now.');
+    } catch (error) { setAiHint(error.name === 'TimeoutError' ? 'The request timed out.' : error.message); }
     setLoadingAi(false);
   };
 
@@ -44,17 +45,25 @@ export default function HintPanel({ state, onClose }) {
             </div>
           ))}
 
+          {!state.guidedMode && <>
           <div className="hint-divider" />
 
           <button
             className="btn-ghost hint-ai-btn"
-            onClick={requestAiHint}
+            onClick={() => requestAiHint()}
             disabled={loadingAi}
           >
-            {loadingAi ? 'Thinking...' : aiHint ? 'Ask again' : 'Ask the DM for a hint'}
+            {loadingAi ? 'Thinking…' : 'Ask for a story hint'}
           </button>
-          {aiHint && (
-            <div className="hint-ai">
+          <button type="button" className="btn-ghost hint-ai-btn" disabled={loadingAi}
+            onClick={() => requestAiHint(['combat', 'dialogue'].includes(state.sceneType) ? state.sceneType : 'exploration')}>
+            General rules tip
+          </button>
+          <button type="button" className="btn-ghost hint-ai-btn" disabled={loadingAi}
+            onClick={() => requestAiHint('inventory')}>Potion tip</button>
+          </>}
+          {aiHint && !state.guidedMode && (
+            <div className="hint-ai" role="status">
               <p>{aiHint}</p>
             </div>
           )}

@@ -1,4 +1,5 @@
 import { analyzeStoryMomentum } from '../services/action-choices';
+import { createCombatEnemy } from '../services/tactical-open';
 import { pickCreativeThreat, pickQbnStorylet } from './story-deck';
 
 /**
@@ -76,16 +77,14 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
         threatTrait: threat,
         threatStage: 0,
         enemies: [
-          {
+          createCombatEnemy({
             id: `enemy_dread_${turn}`,
             name: `${threat.enemyName} (Dread Stalker)`,
             hp: enemyHp,
-            maxHp: enemyHp,
             ac: 12 + Math.min(5, danger),
             cr: Math.max(2, danger + 1),
             intent: threat.intent,
-            defeated: false,
-          },
+          }, state.level || 1, random),
         ],
       },
       brief: `DREAD ESCALATION (Director spent 2 Dread): Mounting tension snaps! ${threat.enemyName} ambushes with a twisted "${threat.name}" tactic (${threat.intent}).`,
@@ -134,16 +133,14 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
         threatTrait: threat,
         threatStage: 0,
         enemies: [
-          {
+          createCombatEnemy({
             id: `enemy_${turn}_${Math.floor(random() * 10000)}`,
             name: threat.enemyName,
             hp: enemyHp,
-            maxHp: enemyHp,
             ac: 11 + Math.min(5, danger),
             cr: Math.max(1, danger),
             intent: threat.intent,
-            defeated: false,
-          },
+          }, state.level || 1, random),
         ],
       },
       brief: `CHANCE ENCOUNTER${chaosTriggered ? ' [CHAOS SCENE]' : ''}: ${threat.enemyName} confronts the player! Special creative trait — "${threat.name}": ${threat.intent}. Keep it open so the player can fight, trick, bargain, or play with the effect.`,

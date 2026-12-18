@@ -1,6 +1,6 @@
 import { emptyWorldGraph, recordLocationVisit } from './world-graph';
 import { buildOpenWorld } from '../engine/world-genesis';
-import { deleteSaveRecord, getSaveRecord, listSaveRecords, putSaveRecord, requestPersistentStorage } from './db';
+import { openArcaneDb, deleteSaveRecord, getSaveRecord, listSaveRecords, listSaveHeaders, putSaveRecord, requestPersistentStorage } from './db';
 
 const PREFIX = 'at_saves_';
 const SAVE_VERSION = 8;
@@ -16,11 +16,14 @@ function compactStateForLocal(packed, lean = false) {
   const portraitHistory = (packed.portraitHistory || []).map(entry => (
     entry?.mediaHash && isVolatileUrl(entry?.url) ? { ...entry, url: '' } : entry
   ));
-  const base = { ...packed, characterPortrait: portrait, sceneIllustrations, portraitHistory };
+  const history = packed.history.slice(lean ? -80 : -300);
+  const base = {
+    ...packed, characterPortrait: portrait, sceneIllustrations, portraitHistory, history,
+    archivedHistoryCount: packed.archivedHistoryCount + packed.history.length - history.length,
+  };
   if (!lean) return base;
   return {
     ...base,
-    history: (base.history || []).slice(-80),
     patchTimeline: (base.patchTimeline || []).slice(-10),
     timelineBranches: (base.timelineBranches || []).map(b => ({ ...b, snapshot: null })),
   };
@@ -49,7 +52,8 @@ export const Store = {
       storyId: state.story?.id,
       storyTitle: state.story?.title,
       character: state.character,
-      history: state.history.slice(-300),
+      history: state.history.slice(),
+      archivedHistoryCount: Number(state.archivedHistoryCount) || 0,
       turn: state.turn,
       flags: state.flags,
       currentLocation: state.currentLocation,
@@ -85,6 +89,25 @@ export const Store = {
       epiphanies: state.epiphanies || [],
       visibilityTags: state.visibilityTags || { curses: {}, npcs: {}, rules: {} },
       slopStats: state.slopStats || { turnsScanned: 0, totalHits: 0, lastIssues: [] },
+      corruption: state.corruption || { level: 0, churchNotoriety: 0, scars: [] },
+      worldMapArt: state.worldMapArt || null,
+      socialDuel: state.socialDuel || null,
+      dramaTokens: state.dramaTokens ?? 1,
+      dramaticTraits: state.dramaticTraits || {
+        merciful_ruthless: 10,
+        honest_cunning: 10,
+        devoted_hedonistic: 10,
+        prudent_reckless: 10,
+        arcane_chrome: 10,
+      },
+      zoneChemistry: state.zoneChemistry || null,
+      bodyAnatomy: state.bodyAnatomy || null,
+      campaignId: state.campaignId || '',
+      claimedRewards: state.claimedRewards || {},
+      availableRewards: (state.availableRewards || []).slice(-24),
+      npcRefusals: state.npcRefusals || {},
+      pendingDefenses: state.pendingDefenses || [],
+      guidedMode: Boolean(state.guidedMode),
       inventory: state.inventory,
       equipment: state.equipment,
       quests: state.quests,
@@ -222,8 +245,47 @@ export const Store = {
 
   async saveAsync(username, slot, state) {
     const packed = this._saveLocal(username, slot, state);
-    await putSaveRecord(`${username || 'default'}:${slot}`, packed).catch(() => {});
+    try {
+      await putSaveRecord(`${username || 'default'}:${slot}`, packed);
+      // The in-memory adapter used without IndexedDB will not survive a reload.
+      if (typeof window !== 'undefined' && !await openArcaneDb()) throw new Error('Persistent storage is unavailable');
+    } catch (error) {
+      // A compact copy alone isn't sufficient when the player is leaving a long game.
+      const copy = this.load(username, slot);
+      if (copy?.savedAt !== packed.savedAt || copy.history?.length !== packed.history.length) throw error;
+    }
     if (slot === 'auto') requestPersistentStorage().catch(() => {});
+  },
+
+  // Keep the home screen independent of the compact copy used when storage is tight.
+  async adventures() {
+    const slots = new Map();
+    function add(owner, slot, record) {
+      if (!owner || !slot || typeof record?.character?.name !== 'string') return;
+      const key = `${owner}:${slot}`;
+      const time = Date.parse(record.savedAt) || 0;
+      if ((slots.get(key)?.time ?? -1) > time) return;
+      slots.set(key, {
+        key, owner, slot, time, name: record.character.name,
+        heroClass: record.character.class, place: record.currentLocation,
+        day: record.day || 1, turn: record.turn || 0, guided: record.guidedMode,
+      });
+    }
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith(PREFIX)) continue;
+        const owner = key.slice(PREFIX.length);
+        for (const [k, save] of Object.entries(this.get(owner) || {})) {
+          if (k.startsWith('slot_')) add(owner, k.slice(5), save);
+        }
+      }
+    } catch { /* IndexedDB may still be available in private browsing. */ }
+    for (const save of await listSaveHeaders().catch(() => [])) {
+      const split = save.id?.lastIndexOf(':');
+      if (split > 0) add(save.id.slice(0, split), save.id.slice(split + 1), save);
+    }
+    return [...slots.values()].sort((a, b) => b.time - a.time);
   },
 
   async listAsync(username) {
@@ -252,12 +314,14 @@ export const Store = {
     const idb = await getSaveRecord(`${username || 'default'}:${slot}`).catch(() => null);
     if (!idb) return local;
     if (!local) return idb;
-    return new Date(idb.savedAt || 0) >= new Date(local.savedAt || 0) ? idb : local;
+    if (!idb.character?.name) return local;
+    if (!local.character?.name) return idb;
+    return (Date.parse(idb.savedAt) || 0) >= (Date.parse(local.savedAt) || 0) ? idb : local;
   },
 
   load(username, slot) {
     const data = this.get(username);
-    return data[`slot_${slot}`] || null;
+    return data?.[`slot_${slot}`] || null;
   },
 
   delete(username, slot) {
@@ -431,6 +495,27 @@ export const Store = {
     }
     data.actionChoices = Array.isArray(data.actionChoices) ? data.actionChoices.slice(0, 3) : [];
     data.recentChoiceHistory = Array.isArray(data.recentChoiceHistory) ? data.recentChoiceHistory.slice(-12) : [];
+    // Forward-compatible defaults for v8 saves predating Pass-4 / theplan fields (idempotent)
+    data.corruption = data.corruption || { level: 0, churchNotoriety: 0, scars: [] };
+    data.worldMapArt = data.worldMapArt || null;
+    data.socialDuel = data.socialDuel || null;
+    data.dramaTokens = data.dramaTokens ?? 1;
+    data.dramaticTraits = data.dramaticTraits || {
+      merciful_ruthless: 10,
+      honest_cunning: 10,
+      devoted_hedonistic: 10,
+      prudent_reckless: 10,
+      arcane_chrome: 10,
+    };
+    data.zoneChemistry = data.zoneChemistry || null;
+    data.bodyAnatomy = data.bodyAnatomy || null;
+    data.campaignId = data.campaignId || '';
+    data.claimedRewards = data.claimedRewards || {};
+    data.availableRewards = Array.isArray(data.availableRewards) ? data.availableRewards : [];
+    data.npcRefusals = data.npcRefusals || {};
+    data.pendingDefenses = Array.isArray(data.pendingDefenses) ? data.pendingDefenses : [];
+    data.guidedMode = Boolean(data.guidedMode);
+    data.archivedHistoryCount = Number(data.archivedHistoryCount) || 0;
     return data;
   },
 
@@ -491,6 +576,26 @@ export const Store = {
       epiphanies: [],
       visibilityTags: { curses: {}, npcs: {}, rules: {} },
       slopStats: { turnsScanned: 0, totalHits: 0, lastIssues: [] },
+      corruption: { level: 0, churchNotoriety: 0, scars: [] },
+      worldMapArt: null,
+      socialDuel: null,
+      dramaTokens: 1,
+      dramaticTraits: {
+        merciful_ruthless: 10,
+        honest_cunning: 10,
+        devoted_hedonistic: 10,
+        prudent_reckless: 10,
+        arcane_chrome: 10,
+      },
+      zoneChemistry: null,
+      bodyAnatomy: null,
+      campaignId: '',
+      claimedRewards: {},
+      availableRewards: [],
+      npcRefusals: {},
+      pendingDefenses: [],
+      guidedMode: false,
+      archivedHistoryCount: 0,
       sceneIllustrations: [],
       playerGoals: [],
       curses: [],
@@ -566,6 +671,26 @@ export const Store = {
       epiphanies: migrated.epiphanies || [],
       visibilityTags: migrated.visibilityTags || { curses: {}, npcs: {}, rules: {} },
       slopStats: migrated.slopStats || { turnsScanned: 0, totalHits: 0, lastIssues: [] },
+      corruption: migrated.corruption || { level: 0, churchNotoriety: 0, scars: [] },
+      worldMapArt: migrated.worldMapArt || null,
+      socialDuel: migrated.socialDuel || null,
+      dramaTokens: migrated.dramaTokens ?? 1,
+      dramaticTraits: migrated.dramaticTraits || {
+        merciful_ruthless: 10,
+        honest_cunning: 10,
+        devoted_hedonistic: 10,
+        prudent_reckless: 10,
+        arcane_chrome: 10,
+      },
+      zoneChemistry: migrated.zoneChemistry || null,
+      bodyAnatomy: migrated.bodyAnatomy || null,
+      campaignId: migrated.campaignId || '',
+      claimedRewards: migrated.claimedRewards || {},
+      availableRewards: migrated.availableRewards || [],
+      npcRefusals: migrated.npcRefusals || {},
+      pendingDefenses: migrated.pendingDefenses || [],
+      guidedMode: Boolean(migrated.guidedMode),
+      archivedHistoryCount: Number(migrated.archivedHistoryCount) || 0,
       inventory: migrated.inventory || [],
       equipment: migrated.equipment || {},
       quests: migrated.quests || { active: [], completed: [], failed: [] },

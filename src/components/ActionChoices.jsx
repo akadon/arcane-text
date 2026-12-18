@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { fallbackActionChoices, getChoiceOddsLabel } from '../services/action-choices';
+import { buildActionSpec } from '../services/action-spec';
 import { derivePositionAndEffect } from '../services/tactical-open';
 
 function latestNarration(history) {
@@ -8,21 +9,15 @@ function latestNarration(history) {
   return entry?.text || '';
 }
 
-function validChoices(choices) {
-  if (!Array.isArray(choices) || choices.length !== 3) return null;
-  const seenCommands = new Set();
-  const seenChecks = new Set();
-  for (const choice of choices) {
-    if (!choice?.label || !choice?.command) return null;
-    if (seenCommands.has(choice.command)) return null;
-    if (choice.check && seenChecks.has(choice.check)) return null;
-    seenCommands.add(choice.command);
-    if (choice.check) seenChecks.add(choice.check);
-  }
-  return choices;
-}
-
-export default function ActionChoices({ onChoose, disabled, rollDetails, onIntent, modelWaking, bargainArmed: controlledBargain, onToggleBargain }) {
+export default function ActionChoices({
+  onChoose,
+  disabled,
+  rollDetails,
+  bargainArmed: controlledBargain,
+  onToggleBargain,
+  viewingHistoricalPage = false,
+  onJumpToLatest,
+}) {
   const { state, dispatch } = useGame();
   const [localBargain, setLocalBargain] = useState(false);
   const bargainArmed = controlledBargain !== undefined ? Boolean(controlledBargain) : localBargain;
@@ -32,8 +27,9 @@ export default function ActionChoices({ onChoose, disabled, rollDetails, onInten
   };
 
   const choices = useMemo(() => {
-    return validChoices(state.actionChoices)
-      || fallbackActionChoices(state, latestNarration(state.history), state.actionChoices || []);
+    const raw = state.actionChoices?.length === 3 ? state.actionChoices
+      : fallbackActionChoices(state, latestNarration(state.history), state.actionChoices || []);
+    return raw.map((choice, idx) => (choice?.id && choice?.oddsLabel ? choice : buildActionSpec(choice, state, idx)));
   }, [state]);
 
   const spark = state.fate?.spark ?? 1;
@@ -47,13 +43,17 @@ export default function ActionChoices({ onChoose, disabled, rollDetails, onInten
   const result = rollDetails?.result || (rollDetails?.success === true ? 'success' : rollDetails?.success === false ? 'failure' : '');
 
   const handleChoose = (choice) => {
+    if (viewingHistoricalPage) return;
+    const opts = {
+      actionId: choice.id,
+      actionSpec: choice,
+      ...(bargainArmed ? { bargain: true } : {}),
+    };
     if (bargainArmed) {
       if (controlledBargain === undefined) setLocalBargain(false);
       else if (onToggleBargain) onToggleBargain(false);
-      onChoose(choice.command, { bargain: true });
-    } else {
-      onChoose(choice.command);
     }
+    onChoose(choice.command, opts);
   };
 
   const spendSparkPush = () => {
@@ -66,7 +66,7 @@ export default function ActionChoices({ onChoose, disabled, rollDetails, onInten
   return (
     <div className="action-choices" aria-label="Suggested actions">
       <div className="action-choices-head">
-        <span>Choose a path forward</span>
+        <span>Your move</span>
         <div className="action-fate-bar">
           <button
             type="button"
@@ -75,13 +75,13 @@ export default function ActionChoices({ onChoose, disabled, rollDetails, onInten
             onClick={spendSparkPush}
             title="Fate Spark (0–3): Spend to empower your next action (+2 & upgraded effect)"
           >
-            ⚡ Spark {spark}/3
+            Spark {spark}/3
           </button>
           {state.flags?.spark_empowers_next && (
             <span className="fate-spark-pill ready" title="Your next skill check gets +2 leverage">⚡ Empowered (+2)</span>
           )}
           <span className="fate-dread-pill" title="Director Dread (0–5): Grows on critical setbacks and fuels ambushes">
-            💀 Dread {dread}/5
+            Dread {dread}/5
           </span>
           <button
             type="button"
@@ -90,10 +90,10 @@ export default function ActionChoices({ onChoose, disabled, rollDetails, onInten
             onClick={() => toggleBargain()}
             title="Devil's Bargain: Accept a clock/strain cost on your next pick for Roll Advantage"
           >
-            🎭 {bargainArmed ? 'Bargain Armed' : 'Bargain'}
+            {bargainArmed ? 'Bargain Armed' : 'Bargain'}
           </button>
         </div>
-        <small>{modelWaking ? 'Game Master waking…' : 'press 1–3 or type anything below'}</small>
+        <small>{state.guidedMode ? 'Choose 1–3 or type a move' : 'Press 1–3 or type an action'}</small>
       </div>
       {rollDetails && (
         <div className="action-choice-roll" role="status">
@@ -106,32 +106,43 @@ export default function ActionChoices({ onChoose, disabled, rollDetails, onInten
           {result && <span className={`roll-outcome ${result}`}>{String(result).toUpperCase()}</span>}
         </div>
       )}
+      {viewingHistoricalPage ? (
+        <div className="historical-page-banner" role="status">
+          <span>Reading an earlier page — choices below belong to the latest turn.</span>
+          {onJumpToLatest && (
+            <button type="button" className="btn-tiny" onClick={onJumpToLatest}>
+              Jump to Latest
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="action-choice-grid">
         {choices.map((choice, idx) => {
-          const odds = getChoiceOddsLabel(choice, state);
-          const posEff = derivePositionAndEffect(choice.command, state);
+          const odds = choice.oddsLabel || getChoiceOddsLabel(choice, state);
+          const posEff = choice.position ? { position: choice.position, effect: choice.effect } : derivePositionAndEffect(choice.command, state);
           return (
             <button
-              key={choice.command}
+              key={choice.id || choice.command}
+              data-action-id={choice.id || ''}
+              data-action-skill={choice.skill || choice.check || ''}
               className="action-choice"
               disabled={disabled}
-              onPointerEnter={onIntent}
-              onFocus={onIntent}
               onClick={() => handleChoose(choice)}
+              aria-keyshortcuts={String(idx + 1)}
               title={`${choice.command} (${posEff.position} · ${posEff.effect})`}
             >
-              <span className="action-choice-icon">{choice.icon}</span>
+              <kbd className="action-choice-key">{idx + 1}</kbd>
               <span className="action-choice-text">
                 <span>{choice.label}</span>
                 <small>
-                  {odds || 'Free'} · <em className={`pos-${posEff.position}`}>{posEff.position}</em>
+                  {odds || 'Free'}{choice.dc ? ` · DC ${choice.dc}` : ''}
                 </small>
               </span>
-              <kbd className="action-choice-key">{idx + 1}</kbd>
             </button>
           );
         })}
       </div>
+      )}
     </div>
   );
 }

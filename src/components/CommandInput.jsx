@@ -1,13 +1,17 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { isVoiceInputSupported, createSpeechRecognizer } from '../services/media';
+import { SKILLS, getSkillModifier } from '../services/character-systems';
+import { getTransformationSkillBonus } from '../services/transformations';
+import { canCastSpell, getSpell } from '../services/spellbook';
 import SlashCommandPalette from './SlashCommandPalette';
 
-export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, lastActionText, disabled, onStop, isLoading, onIntent, modelWaking }) {
-  const { dispatch } = useGame();
+export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, restoreCommand, lastActionText, disabled, onStop, isLoading }) {
+  const { state, dispatch } = useGame();
   const [input, setInput] = useState('');
   const [slashMode, setSlashMode] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
+  const [picker, setPicker] = useState(null); // 'spells' | 'skills' | null
   const [editingAction, setEditingAction] = useState(false);
   const inputRef = useRef(null);
   const historyRef = useRef([]);
@@ -35,6 +39,16 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       inputRef.current?.focus();
     });
   }, [editAction]);
+
+  useEffect(() => {
+    if (!restoreCommand?.text) return;
+    Promise.resolve().then(() => {
+      setInput(restoreCommand.text);
+      setEditingAction(false);
+      setSlashMode(false);
+      inputRef.current?.focus();
+    });
+  }, [restoreCommand]);
 
   const submit = useCallback((cmd) => {
     const trimmed = cmd?.trim();
@@ -141,26 +155,26 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
     }
 
     if (cmd === '/achievements') {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+      dispatch('SET_MODAL', 'achievements');
       setInput('');
       setSlashMode(false);
       return;
     }
 
     if (cmd === '/map') {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
+      dispatch('SET_MODAL', 'map');
       setInput('');
       setSlashMode(false);
       return;
     }
     if (cmd === '/journal') {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      window.dispatchEvent(new CustomEvent('arcane-panel', { detail: { tab: 'chronicle' } }));
       setInput('');
       setSlashMode(false);
       return;
     }
     if (cmd === '/save') {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      dispatch('SET_MODAL', 'save');
       setInput('');
       setSlashMode(false);
       return;
@@ -169,6 +183,12 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       dispatch('SET_MODAL', 'help');
       setInput('');
       setSlashMode(false);
+      return;
+    }
+    if (cmd === '/duel') {
+      setInput('duel ');
+      setSlashMode(false);
+      inputRef.current?.focus();
       return;
     }
     if (cmd === '/goal') {
@@ -182,7 +202,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       return;
     }
     if (cmd === '/inspect') {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+      window.dispatchEvent(new CustomEvent('arcane-panel', { detail: { tab: 'hero' } }));
       setInput('');
       setSlashMode(false);
       return;
@@ -236,7 +256,9 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       return;
     }
     if (cmd === '/spells') {
-      submit('spells');
+      setPicker('spells');
+      setInput('');
+      setSlashMode(false);
       return;
     }
     if (cmd === '/lore') {
@@ -258,7 +280,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
   const handleKey = (e) => {
     if (e.ctrlKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      dispatch('SET_MODAL', 'save');
       return;
     }
     if (e.key === 'Escape' && !slashMode) {
@@ -340,8 +362,92 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
     }
   };
 
+  const preparedSpells = (state.knownSpells || []).filter(sp => sp?.prepared !== false);
+  const skillList = Object.entries(SKILLS).map(([key, sk]) => {
+    const mod = getSkillModifier(key, state.character?.stats, state.proficiencyBonus, state.skillProficiencies, state.skillExpertise)
+      + getTransformationSkillBonus(state.character, key);
+    return { key, name: sk.name, mod };
+  });
+
   return (
     <div className="command-area">
+      <div className="composer-pickers">
+        {preparedSpells.length > 0 && (
+          <button
+            type="button"
+            className={`composer-picker-btn ${picker === 'spells' ? 'active' : ''}`}
+            disabled={disabled}
+            onClick={() => setPicker(p => (p === 'spells' ? null : 'spells'))}
+            title="Quick-cast prepared spells directly in chat"
+          >
+            ✨ Spells ({preparedSpells.length})
+          </button>
+        )}
+        <button
+          type="button"
+          className={`composer-picker-btn ${picker === 'skills' ? 'active' : ''}`}
+          disabled={disabled}
+          onClick={() => setPicker(p => (p === 'skills' ? null : 'skills'))}
+          title="Quick-roll a D&D skill check"
+        >
+          🎲 Skills
+        </button>
+
+        {picker === 'spells' && (
+          <div className="composer-picker-popover" role="dialog" aria-label="Quick spell picker">
+            <div className="picker-head-note">Cast a prepared spell (spends slot &amp; advances scene)</div>
+            <div className="composer-picker-grid">
+              {preparedSpells.map(sp => {
+                const info = getSpell(sp.name) || {};
+                const castCheck = canCastSpell(state, sp.name);
+                const slotObj = sp.level > 0 ? state.spellSlots?.[`level${sp.level}`] : null;
+                const availText = sp.level === 0
+                  ? `Cantrip${info.range ? ` · ${info.range}` : ''}`
+                  : (slotObj ? `Lv${sp.level} (${Math.max(0, slotObj.max - slotObj.used)}/${slotObj.max})` : `Lv${sp.level}`);
+                return (
+                  <button
+                    key={sp.name}
+                    type="button"
+                    className="composer-picker-chip"
+                    disabled={!castCheck.ok}
+                    title={castCheck.ok ? `${sp.name} (${info.range || 'self/target'}): ${info.description || ''}` : castCheck.reason}
+                    onClick={() => {
+                      setPicker(null);
+                      submit(`cast ${sp.name}`);
+                    }}
+                  >
+                    <span>{sp.name}</span>
+                    <small>{castCheck.ok ? availText : 'No slot'}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {picker === 'skills' && (
+          <div className="composer-picker-popover" role="dialog" aria-label="Quick skill picker">
+            <div className="picker-head-note">Practice Dice Roll (tests odds locally — does not spend your turn)</div>
+            <div className="composer-picker-grid">
+              {skillList.map(sk => (
+                <button
+                  key={sk.key}
+                  type="button"
+                  className="composer-picker-chip"
+                  onClick={() => {
+                    setPicker(null);
+                    submit(`check ${sk.key}`);
+                  }}
+                >
+                  <span>{sk.name}</span>
+                  <small>{sk.mod >= 0 ? `+${sk.mod}` : sk.mod}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       {slashMode && (
         <SlashCommandPalette
           filter={input}
@@ -389,11 +495,9 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
           value={input}
           onChange={handleChange}
           onKeyDown={handleKey}
-          onFocus={onIntent}
           onBlur={() => { if (!disabled) returnFocusRef.current = false; }}
-          onPointerDown={onIntent}
           disabled={disabled}
-          placeholder={disabled ? '...' : modelWaking ? 'Waking the Game Master…' : isListening ? 'Listening...' : editingAction ? 'Edit your action...' : slashMode ? 'Search commands...' : 'What do you do?'}
+          placeholder={disabled ? '...' : isListening ? 'Listening...' : editingAction ? 'Edit your action...' : slashMode ? 'Search commands...' : 'What do you do?'}
           aria-label="Command input"
         />
         {isLoading ? (
