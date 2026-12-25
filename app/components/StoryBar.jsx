@@ -41,6 +41,21 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
         <h2>{place}</h2>
       </div>
       <div className="reading-buttons">
+        {!isGmMode && guided && (
+          <button
+            type="button"
+            disabled={state.loading}
+            onClick={() => {
+              dispatch('SET_GUIDED_MODE', false);
+              setExpanded(false);
+              setTagsOpen(false);
+              setLayout('auto');
+            }}
+            title="Switch from offline guided story to full freeform AI narrator"
+          >
+            Switch to AI
+          </button>
+        )}
         <button className="desk-only" aria-pressed={layout === 'focus'}
           onClick={() => setLayout(layout === 'focus' ? 'auto' : 'focus')}>{layout === 'focus' ? 'Exit focus' : 'Focus'}</button>
         <button className="desk-only" aria-pressed={showMap}

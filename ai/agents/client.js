@@ -120,7 +120,7 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
           if (route.provider) skippedProviders.add(route.provider);
           continue;
         }
-        if (res.status === 400 || res.status === 413 || res.status === 415) {
+        if (res.status === 413 || res.status === 415 || code === 'invalid_request' || (res.status === 400 && !code)) {
           break;
         }
         continue;

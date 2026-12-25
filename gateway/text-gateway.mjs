@@ -175,9 +175,14 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
       });
       if (!response.ok || !response.body) {
         const payload = await response.json().catch(() => null);
-        const code = payload?.error?.code || payload?.error?.type;
-        const safe = ['upgrade_required', 'model_region_unavailable', 'insufficient_credits', 'invalid_api_key', 'rate_limit_exceeded'].includes(code);
-        return send(response.status >= 400 ? response.status : 502, { error: safe ? code : 'provider_error' });
+        const rawCode = payload?.error?.code || payload?.error?.type;
+        const rawMsg = String(payload?.error?.message || '');
+        if (rawCode === 'insufficient_credits' || /insufficient\s+credits?|out\s+of\s+credits?|purchase\s+more\s+credits?|credit\s+balance/i.test(rawMsg)) {
+          return send(402, { error: 'insufficient_credits' });
+        }
+        const safe = ['upgrade_required', 'model_region_unavailable', 'insufficient_credits', 'invalid_api_key', 'rate_limit_exceeded'].includes(rawCode);
+        const outStatus = response.status === 400 ? 502 : (response.status >= 400 ? response.status : 502);
+        return send(outStatus, { error: safe ? rawCode : 'provider_error' });
       }
       if (utility || isAgent) {
         const payload = await response.json();

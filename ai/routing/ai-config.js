@@ -129,8 +129,9 @@ async function postText(config, data, signal) {
     502: 'The provider could not complete the request.',
     504: 'The provider timed out.',
   })[res.status] || 'Start the game with npm run dev or npm run preview on this PC.';
-  const nonRetryable = res.status === 400 || res.status === 413 || res.status === 415
-    || code === 'invalid_request' || code === 'payload_too_large' || code === 'unsupported_media_type';
+  const nonRetryable = res.status === 413 || res.status === 415
+    || code === 'invalid_request' || code === 'payload_too_large' || code === 'unsupported_media_type'
+    || (res.status === 400 && !code);
   const skipProvider = res.status === 401 || res.status === 402
     || ['missing_key', 'missing_utility', 'insufficient_credits', 'upgrade_required', 'invalid_api_key'].includes(code);
   const resolvedCode = code || (

@@ -190,4 +190,15 @@ await withServer({ keys: {} }, async (send, calls) => {
   assert.equal(calls.length, 0);
 });
 
+await withServer({
+  request: async () => Response.json(
+    { error: { message: 'You have insufficient credits to make this request.', type: 'invalid_request_error', code: 'BAD_REQUEST' } },
+    { status: 400 },
+  ),
+}, async (send) => {
+  const res = await send(narrator, { ...body, model: UTILITY.model });
+  assert.equal(res.status, 402);
+  assert.deepEqual(await res.json(), { error: 'insufficient_credits' });
+});
+
 console.log('Hosted text tests passed. Separate narration, gear and general tips, specialist agents, streaming, errors and access controls.');
