@@ -6,7 +6,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
   const {
     state, input, slashMode, slashIdx, picker,
     setPicker, editingAction, inputRef, returnFocusRef, voiceSupported,
-    isListening, voiceText, submit, startEditAction, startListening,
+    isListening, voiceText, submit, startListening,
     stopListening, handleSlashSelect, handleKey, handleChange, preparedSpells,
     skillList,
   } = useComposer({
@@ -36,14 +36,6 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
           title="Quick-roll a D&D skill check"
         >
           🎲 Skills
-        </button>
-        <button
-          type="button"
-          className="composer-picker-btn"
-          onClick={() => window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: {} }))}
-          title="Ask about the scene without advancing time"
-        >
-          ℹ Info
         </button>
 
         {picker === 'spells' && (
@@ -118,16 +110,6 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
             title="Undo last turn (Ctrl+Z)"
           >
             ↩
-          </button>
-        )}
-        {lastActionText && !disabled && (
-          <button
-            className="voice-input-btn"
-            onClick={startEditAction}
-            title="Edit last action"
-            aria-label="Edit last action"
-          >
-            ✎
           </button>
         )}
         {voiceSupported && (

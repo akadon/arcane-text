@@ -1,113 +1,221 @@
 /* Two legible palettes, shared by story, map controls, dialogs and setup. */
 :root {
   color-scheme: dark;
-  --bg: #10191c;
-  --bg2: #182529;
-  --bg3: #24373b;
-  --bg-panel:#162225;
-  --border:#35484b;
-  --border-gold:#786746;
-  --accent:#edc88b;
-  --accent2:#97d2c2;
-  --text:#f2ecdc;
-  --text2:#bbcac7;
-  --text-dim:#a2b3b0;
-  --narrative:#eee9de;
-  --danger:#ff9187;
-  --warn:#ebc36c;
-  --purple:#cfb1e6;
-  --gold:#e6bc76;
-  --gold-bright:#ffdc94;
-  --amber:#87522b;
+  --bg: #0b0f15;
+  --bg2: #121923;
+  --bg3: #1a2432;
+  --bg-panel: #10161f;
+  --border: rgba(220, 192, 138, 0.16);
+  --border-gold: rgba(232, 192, 118, 0.44);
+  --accent: #efc87f;
+  --accent2: #8cd8c4;
+  --text: #f3eee3;
+  --text2: #aebbc7;
+  --text-dim: #8191a0;
+  --narrative: #f2ede2;
+  --danger: #f08a80;
+  --warn: #ebc36c;
+  --purple: #cbb0e6;
+  --gold: #e6bc72;
+  --gold-bright: #ffe1a3;
+  --amber: #8d582c;
+  --veil: rgba(255, 255, 255, 0.035);
+  --illuminated: rgba(232, 192, 118, 0.12);
   --settings-w: min(94vw, 440px);
 }
 :root[data-theme="light"] {
-  color-scheme:light;
-  --bg:#ede8de;
-  --bg2:#fffaf0;
-  --bg3:#e7dfd1;
-  --bg-panel:#faf5eb;
-  --text:#282f2d;
-  --text2:#555e5b;
-  --text-dim:#656761;
-  --narrative:#2d302c;
-  --accent:#804615;
-  --accent2:#236658;
-  --gold:#915319;
-  --gold-bright:#895322;
-  --border:#d3c7b3;
-  --border-gold:#b29970;
-  --danger:#a34a4a;
-  --warn:#7a5c1e;
-  --purple:#6a5a90;
+  color-scheme: light;
+  --bg: #efe9de;
+  --bg2: #fcf8f0;
+  --bg3: #e5dccb;
+  --bg-panel: #f8f2e7;
+  --text: #242b29;
+  --text2: #545d5a;
+  --text-dim: #6f736d;
+  --narrative: #292c28;
+  --accent: #824716;
+  --accent2: #1f6556;
+  --gold: #94551b;
+  --gold-bright: #8a511c;
+  --border: #d5c9b4;
+  --border-gold: #b49a6f;
+  --danger: #a34a4a;
+  --warn: #7a5c1e;
+  --purple: #6a5a90;
+  --veil: rgba(43, 36, 30, 0.045);
+  --illuminated: rgba(148, 85, 27, 0.1);
 }
-.app .topbar-title { color:var(--text); letter-spacing:.045em; font-size:19px; }
-.app .topbar-title::before { color:var(--gold); }
-.app .topbar :is(.topbar-btn,.home-link,.topbar-hamburger) { border-radius:8px; }
-.app .mmo-grid { padding:12px; gap:12px; background:var(--bg); }
-.app .mmo-grid :is(.mmo-sidebar,.mmo-chat-pane,.mmo-map-pane) {
-  border-radius:14px; background:var(--bg-panel); border:1px solid var(--border); box-shadow:none;
+
+.app .topbar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent), var(--bg2);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(10px);
 }
-.app .mmo-sidebar { gap:12px; }
-.app .mmo-scene-strip { padding:0; border:none; }
-.app .mmo-portrait-frame { border-radius:10px; }
-.app .mmo-wallet { display:grid; gap:7px; grid-template-columns:repeat(2,minmax(0,1fr)); }
-.app .mmo-wallet span { padding:7px; border-radius:6px; background:var(--bg3); }
-.app .mmo-story-bar { background:var(--bg-panel); border-bottom:1px solid var(--border); }
-.app .chapter h2 { color:var(--text); font-weight:400; letter-spacing:-.02em; }
-.app .chapter .kicker { color:var(--accent2); letter-spacing:.13em; }
-.app .mmo-story-bar button { border-radius:8px; color:var(--text2); background:var(--bg2); }
-.app .mmo-story-bar button[aria-pressed=true],.app .mmo-story-bar button:hover {
-  color:var(--accent); background:var(--illuminated); border-color:var(--border-gold);
+.app .topbar-title { color: var(--text); letter-spacing: .05em; font-size: 16px; font-weight: 700; }
+.app .topbar-title::before { color: var(--gold); }
+.app .topbar :is(.topbar-btn, .home-link, .topbar-hamburger) { border-radius: 8px; }
+
+.app .mmo-grid {
+  padding: 12px;
+  gap: 12px;
+  background:
+    radial-gradient(ellipse at 18% 0%, rgba(230, 188, 114, 0.06), transparent 52%),
+    radial-gradient(ellipse at 82% 100%, rgba(140, 216, 196, 0.045), transparent 52%),
+    var(--bg);
 }
-.app .narrative-display { background:none; box-shadow:none; }
-.app .narrative-pager-bar { background:transparent; color:var(--text2); border-bottom:1px solid var(--border); }
-.app .narrative-entry.narration { color:var(--narrative); background:none; text-wrap:pretty; }
-.app .narrative-entry.action { padding:10px 15px; background:var(--veil); border-left:2px solid var(--accent2); border-radius:0 10px 10px 0; }
-.app .narrative-dialogue { color:var(--accent); }
-.app .action-choices { background:var(--bg-panel); border-top:1px solid var(--border); }
-.app .action-choice { border:1px solid var(--border); background:var(--bg2); border-radius:10px; }
-.app .action-choice:hover { background:var(--bg3); border-color:var(--accent2); }
-.app .action-choice-key { color:var(--accent2); background:var(--veil); border-color:var(--border); }
-.app .mmo-chat-pane .command-area { background:var(--bg-panel); border:0; }
-.app .command-input { border:1px solid var(--border-gold); border-radius:10px; background:var(--bg); color:var(--text); }
-.app .command-input::placeholder { color:var(--text-dim); }
-.app .command-input:focus { border-color:var(--accent2); }
-.app .command-area .btn-submit { background:var(--accent); color:var(--bg); border-radius:9px; }
-.app .settings-drawer { width:var(--settings-w); max-width:100%; background:var(--bg-panel); color:var(--text); }
-.app .settings-body { padding:18px; }
-.preference-fold { border-bottom:1px solid var(--border); padding-block:6px; }
-.preference-fold > summary { cursor:pointer; padding:13px 0; color:var(--text); font-weight:600; }
-.preference-fold[open] > summary { color:var(--accent2); }
-details.story-gains { margin-bottom:8px; padding:5px 10px; border:1px solid var(--border-gold); border-radius:8px; background:var(--bg2); font-size:12px; }
-details.story-gains > summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px; cursor:pointer; list-style:none; }
-details.story-gains > summary strong { color:var(--gold); }
-.story-receipt-details { display:flex; flex-direction:column; gap:2px; margin-top:4px; color:var(--text2); font-size:11px; }
-.art-progress-pill.art-failed { border-color:var(--warn); background:var(--bg2); }
-.persist-status-pill { width:100%; padding:6px 9px; border:1px solid var(--warn); border-radius:8px; background:var(--bg2); color:var(--warn); font-size:12px; text-align:left; cursor:pointer; }
-.pinned-clue-card p { margin:0; font-size:12px; color:var(--text); }
-.narrative-pin-btn { background:transparent; border:1px solid transparent; border-radius:6px; cursor:pointer; font-size:12px; opacity:0.5; padding:2px 4px; }
-.narrative-pin-btn:hover, .narrative-pin-btn.active { opacity:1; border-color:var(--border-gold); }
-.chronicle-search-input { width:100%; padding:7px 10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:13px; margin-bottom:8px; }
-@media (min-width:1121px) {
-  .app .mmo-grid.with-map { grid-template-columns:clamp(212px,17vw,282px) minmax(0,1fr) clamp(315px,26vw,480px); }
-  .app .mmo-chat-pane .narrative-display { padding-inline:clamp(20px,3vw,68px); }
+.app .mmo-grid :is(.mmo-sidebar, .mmo-chat-pane, .mmo-map-pane) {
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 32%), var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.24);
 }
-@media (max-width:760px) {
-  .app .mmo-grid { padding:0; gap:0; }
-  .app .mmo-grid :is(.mmo-chat-pane,.mmo-sidebar,.mmo-map-pane) { border:0; border-radius:0; }
-  .app .mobile-nav { background:var(--bg3); }
-  .app .mobile-nav button { color:var(--text); }
-  .app .chapter h2 { font-size:21px; }
-  .app .chapter .kicker { font-size:10px; }
-  .app .mmo-story-bar { padding-block:5px; }
-  .app .narrative-entry.action { padding:4px 8px; font-size:13px; line-height:1.35; }
-  .app .command-input { font-size:16px; }
-  .app .action-choice-text > span { font-size:15px; }
+.app .mmo-sidebar { gap: 11px; padding: 12px; }
+.app .mmo-portrait-frame { border-radius: 12px; }
+
+.app .mmo-story-bar {
+  background: linear-gradient(180deg, rgba(230, 188, 114, 0.065), rgba(255, 255, 255, 0.01)), var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 16px;
 }
-@media (max-width:360px) {
-  .app .action-choice { min-height:44px; padding-block:4px; }
-  .app .action-choice-text > span { font-size:14px; }
-  .app .action-choices { padding-block:4px; }
-  .app .narrative-entry.narration { font-size:17px; line-height:1.5; }
+.app .chapter h2 {
+  color: var(--text);
+  font-family: var(--narrative-font);
+  font-weight: 600;
+  font-size: 21px;
+  letter-spacing: -0.015em;
+}
+.app .chapter .kicker {
+  color: var(--accent2);
+  letter-spacing: .12em;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.app .mmo-story-bar button {
+  border-radius: 9px;
+  color: var(--text2);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.18s ease;
+}
+.app .mmo-story-bar button[aria-pressed="true"],
+.app .mmo-story-bar button:hover {
+  color: var(--gold-bright);
+  background: var(--illuminated);
+  border-color: var(--border-gold);
+}
+
+.app .narrative-display { background: none; box-shadow: none; }
+.app .narrative-pager-bar {
+  background: rgba(255, 255, 255, 0.015);
+  color: var(--text2);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 6px 14px;
+  margin-bottom: 0;
+}
+.app .narrative-entry.narration {
+  color: var(--narrative);
+  background: none;
+  text-wrap: pretty;
+  font-family: var(--narrative-font);
+  font-size: 16.5px;
+  line-height: 1.74;
+}
+.app .narrative-entry.action {
+  padding: 9px 14px;
+  background: linear-gradient(90deg, rgba(140, 216, 196, 0.09), rgba(255, 255, 255, 0.015));
+  border: 1px solid rgba(140, 216, 196, 0.22);
+  border-left: 3px solid var(--accent2);
+  border-radius: 4px 10px 10px 4px;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.app .narrative-dialogue { color: var(--accent); }
+
+.app .action-choices {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.015), rgba(0, 0, 0, 0.08)), var(--bg-panel);
+  border-top: 1px solid var(--border);
+  padding: 10px 14px 8px;
+}
+.app .action-choice {
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(0, 0, 0, 0.08)), var(--bg2);
+  border-radius: 11px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+}
+.app .action-choice:hover {
+  background: linear-gradient(180deg, rgba(232, 192, 118, 0.11), rgba(232, 192, 118, 0.03)), var(--bg3);
+  border-color: var(--border-gold);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(232, 192, 118, 0.2);
+}
+.app .action-choice-key {
+  color: var(--gold);
+  background: rgba(232, 192, 118, 0.1);
+  border-color: rgba(232, 192, 118, 0.34);
+}
+
+.app .mmo-chat-pane .command-area { background: var(--bg-panel); border: 0; padding: 6px 14px 12px; }
+.app .command-input {
+  border: 1px solid var(--border-gold);
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 10px 13px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.app .command-input::placeholder { color: var(--text-dim); }
+.app .command-input:focus {
+  border-color: var(--accent2);
+  box-shadow: 0 0 0 3px rgba(140, 216, 196, 0.14);
+  outline: none;
+}
+.app .command-area .btn-submit {
+  background: linear-gradient(180deg, var(--gold-bright), var(--gold));
+  color: #16120c;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
+.app .settings-drawer { width: var(--settings-w); max-width: 100%; background: var(--bg-panel); color: var(--text); }
+.app .settings-body { padding: 18px; }
+.preference-fold { border-bottom: 1px solid var(--border); padding-block: 4px; }
+.preference-fold > summary { cursor: pointer; padding: 10px 2px; color: var(--text); font-weight: 600; font-size: 13px; }
+.preference-fold[open] > summary { color: var(--accent2); }
+details.story-gains { margin-bottom: 8px; padding: 5px 10px; border: 1px solid var(--border-gold); border-radius: 8px; background: var(--bg2); font-size: 12px; }
+details.story-gains > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+details.story-gains > summary strong { color: var(--gold); }
+.story-receipt-details { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; color: var(--text2); font-size: 11px; }
+.art-progress-pill.art-failed { border-color: var(--warn); background: var(--bg2); }
+.persist-status-pill { width: 100%; padding: 6px 9px; border: 1px solid var(--warn); border-radius: 8px; background: var(--bg2); color: var(--warn); font-size: 12px; text-align: left; cursor: pointer; }
+.pinned-clue-card p { margin: 0; font-size: 12px; color: var(--text); }
+.narrative-pin-btn { background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; font-size: 12px; opacity: 0.5; padding: 2px 4px; }
+.narrative-pin-btn:hover, .narrative-pin-btn.active { opacity: 1; border-color: var(--border-gold); }
+.chronicle-search-input { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 13px; margin-bottom: 8px; }
+
+@media (min-width: 1121px) {
+  .app .mmo-grid.with-map { grid-template-columns: clamp(232px, 18vw, 290px) minmax(0, 1fr) clamp(315px, 26vw, 480px); }
+  .app .mmo-chat-pane .narrative-display { padding-inline: clamp(22px, 3.2vw, 68px); }
+}
+@media (max-width: 760px) {
+  .app .mmo-grid { padding: 0; gap: 0; }
+  .app .mmo-grid :is(.mmo-chat-pane, .mmo-sidebar, .mmo-map-pane) { border: 0; border-radius: 0; box-shadow: none; }
+  .app .mobile-nav { background: var(--bg3); }
+  .app .mobile-nav button { color: var(--text); }
+  .app .chapter h2 { font-size: 20px; }
+  .app .chapter .kicker { font-size: 10px; }
+  .app .mmo-story-bar { padding: 6px 10px; }
+  .app .narrative-entry.action { padding: 5px 9px; font-size: 13px; line-height: 1.35; }
+  .app .command-input { font-size: 16px; }
+  .app .action-choice-text > span { font-size: 14.5px; }
+}
+@media (max-width: 360px) {
+  .app .action-choice { min-height: 44px; padding-block: 4px; }
+  .app .action-choice-text > span { font-size: 13.5px; }
+  .app .action-choices { padding-block: 4px; }
+  .app .narrative-entry.narration { font-size: 16px; line-height: 1.5; }
 }

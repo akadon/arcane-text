@@ -54,18 +54,6 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
         <button className="mmo-story-btn" onClick={onOracle} title="Oracle of Fate (Ctrl+O)">Oracle</button>
         <button className="mmo-story-btn" onClick={() => onPaint()} disabled={state.loading || !state.history.length}
           title="Illustrate this scene with ComfyUI">Paint</button>
-        {!guided && (
-          <button
-            type="button"
-            className={`mmo-story-btn ${tagsOpen ? 'active' : ''}`}
-            onClick={toggleTagsPopover}
-            disabled={state.loading || !lastNarration}
-            aria-expanded={tagsOpen}
-            title="View or tweak this turn's ComfyUI imageTags before painting"
-          >
-            {lastNarration?.imageTags ? 'Tags ✦' : 'Tags'}
-          </button>
-        )}
         {state.sceneIllustrations?.length > 0 && (
           <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'gallery')}>Gallery</button>
         )}
@@ -74,7 +62,19 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
           setExpanded(false);
           setTagsOpen(false);
           setLayout('auto');
-        }}>{guided ? `Switch to AI · Auto narrator` : 'Resume guided story'}</button>}
+        }}>{guided ? 'Switch to AI' : 'Resume guided'}</button>}
+        {!guided && (
+          <button
+            type="button"
+            className={`mmo-story-btn ${tagsOpen ? 'active' : ''}`}
+            onClick={toggleTagsPopover}
+            disabled={state.loading || !lastNarration}
+            aria-expanded={tagsOpen}
+            title="Tweak ComfyUI scene tags before painting"
+          >
+            ⋯
+          </button>
+        )}
       </div>
       {tagsOpen && (
         <form className="paint-tags-popover" onSubmit={handlePaintWithTags}>

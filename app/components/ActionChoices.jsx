@@ -45,6 +45,7 @@ export default function ActionChoices({
   const handleChoose = (choice) => {
     if (viewingHistoricalPage) return;
     const opts = {
+      fromChoice: true,
       actionId: choice.id,
       actionSpec: choice,
       ...(bargainArmed ? { bargain: true } : {}),

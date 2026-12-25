@@ -5,7 +5,7 @@ import {
 } from '../../media/prompts/media';
 import { useRenderQueue } from '../presenters/art/useRenderQueue.js';
 import { resolveRenderProfile } from '../../media/comfy/render-profiles';
-import { interruptComfy } from '../../media/comfy/comfyui';
+import { interruptComfy, isComfyReachable } from '../../media/comfy/comfyui';
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { findTransformationStage } from '../../engine/world/transformations';
 import { buildDynamicWorldMapPrompt } from '../../media/prompts/composition.js';
@@ -150,37 +150,49 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
   }, [enqueueImage]);
 
   useEffect(() => {
-    if (state.guidedMode || !state.gameStarted || !state.character?.name) return;
+    if (!state.gameStarted || !state.character?.name) return;
     if (state.characterPortrait?.promptSignature === portraitSignature) {
       portraitSigRef.current = portraitSignature;
       return;
     }
     if (portraitSigRef.current === portraitSignature) return;
-    portraitSigRef.current = portraitSignature;
-    const lockedSeed = Number(state.character?.portraitSeed) || 424242;
-    const stageObj = findTransformationStage(state.character?.form || '');
-    const basePortrait = (state.portraitHistory || []).find(p => p.mediaHash && (p.stage || 0) === 0)
-      || (state.portraitHistory || []).find(p => p.mediaHash);
-    const baseMediaHash = stageObj ? (basePortrait?.mediaHash || null) : null;
-    enqueueImage({
-      kind: 'portrait',
-      background: true,
-      prompt: generateCharacterPortraitPrompt(state.character || {}, undefined, state.bodyAnatomy || null),
-      signature: portraitSignature,
-      saveGeneration: saveGenerationRef.current,
-      intent: {
+    let cancelled = false;
+    const queuePortrait = () => {
+      if (cancelled || portraitSigRef.current === portraitSignature) return;
+      portraitSigRef.current = portraitSignature;
+      const lockedSeed = Number(state.character?.portraitSeed) || 424242;
+      const stageObj = findTransformationStage(state.character?.form || '');
+      const basePortrait = (state.portraitHistory || []).find(p => p.mediaHash && (p.stage || 0) === 0)
+        || (state.portraitHistory || []).find(p => p.mediaHash);
+      const baseMediaHash = stageObj ? (basePortrait?.mediaHash || null) : null;
+      enqueueImage({
         kind: 'portrait',
-        ...(heroIsFeral(state.character) ? { mode: 'feral' } : {}),
-        form: state.character?.form || state.character?.race || '',
-        location: state.currentLocation || '',
-      },
-      options: {
-        width: 832,
-        height: 1216,
-        seed: lockedSeed,
-        ...(baseMediaHash ? { baseMediaHash, denoise: stageObj.denoise || 0.52 } : {}),
-      },
-    });
+        background: true,
+        prompt: generateCharacterPortraitPrompt(state.character || {}, undefined, state.bodyAnatomy || null),
+        signature: portraitSignature,
+        saveGeneration: saveGenerationRef.current,
+        intent: {
+          kind: 'portrait',
+          ...(heroIsFeral(state.character) ? { mode: 'feral' } : {}),
+          form: state.character?.form || state.character?.race || '',
+          location: state.currentLocation || '',
+        },
+        options: {
+          width: 832,
+          height: 1216,
+          seed: lockedSeed,
+          ...(baseMediaHash ? { baseMediaHash, denoise: stageObj.denoise || 0.52 } : {}),
+        },
+      });
+    };
+    if (!state.guidedMode) {
+      queuePortrait();
+    } else {
+      isComfyReachable().then((online) => {
+        if (online) queuePortrait();
+      }).catch(() => {});
+    }
+    return () => { cancelled = true; };
   }, [state.guidedMode, state.gameStarted, state.character, state.bodyAnatomy, state.portraitHistory, state.characterPortrait?.promptSignature, state.currentLocation, portraitSignature, enqueueImage, saveGenerationRef]);
 
   const repaintPortrait = useCallback((characterOverrides = null) => {

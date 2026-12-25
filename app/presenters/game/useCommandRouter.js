@@ -18,20 +18,23 @@ function useCommandRouter({
     if (!cmd) return;
     const current = stateRef.current;
     const cmdLower = cmd.toLowerCase();
+    const isChoicePick = Boolean(cmdOptions?.fromChoice || cmdOptions?.actionId || cmdOptions?.actionSpec);
 
-    const local = tryHandleLocalCommand({
-      rawInput, cmd, cmdLower, current, dispatch, setSubject, setShowHints,
-      setTurnNotice, oracleRequestRef, openPanel, pushRoll,
-    });
-    if (local.handled) {
-      if (!local.readOnly && !/^\/name(?:\s|$)/i.test(String(rawInput).trim())) setLastActionText(cmd);
-      return;
+    if (!isChoicePick) {
+      const local = tryHandleLocalCommand({
+        rawInput, cmd, cmdLower, current, dispatch, setSubject, setShowHints,
+        setTurnNotice, oracleRequestRef, openPanel, pushRoll,
+      });
+      if (local.handled) {
+        if (!local.readOnly && !/^\/name(?:\s|$)/i.test(String(rawInput).trim())) setLastActionText(cmd);
+        return;
+      }
     }
 
     setTurnNotice(null);
     setLastActionText(cmd);
 
-    if (cmdLower === 'remove curse') {
+    if (!isChoicePick && cmdLower === 'remove curse') {
       const curse = activeCurses(current)[0];
       if (!curse) { dispatch('ADD_SYSTEM', { text: 'There is no curse to remove.' }); return; }
       if (canCastSpell(current, 'Remove Curse').ok) { await handleSpellCast('Remove Curse', cmd); return; }
@@ -57,7 +60,7 @@ function useCommandRouter({
       return;
     }
 
-    if (cmdLower === 'shop' || cmdLower.startsWith('shop ') || /^(visit|browse)\s+shop/i.test(cmdLower)) {
+    if (!isChoicePick && (cmdLower === 'shop' || cmdLower.startsWith('shop ') || /^(visit|browse)\s+shop/i.test(cmdLower))) {
       const req = cmdLower.replace(/^(visit|browse)\s+/, '').replace(/^shop\s*/, '').trim();
       const aliases = { weapons: 'blacksmith', smith: 'blacksmith', blacksmith: 'blacksmith', armor: 'armorer', armorer: 'armorer', potions: 'apothecary', apothecary: 'apothecary', temple: 'temple', magic: 'magic_shop', tavern: 'tavern', general: 'general_store', tech: 'cyber_clinic', cyber: 'cyber_clinic', clinic: 'cyber_clinic' };
       const shopType = req ? (aliases[req] || 'general_store') : (current.locationEnvironment === 'scifi' ? 'cyber_clinic' : current.locationEnvironment === 'town' ? 'general_store' : 'tavern');
@@ -73,7 +76,7 @@ function useCommandRouter({
       dispatch('ADD_SYSTEM', { text: `Browsing ${shop.shopkeeper.name}'s ${shop.typeName}…` });
       return;
     }
-    if (cmdLower.startsWith('buy ') && shopPanel) {
+    if (!isChoicePick && cmdLower.startsWith('buy ') && shopPanel) {
       const name = cmd.slice(4).trim();
       const item = (shopPanel.shop.items || []).find(i => i.name.toLowerCase() === name.toLowerCase());
       if (!item) { dispatch('ADD_SYSTEM', { text: `${shopPanel.shop.shopkeeper.name} doesn't stock "${name}".` }); return; }
@@ -84,7 +87,7 @@ function useCommandRouter({
       dispatch('ADD_SYSTEM', { text: `Bought ${item.name} for ${Math.ceil(price)} gp.` });
       return;
     }
-    if (cmdLower.startsWith('sell ') && shopPanel) {
+    if (!isChoicePick && cmdLower.startsWith('sell ') && shopPanel) {
       const name = cmd.slice(5).trim();
       const idx = current.inventory.findIndex(i => i.name.toLowerCase() === name.toLowerCase());
       if (idx < 0) { dispatch('ADD_SYSTEM', { text: `You don't have "${name}".` }); return; }
@@ -97,7 +100,7 @@ function useCommandRouter({
       return;
     }
 
-    if (cmdLower === 'place' || cmdLower.startsWith('place ')) {
+    if (!isChoicePick && (cmdLower === 'place' || cmdLower.startsWith('place '))) {
       const placeRand = createSeededRng((current.rngSeed || 1337) + (current.turn || 0) * 67 + cmd.length);
       const place = getRandomPlace(cmd.slice(5).trim() ? { environment: cmd.slice(5).trim().toLowerCase() } : {}, placeRand);
       const prepared = prepareTurnDraft({
@@ -115,7 +118,7 @@ function useCommandRouter({
       return;
     }
 
-    const castMatch = cmdLower.match(/^cast\s+(.+?)(?:\s+at\s+level\s+(\d))?$/i);
+    const castMatch = !isChoicePick ? cmdLower.match(/^cast\s+(.+?)(?:\s+at\s+level\s+(\d))?$/i) : null;
     if (castMatch) {
       await handleSpellCast(castMatch[1].trim(), cmd, castMatch[2] ? parseInt(castMatch[2], 10) : null);
       return;

@@ -45,22 +45,17 @@ button:focus-visible, .app :is(input,summary,[tabindex]):focus-visible {
 .app .mmo-sidebar { padding: 14px; gap: 14px; }
 .app .mmo-portrait-frame { flex-basis: clamp(145px, 20vh, 222px); }
 .app .mmo-portrait-fallback {
-  background: linear-gradient(0deg, rgba(43, 36, 30, 0.55), rgba(43, 36, 30, 0.2)), url('/crossing.svg') center 53% / cover;
-  padding-bottom: 32px;
+  background: radial-gradient(circle at 50% 34%, rgba(232, 192, 118, 0.14), transparent 62%), linear-gradient(160deg, var(--bg3), var(--bg2));
+  padding-bottom: 42px;
 }
-.app .mmo-portrait-fallback span {
-  width: 60px; height: 60px; border: 1px solid #d8b26a; outline: 1px solid rgba(216, 178, 106, 0.5);
-  outline-offset: 4px; background: rgba(245, 239, 228, 0.92); color: var(--amber); font: 30px var(--book);
-}
-.app .mmo-portrait-overlay { background: linear-gradient(transparent, rgba(43, 36, 30, 0.85)); padding: 20px 14px 12px; }
-.app .mmo-portrait-overlay strong { color: #ffe4b2; font: 22px var(--book); overflow-wrap: anywhere; }
-.app .mmo-portrait-overlay span { color: #c8dce2; font-size: 13px; }
-.app .mmo-scene-strip { background: transparent; padding: 0; border: 0; }
+.app .mmo-portrait-overlay { background: linear-gradient(transparent, rgba(10, 14, 20, 0.92)); padding: 24px 12px 10px; }
+.app .mmo-portrait-overlay strong { color: #ffe4b2; font: 20px var(--book); overflow-wrap: anywhere; }
+.app .mmo-portrait-overlay span { color: #c8dce2; font-size: 12px; }
 .app .mmo-scene-chips { text-transform: capitalize; }
-.app .mmo-scene-chips span, .app .mmo-bars, .app .mmo-bar-row { font-size: 12px; }
-.app .mmo-wallet { grid-template-columns: repeat(2, 1fr); gap: 10px 16px; background: var(--bg); padding: 12px; }
-.app .mmo-wallet span { display: flex; justify-content: space-between; color: var(--text2); font-size: 13px; }
-.app .mmo-wallet b { color: var(--text); font-weight: 500; }
+.app .mmo-scene-chips span, .app .mmo-bars, .app .mmo-bar-row { font-size: 11.5px; }
+.app .mmo-wallet { grid-template-columns: repeat(2, 1fr); gap: 6px; background: transparent; padding: 0; border: 0; }
+.app .mmo-wallet span { display: flex; align-items: center; gap: 5px; color: var(--text2); font-size: 12px; }
+.app .mmo-wallet b { color: var(--text); font-weight: 600; }
 .app .mmo-wallet .low b { color: var(--danger); }
 .app .mmo-section-head { margin: 0 0 8px; font-size: 11px; letter-spacing: .12em; }
 .app .mmo-quick-grid { grid-template-columns: 1fr; }
@@ -74,20 +69,20 @@ button:focus-visible, .app :is(input,summary,[tabindex]):focus-visible {
 .app .mmo-clock-pulse { padding: 12px; }
 .app .mmo-quick-item { color: var(--accent2); }
 .app .mmo-story-bar {
-  flex: none; flex-wrap: wrap; padding: 18px var(--gutter); gap: 12px;
+  flex: none; flex-wrap: wrap; padding: 12px var(--gutter); gap: 10px;
   justify-content: space-between; align-items: center;
-  background: linear-gradient(100deg, rgba(184, 138, 60, 0.14) 2%, rgba(233, 223, 201, 0.92) 44%, rgba(245, 239, 228, 0.75)), url('/crossing.svg') center 49% / cover;
+  background: linear-gradient(180deg, rgba(232, 192, 118, 0.065), transparent), var(--bg-panel);
   overflow: visible;
 }
 .chapter { flex: 1; min-width: 0; }
-.chapter .kicker { color: #7a5c1e; font-size: 11px; letter-spacing: .14em; }
-.chapter h2 { font: 30px/1.2 var(--book); color: var(--text); margin-top: 5px; overflow-wrap: anywhere; }
-.reading-buttons { display: flex; gap: 5px; }
+.chapter .kicker { color: var(--accent2); font-size: 11px; letter-spacing: .14em; }
+.chapter h2 { font: 24px/1.2 var(--book); color: var(--text); margin-top: 3px; overflow-wrap: anywhere; }
+.reading-buttons { display: flex; gap: 6px; }
 .app .mmo-story-bar button {
-  background: rgba(255, 255, 255, 0.8); border: 1px solid var(--border); font: 500 13px var(--ui-font);
-  color: var(--text); border-radius: 6px; cursor: pointer; min-height: 34px; padding: 5px 10px;
+  background: var(--bg2); border: 1px solid var(--border); font: 500 12.5px var(--ui-font);
+  color: var(--text2); border-radius: 8px; cursor: pointer; min-height: 32px; padding: 4px 10px;
 }
-.app .mmo-story-bar button:hover, .app .mmo-story-bar button[aria-pressed=true] { border-color: var(--amber); color: var(--amber); }
+.app .mmo-story-bar button:hover, .app .mmo-story-bar button[aria-pressed=true] { border-color: var(--border-gold); color: var(--gold-bright); background: var(--illuminated); }
 .app .mmo-story-bar-actions { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
 .app .mmo-story-bar-actions.guided:not(.is-open) { display: none; }
 .app .mmo-story-bar .current-quest {

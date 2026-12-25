@@ -90,5 +90,25 @@ export async function runRaces({
       oracleRequestRef: oracleRef, openPanel: noop, pushRoll: noop,
     });
     assert.equal(rStory.handled, false);
+
+    // Natural English starting with "ask " MUST NOT hijack into Oracle
+    const rNaturalAsk = tryHandleLocalCommand({
+      rawInput: 'ask the guild clerk about the high fee',
+      cmd: 'ask the guild clerk about the high fee',
+      cmdLower: 'ask the guild clerk about the high fee',
+      current, dispatch, setSubject: noop, setShowHints: noop, setTurnNotice: noop,
+      oracleRequestRef: oracleRef, openPanel: noop, pushRoll: noop,
+    });
+    assert.equal(rNaturalAsk.handled, false);
+
+    // Explicit /ask and oracle still trigger Oracle
+    const rSlashAsk = tryHandleLocalCommand({
+      rawInput: '/ask is the gate watched?',
+      cmd: 'ask is the gate watched?',
+      cmdLower: 'ask is the gate watched?',
+      current, dispatch, setSubject: noop, setShowHints: noop, setTurnNotice: noop,
+      oracleRequestRef: oracleRef, openPanel: noop, pushRoll: noop,
+    });
+    assert.deepEqual(rSlashAsk, { handled: true, readOnly: true });
   });
 }

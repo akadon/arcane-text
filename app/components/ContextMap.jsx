@@ -12,7 +12,7 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
     kind, graph, projected, connectedSet, selectedNode,
     npcsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
     chartedCount, rumoredCount, bearing, playerX, playerY,
-    labels, neighbors, resetView, centerOnPlayer, camTx,
+    labels, resetView, centerOnPlayer, camTx,
     camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode,
   } = useAtlas();
 
@@ -51,9 +51,6 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
                 <button type="button" className="map-zoom-btn" onClick={() => setZoom(z => Math.min(2.25, +(z + 0.25).toFixed(2)))} title="Zoom in">+</button>
                 <button type="button" className="map-zoom-btn" onClick={() => setZoom(z => Math.max(0.6, +(z - 0.25).toFixed(2)))} title="Zoom out">−</button>
                 <button type="button" className="map-zoom-btn" onClick={centerOnPlayer} title="Center on your position">Center</button>
-                {onPaintWorldMap && (
-                  <button type="button" className="map-zoom-btn" onClick={onPaintWorldMap} disabled={state.loading} title="Paint optional realm cartography with local ComfyUI">🎨 Map</button>
-                )}
                 {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
                   <button type="button" className="map-zoom-btn" onClick={resetView} title="Reset view">1:1</button>
                 )}
@@ -348,13 +345,12 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
         )}
       </div>
 
-      {mapMode === 'atlas' && <div className="atlas-key">
-        <span>⬡ City wall · ┄ Region border · ≈ Water</span>
-        {neighbors.slice(0, 4).map(n => <button key={n.name} className="btn-tiny" onClick={() => setSelectedName(n.name)}><b>{bearing(n)}</b> {n.name}{n.status === 'rumored' ? ' ?' : ''}</button>)}
-      </div>}
       <footer className="context-map-foot">
         <span><i className="map-dot current" /> Gold = you</span>
-        <span className="context-map-hint">Select a pin to inspect · ? rumor</span>
+        <span className="context-map-hint">Click any pin to inspect or travel</span>
+        {onPaintWorldMap && mapMode === 'atlas' && (
+          <button type="button" className="map-expand-btn" onClick={onPaintWorldMap} disabled={state.loading} title="Paint realm map art">🎨</button>
+        )}
         {!expanded && (
           <button className="map-expand-btn" onClick={() => dispatch('SET_MODAL', 'map')} title="Open full atlas">⤢</button>
         )}

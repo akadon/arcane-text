@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { heroIsFeral, namePatch } from '../../engine/world/hero-continuity.js';
+import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { useGame } from '../state/GameContext.jsx';
 import { characterPortraitSignature } from '../../media/prompts/media';
 import { useMediaSrc } from '../hooks/useMediaSrc';
@@ -67,8 +67,21 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         {portrait ? (
           <img src={portrait} alt={`${character.name || 'Adventurer'} portrait`} />
         ) : (
-          <div className="mmo-portrait-fallback" role="img" aria-label="Hero initials">
-            <span>{portraitFallback}</span>
+          <div className="mmo-portrait-fallback" role="img" aria-label="Hero emblem">
+            <div className="mmo-portrait-crest">
+              <span>{portraitFallback}</span>
+            </div>
+            {artStatus?.active && artStatus.kind === 'portrait' ? (
+              <small>Painting portrait {artStatus.pct || 0}%…</small>
+            ) : onRetryArt ? (
+              <button
+                type="button"
+                className="mmo-paint-pfp-btn"
+                onClick={(e) => { e.stopPropagation(); onRetryArt({ keepSeed: true }); }}
+              >
+                ✦ Paint Portrait
+              </button>
+            ) : null}
           </div>
         )}
         <div className="mmo-portrait-overlay">
@@ -136,10 +149,11 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
 
       <div className="mmo-scene-strip" title={location}>
         <div className="mmo-scene-place">
+          <span className="mmo-scene-pin" aria-hidden="true">◈</span>
           <b>{location}</b>
         </div>
         <div className="mmo-scene-chips">
-          <span>AC {state.armorClass ?? 10}</span>
+          <span className="mmo-chip-ac">🛡 AC {state.armorClass ?? 10}</span>
           <span>Day {state.day || 1}</span>
           <span>{state.timeOfDay || 'morning'}</span>
           <span>{state.weather || 'clear'}</span>
@@ -162,34 +176,11 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
       </div>
 
       <div className="mmo-wallet">
-        <span title="Gold">Gold <b>{resources.gold || 0}</b></span>
-        <span className={(resources.rations || 0) <= 2 ? 'low' : undefined} title="Rations">Rations <b>{resources.rations || 0}</b></span>
-        <span className={(resources.torches || 0) === 0 ? 'low' : undefined} title="Torches">Torches <b>{resources.torches || 0}</b></span>
-        <span title="Ammunition">Ammo <b>{resources.ammo || 0}</b></span>
+        <span title="Gold"><em aria-hidden="true">🪙</em> Gold <b>{resources.gold || 0}</b></span>
+        <span className={(resources.rations || 0) <= 2 ? 'low' : undefined} title="Rations"><em aria-hidden="true">🍖</em> Rations <b>{resources.rations || 0}</b></span>
+        <span className={(resources.torches || 0) === 0 ? 'low' : undefined} title="Torches"><em aria-hidden="true">🔥</em> Torches <b>{resources.torches || 0}</b></span>
+        <span title="Ammunition"><em aria-hidden="true">🏹</em> Ammo <b>{resources.ammo || 0}</b></span>
       </div>
-
-      <details className="hero-edit preference-fold">
-        <summary>Edit character</summary>
-        <form key={character.name} onSubmit={event => {
-          event.preventDefault();
-          const name = new FormData(event.currentTarget).get('name').trim();
-          if (!name || state.loading) return;
-          dispatch('UPDATE_CHARACTER', { ...namePatch(character, name), identityVersion: 1 });
-          event.currentTarget.closest('details').open = false;
-        }}>
-          <label>Current name<input name="name" defaultValue={character.name} maxLength={36} required /></label>
-          {character.formerNames?.length > 0 && <small>Formerly {character.formerNames.join(', ')}</small>}
-          <button type="submit" className="btn-tiny" disabled={state.loading}>Save name</button>
-        </form>
-        <label>Body in illustrations
-          <select value={character.bodyPreference || 'auto'} disabled={state.loading}
-            onChange={event => dispatch('UPDATE_CHARACTER', { bodyPreference: event.target.value })}>
-            <option value="auto">Follow story</option>
-            <option value="feral">Four-legged</option>
-            <option value="upright">Upright</option>
-          </select>
-        </label>
-      </details>
 
       <details className="preference-fold hero-tools">
         <summary>Character &amp; gear</summary>

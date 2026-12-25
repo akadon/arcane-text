@@ -113,8 +113,8 @@
   max-height: 220px;
   object-fit: contain;
   border-radius: 6px;
-  border: 1px solid rgba(158,118,44,0.35);
-  background: #efe6d9;
+  border: 1px solid var(--border-gold);
+  background: var(--bg);
 }
 .settings-mode-routing {
   margin-top: 8px;

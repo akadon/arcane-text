@@ -129,7 +129,7 @@ export function tryHandleLocalCommand({
     return { handled: true, readOnly: false };
   }
 
-  if (cmdLower.startsWith('oracle ') || cmdLower.startsWith('ask ')) {
+  if (cmdLower.startsWith('oracle ') || /^\/ask\s+/i.test(String(rawInput || '').trim())) {
     const question = cmd.replace(/^(oracle|ask)\s+/i, '');
     const lMatch = question.match(/\b(certain|very likely|likely|even|unlikely|very unlikely|impossible)\b/i);
     const likelihood = lMatch ? lMatch[1].toLowerCase() : 'even';
