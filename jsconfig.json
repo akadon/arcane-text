@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@app/*": ["app/*"],
+      "@engine/*": ["engine/*"],
+      "@ai/*": ["ai/*"],
+      "@media/*": ["media/*"],
+      "@gateway/*": ["gateway/*"]
+    }
+  },
+  "exclude": ["node_modules", "dist"]
+}

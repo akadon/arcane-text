@@ -1,0 +1,81 @@
+export const NARRATOR_MODELS = [
+  { id: 'deepseek-v4.1-flash-1214-uncensored', label: 'DeepSeek V4.1 Flash 1214 (Default)', note: 'Balanced storytelling, fast streaming & crisp JSON' },
+  { id: 'deepseek-v4.1-flash-1017-uncensored', label: 'DeepSeek V4.1 Flash 1017', note: 'High-speed creative prose & expressive dialogue' },
+  { id: 'glm-5.3-flash-uncensored', label: 'GLM 5.3 Flash Uncensored', note: 'Strong structured JSON & multi-step state adherence' },
+];
+
+export const ALLOWED_NARRATOR_MODELS = new Set(NARRATOR_MODELS.map(m => m.id));
+
+export const NARRATOR = {
+  provider: 'openuncensored',
+  label: 'OpenUncensored',
+  model: NARRATOR_MODELS[0].id,
+  baseUrl: '/api/text/openuncensored/v1/chat/completions',
+};
+
+export const UTILITY = {
+  provider: 'commandcode',
+  label: 'Command Code',
+  model: 'deepseek/deepseek-v4-flash',
+};
+
+export const TIP_PATH = '/api/text/tip';
+export const GEAR_PATH = '/api/text/inventory';
+export const AGENT_PATH = '/api/text/agent';
+
+export const ALLOWED_AGENT_IDS = new Set([
+  // Pre-turn & adjudication (11)
+  'intent',
+  'npc_minds',
+  'npc_persona',
+  'memory_curator',
+  'world_pacing',
+  'rules_adjudicator',
+  'combat_choreographer',
+  'afterlife_spirit_director',
+  'morph_director',
+  'arcana_director',
+  'scene_director',
+  // Companion & social (4)
+  'companion_mind',
+  'relationship_detector',
+  'body_identity_detector',
+  'dialogue_voice_director',
+  // Post-turn detectors & verifiers (9)
+  'art_director',
+  'continuity',
+  'fact_checker',
+  'extraction_verifier',
+  'cartographer',
+  'loot_inventory_auditor',
+  'quest_detective',
+  'mystery_weaver',
+  'atmosphere_director',
+  'faction_diplomat',
+  'choice_architect',
+  // World & memory (3)
+  'prose_critic',
+  'world_simulator',
+  'chronicler',
+  // Interactive on-demand (6)
+  'lore_oracle',
+  'shopkeeper_agent',
+  'hint_strategist',
+  'character_architect',
+  'duel_opponent',
+  'gm_coach',
+]);
+
+// Every new message starts at index zero. IDs are checked again by the local gateway.
+export const STORY_ROUTES = [
+  { ...UTILITY, baseUrl: NARRATOR.baseUrl },
+  ...[NARRATOR_MODELS[0], NARRATOR_MODELS[2], NARRATOR_MODELS[1],
+    { id: 'deepseek-v4.1-flash-0910-uncensored' },
+  ].map(({ id }) => ({ ...NARRATOR, model: id })),
+];
+export const AGENT_ROUTES = [
+  { ...UTILITY, baseUrl: AGENT_PATH },
+  { ...NARRATOR, model: NARRATOR_MODELS[0].id, baseUrl: AGENT_PATH },
+  { ...NARRATOR, model: NARRATOR_MODELS[2].id, baseUrl: AGENT_PATH },
+];
+ALLOWED_NARRATOR_MODELS.add('deepseek-v4.1-flash-0910-uncensored');

@@ -1,7 +1,10 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
 
-import { hostedText } from './server/text-gateway.mjs'
+import { hostedText } from './gateway/text-gateway.mjs';
+
+const resolveDir = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 
 const comfyProxy = {
   '/comfy': {
@@ -19,6 +22,15 @@ const comfyProxy = {
 
 export default defineConfig({
   plugins: [react(), hostedText()],
+  resolve: {
+    alias: {
+      '@app': resolveDir('./app'),
+      '@engine': resolveDir('./engine'),
+      '@ai': resolveDir('./ai'),
+      '@media': resolveDir('./media'),
+      '@gateway': resolveDir('./gateway'),
+    },
+  },
   server: { proxy: comfyProxy },
   preview: { proxy: comfyProxy },
   build: {
@@ -26,12 +38,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) return 'vendor-react';
-          if (id.includes('/src/services/content/')) return 'world-content';
-          if (id.includes('/src/data/')) return 'core-catalogs';
-          // Let Vite follow dynamic imports. Grouping all services together
-          // made the cover download every encounter, spell and GM adapter.
+          if (id.includes('/engine/catalog/content/')) return 'world-content';
+          if (id.includes('/engine/catalog/')) return 'core-catalogs';
         },
       },
     },
   },
-})
+});
