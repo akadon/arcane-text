@@ -1,10 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { GUILD_RANKS } from '../../engine/world/companions';
 import { creditsToGold, quoteRiftExchange } from '../../engine/world/salvage-forge';
+import { runContractBoardCurator } from '../../ai/agents/index';
 
 export default function HubBoardModal({ onClose, onSelectContract }) {
   const { state, dispatch } = useGame();
+  const [aiContracts, setAiContracts] = useState([]);
+  const [refreshingBoard, setRefreshingBoard] = useState(false);
   const loc = state.currentLocation || 'Aurelia Crossing';
   const env = state.locationEnvironment || state.worldGraph?.nodes?.[loc]?.environment || 'town';
   const isScifi = env === 'scifi' || /helios/i.test(loc);
@@ -134,9 +137,28 @@ export default function HubBoardModal({ onClose, onSelectContract }) {
             </div>
           )}
 
-          <div className="hub-section-title">Posted Contracts &amp; Leads</div>
+          <div className="hub-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Posted Contracts &amp; Leads</span>
+            {!state.guidedMode && (
+              <button
+                type="button"
+                className="btn-tiny"
+                disabled={refreshingBoard}
+                onClick={async () => {
+                  setRefreshingBoard(true);
+                  const res = await runContractBoardCurator(state);
+                  if (Array.isArray(res?.data?.contracts) && res.data.contracts.length) {
+                    setAiContracts(res.data.contracts);
+                  }
+                  setRefreshingBoard(false);
+                }}
+              >
+                {refreshingBoard ? 'Scanning board…' : 'Refresh Local Notices'}
+              </button>
+            )}
+          </div>
           <div className="hub-contracts">
-            {contracts.map(c => {
+            {(aiContracts.length ? aiContracts : contracts).map(c => {
               const alreadyTaken = takenContracts.has(c.title.toLowerCase());
               return (
                 <div key={c.id} className="hub-contract-card">

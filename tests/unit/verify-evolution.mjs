@@ -7,6 +7,7 @@ import { runAdventure } from './suites/evolution/adventure.mjs';
 import { runIntegrity } from './suites/evolution/integrity.mjs';
 import { runRaces } from './suites/evolution/races.mjs';
 import { runAgents } from './suites/evolution/agents.mjs';
+import { runAgentsWave6 } from './suites/evolution/agents-wave6.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
@@ -69,7 +70,7 @@ const { buildActionSpec, interpretFreeTextIntent } = await server.ssrLoadModule(
 const { prepareTurnDraft, commitTurnDraft, claimEligibleReward, buildStructuredRecap, buildSpellPreEvents, buildLocalFallbackReply } = await server.ssrLoadModule('/engine/core/turn-engine.js');
 const { buildDawnEvents } = await server.ssrLoadModule('/engine/core/dawn.js');
 const { evaluateTransformationDefense } = await server.ssrLoadModule('/engine/turn/transformation.js');
-const { STORY_ROUTES, AGENT_ROUTES } = await server.ssrLoadModule('/ai/routing/text-providers.js');
+const { STORY_ROUTES, AGENT_ROUTES, ALLOWED_AGENT_IDS } = await server.ssrLoadModule('/ai/routing/text-providers.js');
 const {
   AGENT_IDS,
   COUNCIL_PRESETS,
@@ -88,6 +89,10 @@ const {
   getLastQualityCue,
   setLastFactCheck,
   getLastFactCheck,
+  setHostilityWatch,
+  getHostilityWatch,
+  setVisualContinuity,
+  getVisualContinuity,
   runLoreOracleAgent,
   runShopkeeperAgent,
   runHintStrategistAgent,
@@ -101,6 +106,15 @@ const {
   buildCompanionPatch,
   buildPersonaAgendaPatch,
   buildExtractionVerifierPatch,
+  buildVowGoalPatch,
+  buildClockTensionPatch,
+  buildVisualContinuityPatch,
+  buildCodexLorePatch,
+  buildOffscreenAgendaPatch,
+  runDreamCampfireWeaver,
+  runContractBoardCurator,
+  runItemAppraiserAgent,
+  runCodexHistorianAgent,
   shouldRunMysteryWeaver,
   shouldRunExtractionVerifier,
   runPooledTasks,
@@ -283,6 +297,14 @@ await runAgents({
   runGmCoachAgent,
   runArtDirector, runChroniclerAgent,
   clearAgentTraces, getAgentTraces, getAgentMetrics, setAgentCouncilPrefs,
+});
+await runAgentsWave6({
+  test, assert, base, reducer, AGENT_IDS, ALLOWED_AGENT_IDS,
+  resetAgentCircuitBreaker, setAgentCouncilPrefs, runPreTurnCouncil, runPostTurnCouncil,
+  setHostilityWatch, getHostilityWatch, setVisualContinuity, getVisualContinuity,
+  buildVowGoalPatch, buildClockTensionPatch, buildVisualContinuityPatch,
+  buildCodexLorePatch, buildOffscreenAgendaPatch,
+  runDreamCampfireWeaver, runContractBoardCurator, runItemAppraiserAgent, runCodexHistorianAgent,
 });
 let passed = 0;
 for (const [name, fn] of tests) {

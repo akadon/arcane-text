@@ -24,46 +24,61 @@ export const GEAR_PATH = '/api/text/inventory';
 export const AGENT_PATH = '/api/text/agent';
 
 export const ALLOWED_AGENT_IDS = new Set([
-  // Pre-turn & adjudication (11)
+  // Pre-turn & adjudication (16)
   'intent',
+  'emotion_tone_detector',
+  'spatial_stage_director',
   'npc_minds',
   'npc_persona',
   'memory_curator',
   'world_pacing',
+  'ecology_weather_director',
+  'rumor_gossip_scout',
+  'threat_telegraph_director',
   'rules_adjudicator',
   'combat_choreographer',
   'afterlife_spirit_director',
   'morph_director',
   'arcana_director',
   'scene_director',
-  // Companion & social (4)
+  // Companion & social (5)
   'companion_mind',
+  'npc_agenda_simulator',
   'relationship_detector',
   'body_identity_detector',
   'dialogue_voice_director',
-  // Post-turn detectors & verifiers (9)
+  // Post-turn detectors & verifiers (15)
   'art_director',
+  'visual_continuity_auditor',
   'continuity',
   'fact_checker',
+  'hostility_safety_auditor',
   'extraction_verifier',
   'cartographer',
   'loot_inventory_auditor',
   'quest_detective',
+  'vow_goal_tracker',
   'mystery_weaver',
   'atmosphere_director',
   'faction_diplomat',
+  'clock_tension_detector',
   'choice_architect',
-  // World & memory (3)
+  // World & memory (4)
   'prose_critic',
+  'codex_lore_curator',
   'world_simulator',
   'chronicler',
-  // Interactive on-demand (6)
+  // Interactive on-demand (10)
   'lore_oracle',
   'shopkeeper_agent',
   'hint_strategist',
   'character_architect',
   'duel_opponent',
   'gm_coach',
+  'dream_campfire_weaver',
+  'contract_board_curator',
+  'item_appraiser_agent',
+  'codex_historian_agent',
 ]);
 
 // Every new message starts at index zero. IDs are checked again by the local gateway.

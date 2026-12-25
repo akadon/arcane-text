@@ -1,4 +1,5 @@
 import { reviewInventory } from '../../ai/routing/ai-config';
+import { runItemAppraiserAgent } from '../../ai/agents/index';
 import { gearSnapshot, MAX_REVIEW_ITEMS } from '../../engine/rules/gear-review';
 import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
@@ -72,6 +73,8 @@ export default function Inventory() {
   const [filter, setFilter] = useState('All');
   const [showCrafting, setShowCrafting] = useState(false);
   const [expanded, setExpanded] = useState(null);
+  const [appraisals, setAppraisals] = useState({});
+  const [appraisingId, setAppraisingId] = useState(null);
 
   const tabs = ['All', 'Weapon', 'Armor', 'Consumable', 'Quest', 'Unknown'];
   const inventory = state.inventory || [];
@@ -357,6 +360,23 @@ export default function Inventory() {
                 {!unidentified && !equipped && item.type !== 'quest' && (
                   <button className="btn-tiny" onClick={() => handleSalvage(item)} title="Dismantle into Forge Shards">Salvage</button>
                 )}
+                {!state.guidedMode && (
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    disabled={appraisingId === item.id}
+                    onClick={async () => {
+                      setAppraisingId(item.id);
+                      const res = await runItemAppraiserAgent(state, item);
+                      if (res?.data?.appraisal) {
+                        setAppraisals(prev => ({ ...prev, [item.id]: res.data }));
+                      }
+                      setAppraisingId(null);
+                    }}
+                  >
+                    {appraisingId === item.id ? 'Appraising…' : 'Appraise'}
+                  </button>
+                )}
                 {eligibleAffixes.length > 0 && (
                   <button
                     className="btn-tiny inv-forge-btn"
@@ -368,6 +388,12 @@ export default function Inventory() {
                 )}
                 <button className="btn-tiny danger" onClick={() => handleDrop(item)}>Drop</button>
               </div>
+              {appraisals[item.id]?.appraisal && (
+                <div className="inv-item-desc" style={{ marginTop: 4, opacity: 0.9 }}>
+                  <strong>Appraisal:</strong> {appraisals[item.id].appraisal}
+                  {appraisals[item.id].practicalTip ? ` (${appraisals[item.id].practicalTip})` : ''}
+                </div>
+              )}
 
               {isExpanded && (
                 <div className="inv-item-details">

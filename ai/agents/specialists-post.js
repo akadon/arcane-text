@@ -4,6 +4,7 @@ import { scoreSceneVisualDelta } from '../../media/prompts/scene.js';
 import { buildActionChoices } from '../../engine/world/action-choices.js';
 import { filterVisibleSecrets, isNpcVisible } from '../../engine/memory/chronicle-memory.js';
 import { runSpecialistAgent } from './client.js';
+import { getVisualContinuity } from './registry.js';
 
 function scrubVisibleSecrets(text, state) {
   let out = String(text || '');
@@ -83,6 +84,7 @@ export async function runArtDirector(state, payload = {}, opts = {}) {
   const activeCompanion = (state.companions || [])
     .find(c => c?.name && String(prose).toLowerCase().includes(String(c.name).toLowerCase()));
 
+  const visualLock = [state.character?.visualNotes, getVisualContinuity()?.outfitTags, getVisualContinuity()?.visualLockNote].filter(Boolean).join('; ');
   const messages = [
     {
       role: 'system',
@@ -90,7 +92,7 @@ export async function runArtDirector(state, payload = {}, opts = {}) {
     },
     {
       role: 'user',
-      content: `Hero: ${state.character?.name || 'Wanderer'} | Race: ${state.character?.race || 'Human'} | Form: ${state.character?.form || 'baseline'} | Feral: ${isFeral} | BodyPref: ${state.character?.bodyPreference || 'auto'}\nIdentity: ${String(state.character?.portraitIdentity || '').slice(0, 220)}\nCompanion present: ${activeCompanion ? activeCompanion.name : 'none'}\nLocation: ${state.currentLocation || 'Aurelia Crossing'} | Weather: ${state.weather || 'clear'} | Time: ${state.timeOfDay || 'morning'}\nLocation changed: ${Boolean(locationChanged)} | Form changed: ${Boolean(formChanged)}\nProse:\n${String(prose).slice(0, 1400)}`,
+      content: `Hero: ${state.character?.name || 'Wanderer'} | Race: ${state.character?.race || 'Human'} | Form: ${state.character?.form || 'baseline'} | Feral: ${isFeral} | BodyPref: ${state.character?.bodyPreference || 'auto'}\nIdentity: ${String(state.character?.portraitIdentity || '').slice(0, 220)}\nVisual continuity: ${visualLock || 'standard'}\nCompanion present: ${activeCompanion ? activeCompanion.name : 'none'}\nLocation: ${state.currentLocation || 'Aurelia Crossing'} | Weather: ${state.weather || 'clear'} | Time: ${state.timeOfDay || 'morning'}\nLocation changed: ${Boolean(locationChanged)} | Form changed: ${Boolean(formChanged)}\nProse:\n${String(prose).slice(0, 1400)}`,
     },
   ];
 

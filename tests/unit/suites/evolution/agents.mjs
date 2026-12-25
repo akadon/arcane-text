@@ -153,8 +153,8 @@ export async function runAgents({
     }
   });
 
-  test('Wave 2: 35-agent registry, enrichment safety, Kokoro voices, world pulse & lore oracle', async () => {
-    assert.equal(AGENT_IDS.length, 35);
+  test('Wave 2: 50-agent registry, enrichment safety, Kokoro voices, world pulse & lore oracle', async () => {
+    assert.equal(AGENT_IDS.length, 50);
     assert.ok(COUNCIL_PRESETS.full && COUNCIL_PRESETS.balanced && COUNCIL_PRESETS.light && COUNCIL_PRESETS.classic);
 
     const state = base();

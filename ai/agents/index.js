@@ -3,7 +3,8 @@ export {
   getAgentCouncilPrefs, setAgentCouncilPrefs, isAgentEnabled,
   recordAgentTrace, getAgentTraces, clearAgentTraces, getAgentMetrics,
   setWorldPulse, getWorldPulse, setLastQualityCue, getLastQualityCue,
-  setAtmosphereAnchor, getAtmosphereAnchor, setLastFactCheck, getLastFactCheck, emitAgentActivity,
+  setAtmosphereAnchor, getAtmosphereAnchor, setLastFactCheck, getLastFactCheck,
+  setHostilityWatch, getHostilityWatch, setVisualContinuity, getVisualContinuity, emitAgentActivity,
 } from './registry.js';
 
 export { parseAgentJson, resetAgentCircuitBreaker, runSpecialistAgent } from './client.js';
@@ -60,9 +61,32 @@ export {
 } from './specialists-interactive.js';
 
 export {
+  runEmotionToneDetector, formatEmotionBrief,
+  runSpatialStageDirector, formatSpatialBrief,
+  shouldRunEcologyDirector, runEcologyWeatherDirector, formatEcologyBrief,
+  shouldRunRumorGossipScout, runRumorGossipScout, formatRumorBrief,
+  shouldRunThreatTelegraph, runThreatTelegraphDirector, formatThreatTelegraphBrief,
+} from './specialists-scene.js';
+
+export {
+  shouldRunVowGoalTracker, runVowGoalTracker,
+  shouldRunClockTensionDetector, runClockTensionDetector,
+  runHostilitySafetyAuditor, runVisualContinuityAuditor,
+  shouldRunCodexLoreCurator, runCodexLoreCurator,
+  shouldRunNpcAgendaSimulator, runNpcAgendaSimulator,
+} from './specialists-audit.js';
+
+export {
+  runDreamCampfireWeaver, runContractBoardCurator,
+  runItemAppraiserAgent, runCodexHistorianAgent,
+} from './specialists-modals.js';
+
+export {
   runPreTurnCouncil, runPostTurnCouncil,
   buildContinuityPatch, buildRelationshipPatch, buildBodyIdentityPatch,
   buildCartographerPatch, buildLootAuditPatch, buildFactionDiplomatPatch,
   buildQuestDetectivePatch, buildAtmospherePatch, buildCompanionPatch,
   buildPersonaAgendaPatch, buildExtractionVerifierPatch,
+  buildVowGoalPatch, buildClockTensionPatch, buildVisualContinuityPatch,
+  buildCodexLorePatch, buildOffscreenAgendaPatch,
 } from './orchestrator.js';

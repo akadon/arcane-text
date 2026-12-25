@@ -1,4 +1,4 @@
-// Metadata specs and preset definitions for all 35 specialist micro-chat agents.
+// Metadata specs and preset definitions for all 50 specialist micro-chat agents.
 
 export const AGENT_SPECS = {
   intent: {
@@ -6,6 +6,36 @@ export const AGENT_SPECS = {
     label: 'Intent Detector', shortLabel: 'Intent',
     desc: 'Classifies speech act, resolves short replies, and flags info-only questions.',
     maxTokens: 220, temperature: 0.15, timeoutMs: 4200,
+  },
+  emotion_tone_detector: {
+    id: 'emotion_tone_detector', phase: 'pre', group: 'pre',
+    label: 'Emotion & Tone Detector', shortLabel: 'Emotion',
+    desc: 'Tracks player emotional posture, subtext, and grounded interpersonal continuity.',
+    maxTokens: 200, temperature: 0.25, timeoutMs: 3800,
+  },
+  spatial_stage_director: {
+    id: 'spatial_stage_director', phase: 'pre', group: 'pre',
+    label: 'Spatial Stage Director', shortLabel: 'Staging',
+    desc: 'Tracks who stands where, carried objects, sightlines, and exits across turns.',
+    maxTokens: 200, temperature: 0.2, timeoutMs: 3800,
+  },
+  ecology_weather_director: {
+    id: 'ecology_weather_director', phase: 'pre', group: 'world',
+    label: 'Ecology & Weather Director', shortLabel: 'Ecology',
+    desc: 'Turns weather, light level, and survival affordances into tactile sensory cues.',
+    maxTokens: 180, temperature: 0.3, timeoutMs: 3600,
+  },
+  rumor_gossip_scout: {
+    id: 'rumor_gossip_scout', phase: 'pre', group: 'world',
+    label: 'Local Rumor & Gossip Scout', shortLabel: 'Gossip',
+    desc: 'Surfaces grounded tavern/street chatter strictly from witnessed local events.',
+    maxTokens: 180, temperature: 0.45, timeoutMs: 3600,
+  },
+  threat_telegraph_director: {
+    id: 'threat_telegraph_director', phase: 'pre', group: 'pre',
+    label: 'Threat Telegraph Director', shortLabel: 'Telegraph',
+    desc: 'Provides fair warning signs and clear peaceful exits when danger approaches.',
+    maxTokens: 200, temperature: 0.25, timeoutMs: 3800,
   },
   npc_minds: {
     id: 'npc_minds', phase: 'pre', group: 'minds',
@@ -73,11 +103,47 @@ export const AGENT_SPECS = {
     desc: 'Gives active companions an inner voice, bond continuity, and campfire vignettes.',
     maxTokens: 220, temperature: 0.45, timeoutMs: 4400,
   },
+  npc_agenda_simulator: {
+    id: 'npc_agenda_simulator', phase: 'post', group: 'minds',
+    label: 'Offscreen NPC Agenda Sim', shortLabel: 'NPC Sim',
+    desc: 'Runs isolated micro-chats for offscreen NPCs to quietly advance their own goals.',
+    maxTokens: 200, temperature: 0.35, timeoutMs: 5500,
+  },
   art_director: {
     id: 'art_director', phase: 'post', group: 'post',
     label: 'Art Director', shortLabel: 'Art',
     desc: 'Builds Nova Furry XL Danbooru tags, feral/duo modes, and visual delta checks.',
     maxTokens: 240, temperature: 0.25, timeoutMs: 5000,
+  },
+  visual_continuity_auditor: {
+    id: 'visual_continuity_auditor', phase: 'post', group: 'post',
+    label: 'Visual Continuity Auditor', shortLabel: 'Visual ID',
+    desc: 'Locks wardrobe, coat, injuries, and feral vs anthro visual consistency across scenes.',
+    maxTokens: 220, temperature: 0.15, timeoutMs: 5000,
+  },
+  hostility_safety_auditor: {
+    id: 'hostility_safety_auditor', phase: 'post', group: 'post',
+    label: 'Hostility & Pacing Auditor', shortLabel: 'Hostility',
+    desc: 'Detects unprovoked NPC aggression or unsolicited rewards to re-ground the next turn.',
+    maxTokens: 200, temperature: 0.15, timeoutMs: 5000,
+  },
+  vow_goal_tracker: {
+    id: 'vow_goal_tracker', phase: 'post', group: 'post',
+    label: 'Vow & Goal Tracker', shortLabel: 'Vows',
+    desc: 'Detects earned progress toward sworn vows and active player goals.',
+    maxTokens: 200, temperature: 0.15, timeoutMs: 5000,
+  },
+  clock_tension_detector: {
+    id: 'clock_tension_detector', phase: 'post', group: 'world',
+    label: 'World Clock Detector', shortLabel: 'Clocks',
+    desc: 'Audits whether the scene naturally advanced or slowed active world clocks (-1..+1).',
+    maxTokens: 200, temperature: 0.15, timeoutMs: 5000,
+  },
+  codex_lore_curator: {
+    id: 'codex_lore_curator', phase: 'post', group: 'world',
+    label: 'Codex Lore Curator', shortLabel: 'Lore',
+    desc: 'Captures notable world terms, local customs, and relics into Codex without spoilers.',
+    maxTokens: 220, temperature: 0.2, timeoutMs: 5500,
   },
   continuity: {
     id: 'continuity', phase: 'post', group: 'post',
@@ -211,14 +277,39 @@ export const AGENT_SPECS = {
     desc: 'Suggests checks, DCs, and NPC reaction hooks after each AI Player action.',
     maxTokens: 240, temperature: 0.35, timeoutMs: 7000,
   },
+  dream_campfire_weaver: {
+    id: 'dream_campfire_weaver', phase: 'interactive', group: 'interactive',
+    label: 'Dream & Campfire Weaver', shortLabel: 'Dreams',
+    desc: 'Weaves atmospheric rest reflections, quiet dreams, and companion moments during rest.',
+    maxTokens: 240, temperature: 0.55, timeoutMs: 8000,
+  },
+  contract_board_curator: {
+    id: 'contract_board_curator', phase: 'interactive', group: 'interactive',
+    label: 'Contract Board Curator', shortLabel: 'Board',
+    desc: 'Generates fresh local guild notices and leads tied to current clocks and factions.',
+    maxTokens: 320, temperature: 0.45, timeoutMs: 8000,
+  },
+  item_appraiser_agent: {
+    id: 'item_appraiser_agent', phase: 'interactive', group: 'interactive',
+    label: 'Item Lore Appraiser', shortLabel: 'Appraiser',
+    desc: 'Inspects an item’s craftsmanship, history, and practical use without spoiling curses.',
+    maxTokens: 240, temperature: 0.35, timeoutMs: 7500,
+  },
+  codex_historian_agent: {
+    id: 'codex_historian_agent', phase: 'interactive', group: 'interactive',
+    label: 'Codex Dossier Historian', shortLabel: 'Historian',
+    desc: 'Synthesizes witnessed facts, evidence links, and open threads for any Codex entry.',
+    maxTokens: 300, temperature: 0.25, timeoutMs: 8000,
+  },
 };
 
 export const AGENT_IDS = Object.keys(AGENT_SPECS);
 
 export const ALL_ON = Object.fromEntries(AGENT_IDS.map(id => [id, true]));
 export const BALANCED_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
-  'intent', 'npc_minds', 'npc_persona', 'memory_curator', 'rules_adjudicator',
-  'art_director', 'continuity', 'fact_checker', 'relationship_detector',
+  'intent', 'emotion_tone_detector', 'spatial_stage_director', 'npc_minds', 'npc_persona',
+  'memory_curator', 'rules_adjudicator', 'art_director', 'visual_continuity_auditor',
+  'continuity', 'fact_checker', 'hostility_safety_auditor', 'relationship_detector',
   'body_identity_detector', 'quest_detective', 'lore_oracle',
 ].includes(id)]));
 export const LIGHT_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
@@ -226,8 +317,8 @@ export const LIGHT_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
 ].includes(id)]));
 
 export const COUNCIL_PRESETS = {
-  full: { id: 'full', label: 'Deep Council (35)', desc: 'All 35 specialist micro-agents + Stage-2 synthesizer enabled.' },
-  balanced: { id: 'balanced', label: 'Balanced (12)', desc: 'Core intent, per-NPC minds, memory, rules, art, continuity, fact-check & oracle.' },
+  full: { id: 'full', label: 'Deep Council (50)', desc: 'All 50 specialist micro-agents + per-NPC fan-outs + Stage-2 synthesizer.' },
+  balanced: { id: 'balanced', label: 'Balanced (16)', desc: 'Core intent, emotion, staging, per-NPC minds, visual ID, hostility guard & oracle.' },
   light: { id: 'light', label: 'Light (4)', desc: 'Fast minimal set: Intent, Art Director, Oracle & Hints.' },
   classic: { id: 'classic', label: 'Single-Chat', desc: 'Classic single narrator request without extra micro-chats.' },
 };

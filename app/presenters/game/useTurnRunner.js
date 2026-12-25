@@ -19,6 +19,11 @@ import {
   buildCompanionPatch,
   buildPersonaAgendaPatch,
   buildExtractionVerifierPatch,
+  buildVowGoalPatch,
+  buildClockTensionPatch,
+  buildVisualContinuityPatch,
+  buildCodexLorePatch,
+  buildOffscreenAgendaPatch,
 } from '../../../ai/agents/index';
 
 function useTurnRunner({
@@ -208,6 +213,31 @@ function useTurnRunner({
                 text: `Continuity slip: ${String(report.violations[0].detail).slice(0, 120)}`,
               });
             }
+          },
+          onVisualContinuityReady(vis) {
+            if (!isStillCurrent()) return;
+            const patch = buildVisualContinuityPatch(vis);
+            if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
+          },
+          onVowGoalReady(vowData) {
+            if (!isStillCurrent()) return;
+            const patch = buildVowGoalPatch(stateRef.current, vowData);
+            if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
+          },
+          onClockTensionReady(clkData) {
+            if (!isStillCurrent()) return;
+            const patch = buildClockTensionPatch(stateRef.current, clkData, { command: draft.command });
+            if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
+          },
+          onCodexLoreReady(loreData) {
+            if (!isStillCurrent()) return;
+            const patch = buildCodexLorePatch(stateRef.current, loreData);
+            if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
+          },
+          onNpcAgendaSimReady(simList) {
+            if (!isStillCurrent()) return;
+            const patch = buildOffscreenAgendaPatch(stateRef.current, simList);
+            if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
           },
           onChoicesReady(choiceRes) {
             if (!isStillCurrent()) return;

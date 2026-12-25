@@ -258,5 +258,66 @@ export function applyAgentEnrichment(state, patch = {}) {
     next = { ...next, npcMemory };
   }
 
+  if (Array.isArray(patch.offscreenNpcUpdates) && patch.offscreenNpcUpdates.length) {
+    const npcMemory = { ...(next.npcMemory || {}) };
+    for (const item of patch.offscreenNpcUpdates) {
+      if (!item?.npc || !npcMemory[item.npc]) continue;
+      const prev = npcMemory[item.npc];
+      npcMemory[item.npc] = {
+        ...prev,
+        ...(item.agenda ? { agenda: item.agenda } : {}),
+        ...(item.offscreenNote ? { offscreenNote: item.offscreenNote, lastOffscreenDay: next.day || 1 } : {}),
+      };
+    }
+    next = { ...next, npcMemory };
+  }
+
+  if (Array.isArray(patch.vowUpdates) && patch.vowUpdates.length && Array.isArray(next.vows)) {
+    const vows = next.vows.map(v => {
+      const hit = patch.vowUpdates.find(u => u.id === v.id);
+      if (!hit || v.completed) return v;
+      const max = Number(v.max) || 10;
+      const progress = Math.min(max, (Number(v.progress) || 0) + Math.max(1, Math.min(2, hit.boxes || 1)));
+      return { ...v, progress, completed: progress >= max };
+    });
+    next = { ...next, vows };
+  }
+
+  if (Array.isArray(patch.clockDeltas) && patch.clockDeltas.length && Array.isArray(next.worldClocks)) {
+    const worldClocks = next.worldClocks.map(c => {
+      const hit = patch.clockDeltas.find(d => d.id === c.id);
+      if (!hit || c.progress >= c.max) return c;
+      const delta = Math.max(-1, Math.min(1, Number(hit.delta) || 0));
+      const progress = Math.max(0, Math.min(c.max, (Number(c.progress) || 0) + delta));
+      return { ...c, progress, completed: progress >= c.max };
+    });
+    next = { ...next, worldClocks };
+  }
+
+  if (patch.visualNotes && typeof patch.visualNotes === 'string') {
+    next = {
+      ...next,
+      character: {
+        ...(next.character || {}),
+        visualNotes: patch.visualNotes.slice(0, 220),
+      },
+    };
+  }
+
+  if (Array.isArray(patch.codexTerms) && patch.codexTerms.length && next.codex) {
+    const existing = next.codex.terms || [];
+    const seen = new Set(existing.map(t => String(t?.name || '').toLowerCase()));
+    const added = patch.codexTerms.filter(t => t?.name && !seen.has(t.name.toLowerCase()));
+    if (added.length) {
+      next = {
+        ...next,
+        codex: {
+          ...next.codex,
+          terms: [...existing, ...added].slice(-48),
+        },
+      };
+    }
+  }
+
   return next;
 }

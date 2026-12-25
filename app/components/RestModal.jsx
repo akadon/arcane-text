@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { getHitDie } from '../../engine/rules/character-systems';
 import { effectiveCharacter, saveBonus } from '../../engine/rules/equipment';
 import { describeCheck } from '../../engine/rules/dice-engine';
 import { resolveRestCurses } from '../../engine/rules/curses';
 import { pickCampfireVignette } from '../../engine/world/companions';
-import { runCompanionCampfireAgent } from '../../ai/agents/index';
+import { runCompanionCampfireAgent, runDreamCampfireWeaver } from '../../ai/agents/index';
 import { getRestOptions } from '../../engine/rules/rest-rules';
 import { createSeededRng } from '../../engine/rules/prng';
 import { buildDawnEvents } from '../../engine/core/dawn';
@@ -19,6 +20,8 @@ import {
 
 export default function RestModal({ onClose }) {
   const { state, dispatch } = useGame();
+  const [dreamNote, setDreamNote] = useState('');
+  const [dreamBusy, setDreamBusy] = useState(false);
   const character = state.character || {};
   const conMod = Math.floor(((character.stats?.con || 10) - 10) / 2);
   const hitDie = getHitDie(character.class);
@@ -127,6 +130,14 @@ export default function RestModal({ onClose }) {
           }
         })
         .catch(() => {});
+    } else if (!state.guidedMode) {
+      runDreamCampfireWeaver(state, { kind: 'long_rest' })
+        .then(res => {
+          if (res?.ok && res.data?.vignette) {
+            dispatch('ADD_SYSTEM', { text: `Rest Reflection: ${res.data.vignette}` });
+          }
+        })
+        .catch(() => {});
     }
 
     if (cursed) {
@@ -186,6 +197,24 @@ export default function RestModal({ onClose }) {
               Long Rest <small>{isSafeHaven ? 'full HP, slots, ease Strain, tick world' : 'Requires Safe Haven'}</small>
             </button>
           </div>
+          {!state.guidedMode && (
+            <div style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className="btn-tiny"
+                disabled={dreamBusy}
+                onClick={async () => {
+                  setDreamBusy(true);
+                  const res = await runDreamCampfireWeaver(state, { kind: 'campfire_reflection' });
+                  setDreamNote(res?.data?.vignette || '');
+                  setDreamBusy(false);
+                }}
+              >
+                {dreamBusy ? 'Weaving reflection…' : 'Reflect / Campfire Moment'}
+              </button>
+              {dreamNote && <p style={{ fontSize: 12, marginTop: 6, opacity: 0.9 }}>{dreamNote}</p>}
+            </div>
+          )}
           <details className="preference-fold rest-downtime">
             <summary>Downtime: Brew Potion &amp; Scribe Scroll (SRD 5.2.1)</summary>
             <div className="rest-downtime-list">

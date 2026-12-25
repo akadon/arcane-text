@@ -4,6 +4,7 @@ import { buildSystemPrompt, compressStateForContext, estimateTokenCount } from '
 import {
   AGENT_IDS, AGENT_SPECS, getAgentTraces, getAgentMetrics, clearAgentTraces,
   getWorldPulse, getLastQualityCue, getAtmosphereAnchor, getLastFactCheck,
+  getHostilityWatch, getVisualContinuity,
 } from '../../ai/agents/index';
 import { getModelScorecards, clearModelScorecards } from '../../ai/harness/index';
 
@@ -213,6 +214,14 @@ export default function ContextViewer({ onClose }) {
                 <div className="context-telemetry-pill">
                   <span>Atmosphere</span>
                   <strong>{getAtmosphereAnchor()?.ambientTrack || 'Auto'}</strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>Hostility Guard</span>
+                  <strong>{getHostilityWatch()?.severity ? `⚠ ${getHostilityWatch().severity}` : '✓ Calm'}</strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>Visual Lock</span>
+                  <strong>{getVisualContinuity()?.outfitTags ? 'Locked' : 'Baseline'}</strong>
                 </div>
               </div>
               {modelScorecards.length > 0 && (

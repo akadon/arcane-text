@@ -8,7 +8,9 @@ const WORLD_PULSE_KEY = 'at_agent_world_pulse';
 const QUALITY_CUE_KEY = 'at_agent_quality_cue';
 const ATMOSPHERE_KEY = 'at_agent_atmosphere';
 const FACT_CHECK_KEY = 'at_agent_fact_check';
-const MAX_TRACES = 96;
+const HOSTILITY_WATCH_KEY = 'at_agent_hostility_watch';
+const VISUAL_CONTINUITY_KEY = 'at_agent_visual_continuity';
+const MAX_TRACES = 160;
 
 function defaultPrefs() {
   return { enabled: true, preset: 'full', agents: { ...ALL_ON } };
@@ -144,6 +146,10 @@ export const setAtmosphereAnchor = (anchor) => writeSessionJson(ATMOSPHERE_KEY, 
 export const getAtmosphereAnchor = () => readSessionJson(ATMOSPHERE_KEY);
 export const setLastFactCheck = (report) => writeSessionJson(FACT_CHECK_KEY, report);
 export const getLastFactCheck = () => readSessionJson(FACT_CHECK_KEY);
+export const setHostilityWatch = (watch) => writeSessionJson(HOSTILITY_WATCH_KEY, watch);
+export const getHostilityWatch = () => readSessionJson(HOSTILITY_WATCH_KEY);
+export const setVisualContinuity = (notes) => writeSessionJson(VISUAL_CONTINUITY_KEY, notes);
+export const getVisualContinuity = () => readSessionJson(VISUAL_CONTINUITY_KEY);
 
 export function emitAgentActivity({ phase = 'idle', activeAgents = [], label = '' } = {}) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
