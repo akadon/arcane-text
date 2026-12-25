@@ -67,6 +67,8 @@ export default function ActionChoices({
     <div className="action-choices" aria-label="Suggested actions">
       <div className="action-choices-head">
         <span>Your move</span>
+        <details className="fate-tools">
+          <summary>Dice options</summary>
         <div className="action-fate-bar">
           <button
             type="button"
@@ -93,6 +95,7 @@ export default function ActionChoices({
             {bargainArmed ? 'Bargain Armed' : 'Bargain'}
           </button>
         </div>
+        </details>
         <small>{state.guidedMode ? 'Choose 1–3 or type a move' : 'Press 1–3 or type an action'}</small>
       </div>
       {rollDetails && (

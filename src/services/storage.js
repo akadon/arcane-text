@@ -1,9 +1,41 @@
-import { emptyWorldGraph, recordLocationVisit } from './world-graph';
-import { buildOpenWorld } from '../engine/world-genesis';
-import { openArcaneDb, deleteSaveRecord, getSaveRecord, listSaveRecords, listSaveHeaders, putSaveRecord, requestPersistentStorage } from './db';
+import { emptyWorldGraph } from './world-graph';
+import { restoreIdentity } from './hero-continuity.js';
+import {
+  putSaveRecord, requestPersistentStorage, openArcaneDb, listSaveHeaders, listSaveRecords,
+  getSaveRecord, deleteSaveRecord,
+} from './db';
+import { migrate, defaults } from '../infrastructure/saves/schema.js';
+import { restore } from '../infrastructure/saves/restore.js';
+import { anchorHistoryPatchForCompaction } from './patch-undo.js';
 
 const PREFIX = 'at_saves_';
 const SAVE_VERSION = 8;
+const revisionBySlot = new Map();
+const TAB_ID = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+let syncChannel = null;
+function getSyncChannel() {
+  if (syncChannel || typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return syncChannel;
+  try { syncChannel = new BroadcastChannel('arcane_saves_sync'); syncChannel.unref?.(); } catch { syncChannel = null; }
+  return syncChannel;
+}
+function broadcastSave(username, slot, saveRevision) {
+  try { getSyncChannel()?.postMessage({ tabId: TAB_ID, username, slot, saveRevision }); } catch { /* ignore */ }
+}
+export function subscribeSaveSync(handler) {
+  const ch = getSyncChannel();
+  if (!ch || typeof handler !== 'function') return () => {};
+  const listener = (e) => { if (e?.data && e.data.tabId !== TAB_ID) handler(e.data); };
+  ch.addEventListener('message', listener);
+  return () => ch.removeEventListener('message', listener);
+}
+
+function emitPersistStatus(state, detail = '') {
+  const status = { state, detail, at: new Date().toISOString() };
+  Store.lastPersistStatus = status;
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    try { window.dispatchEvent(new CustomEvent('arcane-persist-status', { detail: status })); } catch { /* ignore */ }
+  }
+}
 
 function compactStateForLocal(packed, lean = false) {
   const isVolatileUrl = (u) => Boolean(u && (u.startsWith('data:') || u.startsWith('blob:')));
@@ -16,20 +48,30 @@ function compactStateForLocal(packed, lean = false) {
   const portraitHistory = (packed.portraitHistory || []).map(entry => (
     entry?.mediaHash && isVolatileUrl(entry?.url) ? { ...entry, url: '' } : entry
   ));
+  const oldArchived = Number(packed.archivedHistoryCount) || 0;
   const history = packed.history.slice(lean ? -80 : -300);
+  const newArchived = oldArchived + packed.history.length - history.length;
+  const patchTimeline = anchorHistoryPatchForCompaction(packed.patchTimeline || [], oldArchived, newArchived);
   const base = {
     ...packed, characterPortrait: portrait, sceneIllustrations, portraitHistory, history,
-    archivedHistoryCount: packed.archivedHistoryCount + packed.history.length - history.length,
+    patchTimeline,
+    archivedHistoryCount: newArchived,
+    compacted: newArchived > oldArchived || lean,
   };
   if (!lean) return base;
   return {
     ...base,
-    patchTimeline: (base.patchTimeline || []).slice(-10),
-    timelineBranches: (base.timelineBranches || []).map(b => ({ ...b, snapshot: null })),
+    patchTimeline: base.patchTimeline.slice(-10),
+    timelineBranches: (base.timelineBranches || []).map(b => ({
+      ...b,
+      snapshot: null,
+      needsFullSave: Boolean(b.snapshot || b.needsFullSave),
+    })),
   };
 }
 
 export const Store = {
+  lastPersistStatus: { state: 'idle', detail: '', at: null },
   key(username) {
     return `${PREFIX}${username || 'default'}`;
   },
@@ -54,6 +96,7 @@ export const Store = {
       character: state.character,
       history: state.history.slice(),
       archivedHistoryCount: Number(state.archivedHistoryCount) || 0,
+      saveRevision: Math.max(Number(state.saveRevision) || 0, 0),
       turn: state.turn,
       flags: state.flags,
       currentLocation: state.currentLocation,
@@ -107,7 +150,12 @@ export const Store = {
       availableRewards: (state.availableRewards || []).slice(-24),
       npcRefusals: state.npcRefusals || {},
       pendingDefenses: state.pendingDefenses || [],
+      worldOffers: (state.worldOffers || []).slice(-24),
+      pinnedClues: (state.pinnedClues || []).slice(-40),
       guidedMode: Boolean(state.guidedMode),
+      roleMode: state.roleMode === 'gm' ? 'gm' : 'player',
+      seasonalArc: state.seasonalArc || null,
+      combatStyle: state.combatStyle || 'story',
       inventory: state.inventory,
       equipment: state.equipment,
       quests: state.quests,
@@ -194,7 +242,7 @@ export const Store = {
     return Object.entries(data)
       .filter(([k]) => k.startsWith('slot_'))
       .map(([, v]) => ({
-        character: v.character?.name,
+        character: restoreIdentity(v.character || {}, v.history || []).name,
         story: v.storyTitle,
         turn: v.turn,
         level: v.level,
@@ -221,6 +269,11 @@ export const Store = {
       throw new Error('Save data has an invalid shape');
     }
     const packed = this._pack(state);
+    const slotKey = `${username || 'default'}:${slot}`;
+    const existingRev = Number(data[`slot_${slot}`]?.saveRevision) || 0;
+    const prevRev = Math.max(revisionBySlot.get(slotKey) || 0, existingRev, Number(packed.saveRevision) || 0);
+    packed.saveRevision = prevRev + 1;
+    revisionBySlot.set(slotKey, packed.saveRevision);
     data[`slot_${slot}`] = compactStateForLocal(packed);
     try {
       this.set(username, data);
@@ -238,8 +291,13 @@ export const Store = {
 
   save(username, slot, state) {
     const packed = this._saveLocal(username, slot, state);
+    const isTruncated = packed.history.length > 300;
+    if (isTruncated) emitPersistStatus('compact_only', 'Mirroring full chronicle to IndexedDB…');
     // Asynchronous mirror to IndexedDB v8 with full history & patch metadata
-    putSaveRecord(`${username || 'default'}:${slot}`, packed).catch(() => {});
+    broadcastSave(username, slot, packed.saveRevision);
+    putSaveRecord(`${username || 'default'}:${slot}`, packed)
+      .then(() => emitPersistStatus('saved', ''))
+      .catch(() => emitPersistStatus('degraded', isTruncated ? 'Recent pages saved locally; full history mirror failed.' : 'Local backup active; IndexedDB unavailable.'));
     if (slot === 'auto') requestPersistentStorage().catch(() => {});
   },
 
@@ -266,9 +324,10 @@ export const Store = {
       const time = Date.parse(record.savedAt) || 0;
       if ((slots.get(key)?.time ?? -1) > time) return;
       slots.set(key, {
-        key, owner, slot, time, name: record.character.name,
+        key, owner, slot, time, name: restoreIdentity(record.character || {}, record.history || []).name,
         heroClass: record.character.class, place: record.currentLocation,
         day: record.day || 1, turn: record.turn || 0, guided: record.guidedMode,
+        roleMode: record.roleMode === 'gm' ? 'gm' : 'player',
       });
     }
     try {
@@ -297,7 +356,7 @@ export const Store = {
     for (const entry of local) byKey.set(`${entry.character || ''}:${entry.savedAt || ''}`, entry);
     for (const rec of idb) {
       byKey.set(`${rec.character?.name || ''}:${rec.savedAt || ''}`, {
-        character: rec.character?.name,
+        character: restoreIdentity(rec.character || {}, rec.history || []).name,
         story: rec.storyTitle,
         turn: rec.turn,
         level: rec.level,
@@ -316,6 +375,13 @@ export const Store = {
     if (!local) return idb;
     if (!idb.character?.name) return local;
     if (!local.character?.name) return idb;
+    const idbRev = Number(idb.saveRevision) || 0;
+    const localRev = Number(local.saveRevision) || 0;
+    if (idbRev > 0 && localRev > 0) {
+      if (idbRev !== localRev) return idbRev > localRev ? idb : local;
+      if (Boolean(idb.compacted) !== Boolean(local.compacted)) return idb.compacted ? local : idb;
+      return (idb.history?.length || 0) >= (local.history?.length || 0) ? idb : local;
+    }
     return (Date.parse(idb.savedAt) || 0) >= (Date.parse(local.savedAt) || 0) ? idb : local;
   },
 
@@ -338,434 +404,9 @@ export const Store = {
     await deleteSaveRecord(`${username || 'default'}:${slot}`).catch(() => {});
   },
 
-  migrate(data) {
-    if (!data) return this.defaults();
-    if (!data.version) data = { ...data, version: 0 };
-    if (data.version < 1) {
-      data.version = 1;
-      data.sceneType = data.sceneType || 'exploration';
-      data.act = data.act || 1;
-      data.difficulty = data.difficulty || 'Medium';
-      data.narrativeVerbosity = data.narrativeVerbosity || 'enhanced';
-      data.tutorialSeen = data.tutorialSeen || false;
-      data.puzzleNodes = data.puzzleNodes || {};
-      if (data.flags === undefined) data.flags = {};
-    }
-    if (data.version < 2) {
-      data.version = 2;
-      data.companions = data.companions || [];
-      data.reputation = data.reputation || {};
-      data.timeOfDay = data.timeOfDay || 'morning';
-      data.day = data.day || 1;
-      data.weather = data.weather || 'clear';
-      data.craftingMaterials = data.craftingMaterials || [];
-      data.ambientSound = data.ambientSound || 'none';
-    }
-    if (data.version < 3) {
-      data.version = 3;
-      data.resources = data.resources || { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 };
-      data.conditions = data.conditions || [];
-      data.deathSaves = data.deathSaves || { successes: 0, failures: 0, stable: false };
-      data.progressTracks = data.progressTracks || [];
-      data.achievements = data.achievements || [];
-      data.oracleHistory = data.oracleHistory || [];
-      data.undoStack = data.undoStack || [];
-      data.factions = data.factions || [];
-      data.calendar = data.calendar || { day: 1, month: 1, year: 1, holiday: null };
-    }
-    if (data.version < 4) {
-      data.version = 4;
-      data.npcMemory = data.npcMemory || {};
-      data.spellSlots = data.spellSlots || { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } };
-      data.knownSpells = data.knownSpells || [];
-      data.readyAction = data.readyAction || null;
-      data.downtimeActivities = data.downtimeActivities || [];
-      data.moraleState = data.moraleState || {};
-      data.loreFragments = data.loreFragments || [];
-      data.activeTraps = data.activeTraps || [];
-      data.legacyWorld = data.legacyWorld || {};
-      data.campaignArc = data.campaignArc || { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false };
-      data.playerChoices = data.playerChoices || [];
-      data.establishedRules = data.establishedRules || {};
-      data.npcVoices = data.npcVoices || {};
-      data.socialCombat = data.socialCombat || null;
-      data.sceneIllustrations = data.sceneIllustrations || [];
-    }
-    if (data.version < 5) {
-      data.version = 5;
-      data.playerGoals = data.playerGoals || [];
-      data.proficiencyBonus = data.proficiencyBonus ?? 2;
-      data.skillProficiencies = data.skillProficiencies || [];
-      data.saveProficiencies = data.saveProficiencies || [];
-      data.skillExpertise = data.skillExpertise || [];
-      data.featList = data.featList || [];
-      data.classes = data.classes || {};
-      data.hitDiceCurrent = data.hitDiceCurrent ?? 1;
-      data.hitDiceMax = data.hitDiceMax ?? 1;
-      data.exhaustion = data.exhaustion ?? 0;
-      data.damageResistances = data.damageResistances || [];
-      data.damageVulnerabilities = data.damageVulnerabilities || [];
-      data.damageImmunities = data.damageImmunities || [];
-      data.languages = data.languages || ['Common'];
-      data.senses = data.senses || { darkvision: 0, special: null };
-      data.armorClass = data.armorClass ?? 10;
-      data.armorType = data.armorType || 'none';
-      data.shield = data.shield ?? false;
-      data.concentrating = data.concentrating ?? null;
-    }
-    if (data.version < 6) {
-      data.version = 6;
-      data.curses = data.curses || [];
-      data.attunedItems = data.attunedItems || [];
-      data.diceHistory = data.diceHistory || [];
-      data.buffs = data.buffs || [];
-    }
-    if (data.version < 7) {
-      data.version = 7;
-      const openWorld = buildOpenWorld(1337);
-      const existingGraph = data.worldGraph?.nodes ? data.worldGraph : null;
-      let mergedGraph = existingGraph
-        ? {
-          ...openWorld.worldGraph,
-          current: data.currentLocation || existingGraph.current || openWorld.startLocation,
-          nodes: { ...openWorld.worldGraph.nodes, ...existingGraph.nodes },
-          edges: [...openWorld.worldGraph.edges, ...(existingGraph.edges || [])],
-        }
-        : (data.codex?.locations || []).reduce(
-          (g, loc) => recordLocationVisit(g, g.current, loc.name, { summary: loc.description || '' }),
-          recordLocationVisit(openWorld.worldGraph, openWorld.startLocation, data.currentLocation || openWorld.startLocation),
-        );
-      data.worldGraph = mergedGraph;
-      data.worldClocks = Array.isArray(data.worldClocks) && data.worldClocks.length > 0
-        ? data.worldClocks
-        : openWorld.worldClocks;
-      if (!Array.isArray(data.factions) || data.factions.length === 0) {
-        data.factions = openWorld.factions;
-      }
-      data.combat = data.combat || null;
-    }
-    if (data.version < 8) {
-      data.version = 8;
-      data.rngSeed = data.rngSeed ?? 1337;
-      data.chaosFactor = data.chaosFactor ?? 5;
-      data.adaptationFactor = data.adaptationFactor ?? 1.0;
-      data.fate = data.fate || { spark: 1, dread: 0 };
-      data.strain = data.strain || { body: 0, mind: 0, hex: 0, standing: 0 };
-      data.fallout = data.fallout || [];
-      data.restsSinceLong = data.restsSinceLong ?? 0;
-      data.guildRank = data.guildRank || 'Copper';
-      data.guildPoints = data.guildPoints || 0;
-      data.shards = data.shards || { iron: 0, arcane: 0, hex: 0, nanite: 0 };
-      data.safehouse = data.safehouse || { owned: false, level: 0, upgrades: [] };
-      data.simAdventurers = data.simAdventurers || [];
-      data.grudgeRegistry = data.grudgeRegistry || {};
-      data.causalEvents = data.causalEvents || [];
-      data.patchTimeline = data.patchTimeline || [];
-      data.timelineBranches = data.timelineBranches || [];
-      data.activeBranchId = data.activeBranchId || 'main';
-      data.vows = data.vows || [];
-      data.whiteChecks = data.whiteChecks || {};
-      data.portraitHistory = data.portraitHistory || [];
-      data.zoneStates = data.zoneStates || {};
-      data.worldExchangeRate = data.worldExchangeRate ?? 1.2;
-      data.unlockedSystems = data.unlockedSystems || {
-        guild: (data.turn || 0) >= 3,
-        tactics: (data.companions || []).length > 0,
-        factions: (data.turn || 0) >= 5,
-        safehouse: Boolean(data.safehouse?.owned),
-      };
-      data.credits = data.credits ?? 0;
-      data.epiphanies = data.epiphanies || [];
-      data.visibilityTags = data.visibilityTags || { curses: {}, npcs: {}, rules: {} };
-      data.slopStats = data.slopStats || { turnsScanned: 0, totalHits: 0, lastIssues: [] };
-    }
-    const needsGraph = !data.worldGraph?.nodes || Object.keys(data.worldGraph.nodes).length === 0;
-    const needsClocks = !Array.isArray(data.worldClocks) || data.worldClocks.length === 0;
-    const needsFactions = !Array.isArray(data.factions) || data.factions.length === 0;
-    if (needsGraph || needsClocks || needsFactions) {
-      const openWorld = buildOpenWorld(1337);
-      if (needsGraph) {
-        data.worldGraph = {
-          ...openWorld.worldGraph,
-          current: data.currentLocation || openWorld.startLocation,
-        };
-      }
-      if (needsClocks) data.worldClocks = openWorld.worldClocks;
-      if (needsFactions) data.factions = openWorld.factions;
-    }
-    data.actionChoices = Array.isArray(data.actionChoices) ? data.actionChoices.slice(0, 3) : [];
-    data.recentChoiceHistory = Array.isArray(data.recentChoiceHistory) ? data.recentChoiceHistory.slice(-12) : [];
-    // Forward-compatible defaults for v8 saves predating Pass-4 / theplan fields (idempotent)
-    data.corruption = data.corruption || { level: 0, churchNotoriety: 0, scars: [] };
-    data.worldMapArt = data.worldMapArt || null;
-    data.socialDuel = data.socialDuel || null;
-    data.dramaTokens = data.dramaTokens ?? 1;
-    data.dramaticTraits = data.dramaticTraits || {
-      merciful_ruthless: 10,
-      honest_cunning: 10,
-      devoted_hedonistic: 10,
-      prudent_reckless: 10,
-      arcane_chrome: 10,
-    };
-    data.zoneChemistry = data.zoneChemistry || null;
-    data.bodyAnatomy = data.bodyAnatomy || null;
-    data.campaignId = data.campaignId || '';
-    data.claimedRewards = data.claimedRewards || {};
-    data.availableRewards = Array.isArray(data.availableRewards) ? data.availableRewards : [];
-    data.npcRefusals = data.npcRefusals || {};
-    data.pendingDefenses = Array.isArray(data.pendingDefenses) ? data.pendingDefenses : [];
-    data.guidedMode = Boolean(data.guidedMode);
-    data.archivedHistoryCount = Number(data.archivedHistoryCount) || 0;
-    return data;
-  },
-
-  defaults() {
-    return {
-      version: SAVE_VERSION,
-      history: [],
-      character: null,
-      resources: { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 },
-      conditions: [],
-      deathSaves: { successes: 0, failures: 0, stable: false },
-      progressTracks: [],
-      achievements: [],
-      oracleHistory: [],
-      undoStack: [],
-      factions: [],
-      calendar: { day: 1, month: 1, year: 1, holiday: null },
-      npcMemory: {},
-      spellSlots: { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } },
-      knownSpells: [],
-      readyAction: null,
-      downtimeActivities: [],
-      moraleState: {},
-      loreFragments: [],
-      activeTraps: [],
-      legacyWorld: {},
-      campaignArc: { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false },
-      playerChoices: [],
-      establishedRules: {},
-      npcVoices: {},
-      socialCombat: null,
-      actionChoices: [],
-      recentChoiceHistory: [],
-      rngSeed: 1337,
-      chaosFactor: 5,
-      adaptationFactor: 1.0,
-      fate: { spark: 1, dread: 0 },
-      strain: { body: 0, mind: 0, hex: 0, standing: 0 },
-      fallout: [],
-      restsSinceLong: 0,
-      guildRank: 'Copper',
-      guildPoints: 0,
-      shards: { iron: 0, arcane: 0, hex: 0, nanite: 0 },
-      safehouse: { owned: false, level: 0, upgrades: [] },
-      simAdventurers: [],
-      grudgeRegistry: {},
-      causalEvents: [],
-      patchTimeline: [],
-      timelineBranches: [],
-      activeBranchId: 'main',
-      vows: [],
-      whiteChecks: {},
-      portraitHistory: [],
-      zoneStates: {},
-      worldExchangeRate: 1.2,
-      unlockedSystems: { guild: false, tactics: false, factions: false, safehouse: false },
-      credits: 0,
-      epiphanies: [],
-      visibilityTags: { curses: {}, npcs: {}, rules: {} },
-      slopStats: { turnsScanned: 0, totalHits: 0, lastIssues: [] },
-      corruption: { level: 0, churchNotoriety: 0, scars: [] },
-      worldMapArt: null,
-      socialDuel: null,
-      dramaTokens: 1,
-      dramaticTraits: {
-        merciful_ruthless: 10,
-        honest_cunning: 10,
-        devoted_hedonistic: 10,
-        prudent_reckless: 10,
-        arcane_chrome: 10,
-      },
-      zoneChemistry: null,
-      bodyAnatomy: null,
-      campaignId: '',
-      claimedRewards: {},
-      availableRewards: [],
-      npcRefusals: {},
-      pendingDefenses: [],
-      guidedMode: false,
-      archivedHistoryCount: 0,
-      sceneIllustrations: [],
-      playerGoals: [],
-      curses: [],
-      attunedItems: [],
-      diceHistory: [],
-      buffs: [],
-      proficiencyBonus: 2,
-      skillProficiencies: [],
-      saveProficiencies: [],
-      skillExpertise: [],
-      featList: [],
-      classes: {},
-      hitDiceCurrent: 1,
-      hitDiceMax: 1,
-      exhaustion: 0,
-      damageResistances: [],
-      damageVulnerabilities: [],
-      damageImmunities: [],
-      languages: ['Common'],
-      senses: { darkvision: 0, special: null },
-      armorClass: 10,
-      armorType: 'none',
-      shield: false,
-      concentrating: null,
-    };
-  },
-
-  restore(data, stories) {
-    const migrated = this.migrate(data);
-    const story = migrated.storySnapshot
-      || (stories || []).find(s => s.id === migrated.storyId)
-      || buildOpenWorld(1337).story;
-    return {
-      story,
-      character: { form: '', formDescription: '', ...migrated.character },
-      history: migrated.history || [],
-      turn: migrated.turn || 0,
-      flags: migrated.flags || {},
-      currentLocation: migrated.currentLocation || 'Unknown',
-      locationEnvironment: migrated.locationEnvironment || null,
-      worldGraph: migrated.worldGraph?.nodes
-        ? migrated.worldGraph
-        : (migrated.codex?.locations || []).reduce(
-          (g, loc) => recordLocationVisit(g, g.current, loc.name, { summary: loc.description || '' }),
-          emptyWorldGraph(migrated.currentLocation || 'Unknown', migrated.locationEnvironment),
-        ),
-      worldClocks: migrated.worldClocks || [],
-      combat: migrated.combat || null,
-      rngSeed: migrated.rngSeed ?? 1337,
-      chaosFactor: migrated.chaosFactor ?? 5,
-      adaptationFactor: migrated.adaptationFactor ?? 1.0,
-      fate: migrated.fate || { spark: 1, dread: 0 },
-      strain: migrated.strain || { body: 0, mind: 0, hex: 0, standing: 0 },
-      fallout: migrated.fallout || [],
-      restsSinceLong: migrated.restsSinceLong ?? 0,
-      guildRank: migrated.guildRank || 'Copper',
-      guildPoints: migrated.guildPoints || 0,
-      shards: migrated.shards || { iron: 0, arcane: 0, hex: 0, nanite: 0 },
-      safehouse: migrated.safehouse || { owned: false, level: 0, upgrades: [] },
-      simAdventurers: migrated.simAdventurers || [],
-      grudgeRegistry: migrated.grudgeRegistry || {},
-      causalEvents: migrated.causalEvents || [],
-      patchTimeline: migrated.patchTimeline || [],
-      timelineBranches: migrated.timelineBranches || [],
-      activeBranchId: migrated.activeBranchId || 'main',
-      vows: migrated.vows || [],
-      whiteChecks: migrated.whiteChecks || {},
-      portraitHistory: migrated.portraitHistory || [],
-      zoneStates: migrated.zoneStates || {},
-      worldExchangeRate: migrated.worldExchangeRate ?? 1.2,
-      unlockedSystems: migrated.unlockedSystems || { guild: false, tactics: false, factions: false, safehouse: false },
-      credits: migrated.credits ?? 0,
-      epiphanies: migrated.epiphanies || [],
-      visibilityTags: migrated.visibilityTags || { curses: {}, npcs: {}, rules: {} },
-      slopStats: migrated.slopStats || { turnsScanned: 0, totalHits: 0, lastIssues: [] },
-      corruption: migrated.corruption || { level: 0, churchNotoriety: 0, scars: [] },
-      worldMapArt: migrated.worldMapArt || null,
-      socialDuel: migrated.socialDuel || null,
-      dramaTokens: migrated.dramaTokens ?? 1,
-      dramaticTraits: migrated.dramaticTraits || {
-        merciful_ruthless: 10,
-        honest_cunning: 10,
-        devoted_hedonistic: 10,
-        prudent_reckless: 10,
-        arcane_chrome: 10,
-      },
-      zoneChemistry: migrated.zoneChemistry || null,
-      bodyAnatomy: migrated.bodyAnatomy || null,
-      campaignId: migrated.campaignId || '',
-      claimedRewards: migrated.claimedRewards || {},
-      availableRewards: migrated.availableRewards || [],
-      npcRefusals: migrated.npcRefusals || {},
-      pendingDefenses: migrated.pendingDefenses || [],
-      guidedMode: Boolean(migrated.guidedMode),
-      archivedHistoryCount: Number(migrated.archivedHistoryCount) || 0,
-      inventory: migrated.inventory || [],
-      equipment: migrated.equipment || {},
-      quests: migrated.quests || { active: [], completed: [], failed: [] },
-      codex: migrated.codex || { npcs: [], locations: [], factions: [], terms: [] },
-      level: migrated.level || 1,
-      xp: migrated.xp || 0,
-      sceneType: migrated.sceneType || 'exploration',
-      narrativeMood: migrated.narrativeMood || 'epic',
-      currencyName: migrated.currencyName || 'gold',
-      sessionRecap: migrated.sessionRecap || '',
-      act: migrated.act || 1,
-      difficulty: migrated.difficulty || 'Medium',
-      narrativeVerbosity: migrated.narrativeVerbosity || 'enhanced',
-      tutorialSeen: migrated.tutorialSeen || false,
-      puzzleNodes: migrated.puzzleNodes || {},
-      companions: migrated.companions || [],
-      reputation: migrated.reputation || {},
-      timeOfDay: migrated.timeOfDay || 'morning',
-      day: migrated.day || 1,
-      weather: migrated.weather || 'clear',
-      craftingMaterials: migrated.craftingMaterials || [],
-      ambientSound: migrated.ambientSound || 'none',
-      resources: migrated.resources || { rations: 10, torches: 5, ammo: 20, gold: 25, components: 0 },
-      conditions: migrated.conditions || [],
-      deathSaves: migrated.deathSaves || { successes: 0, failures: 0, stable: false },
-      progressTracks: migrated.progressTracks || [],
-      achievements: migrated.achievements || [],
-      oracleHistory: migrated.oracleHistory || [],
-      undoStack: migrated.undoStack || [],
-      factions: migrated.factions || [],
-      calendar: migrated.calendar || { day: 1, month: 1, year: 1, holiday: null },
-      npcMemory: migrated.npcMemory || {},
-      spellSlots: migrated.spellSlots || { level1: { max: 2, used: 0 }, level2: { max: 0, used: 0 }, level3: { max: 0, used: 0 }, level4: { max: 0, used: 0 }, level5: { max: 0, used: 0 }, level6: { max: 0, used: 0 }, level7: { max: 0, used: 0 }, level8: { max: 0, used: 0 }, level9: { max: 0, used: 0 } },
-      knownSpells: migrated.knownSpells || [],
-      readyAction: migrated.readyAction || null,
-      downtimeActivities: migrated.downtimeActivities || [],
-      moraleState: migrated.moraleState || {},
-      loreFragments: migrated.loreFragments || [],
-      activeTraps: migrated.activeTraps || [],
-      legacyWorld: migrated.legacyWorld || {},
-      campaignArc: migrated.campaignArc || { tension: 0, milestones: [], antagonistName: '', antagonistLevel: 0, actClimax: false },
-      playerChoices: migrated.playerChoices || [],
-      establishedRules: migrated.establishedRules || {},
-      npcVoices: migrated.npcVoices || {},
-      socialCombat: migrated.socialCombat || null,
-      actionChoices: migrated.actionChoices || [],
-      recentChoiceHistory: migrated.recentChoiceHistory || [],
-      sceneIllustrations: migrated.sceneIllustrations || [],
-      characterPortrait: migrated.characterPortrait || null,
-      storyShift: migrated.storyShift || null,
-      storyShiftTurn: migrated.storyShiftTurn ?? null,
-      storyShiftCount: migrated.storyShiftCount || 0,
-      playerGoals: migrated.playerGoals || [],
-      curses: migrated.curses || [],
-      attunedItems: migrated.attunedItems || [],
-      diceHistory: migrated.diceHistory || [],
-      buffs: migrated.buffs || [],
-      proficiencyBonus: migrated.proficiencyBonus ?? 2,
-      skillProficiencies: migrated.skillProficiencies || [],
-      saveProficiencies: migrated.saveProficiencies || [],
-      skillExpertise: migrated.skillExpertise || [],
-      featList: migrated.featList || [],
-      classes: migrated.classes || {},
-      hitDiceCurrent: migrated.hitDiceCurrent ?? 1,
-      hitDiceMax: migrated.hitDiceMax ?? 1,
-      exhaustion: migrated.exhaustion ?? 0,
-      damageResistances: migrated.damageResistances || [],
-      damageVulnerabilities: migrated.damageVulnerabilities || [],
-      damageImmunities: migrated.damageImmunities || [],
-      languages: migrated.languages || ['Common'],
-      senses: migrated.senses || { darkvision: 0, special: null },
-      armorClass: migrated.armorClass ?? 10,
-      armorType: migrated.armorType || 'none',
-      shield: migrated.shield ?? false,
-      concentrating: migrated.concentrating ?? null,
-    };
-  },
+  migrate,
+  defaults,
+  restore,
 };
+
+export { SAVE_VERSION };

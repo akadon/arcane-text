@@ -16,14 +16,16 @@ def run(browser, url, serve=None, snapshot=None):
         requests.append(route.request.url)
         route.fulfill(status=503, body="offline")
 
-    page.route(re.compile(r"/(?:api/text|llm|comfy|img|v1)/"), offline)
+    page.route(re.compile(r"^https?://[^/]+/(?:api/text|llm|comfy|img|v1)/"), offline)
     page.goto(url)
     expect(page.locator(".btn-play-now")).to_have_count(0)
     if snapshot:
         snapshot(page, "gate")
     page.get_by_role("button", name=re.compile("I am 18")).click()
-    start = page.locator(".btn-play-now")
+    start = page.locator(".btn-player-mode")
     expect(start).to_be_enabled()
+    expect(page.locator(".btn-gm-mode")).to_be_visible()
+    expect(page.locator(".btn-load-saves")).to_be_visible()
     if snapshot:
         snapshot(page, "home390")
     start.click()
@@ -36,6 +38,10 @@ def run(browser, url, serve=None, snapshot=None):
         box.fill(command)
         box.press("Enter")
 
+    move("Read the wage board")
+    move("Ask why it pays")
+    move("Take the 35 gp")
+    move("Slip through the sheds")
     expect(page.locator(".action-choice").first).to_contain_text("Arcana +6")
     expect(page.locator(".composer-picker-btn", has_text="Spells")).to_be_visible()
     enter("bounty")
@@ -57,6 +63,7 @@ def run(browser, url, serve=None, snapshot=None):
     page.wait_for_function("() => Object.keys(localStorage).some(k => k.startsWith('at_saves_') && JSON.parse(localStorage[k]).slot_auto?.flags?.rift_step === 4)")
     page.evaluate("localStorage.setItem('at_saves_broken', '{broken')")
     page.reload()
+    page.locator(".btn-load-saves").click()
     resume = page.locator(".home-continue-primary")
     expect(resume).to_contain_text("Hollowbone")
     resume.click()
@@ -65,14 +72,16 @@ def run(browser, url, serve=None, snapshot=None):
     move("Pull the emergency rope")
     expect(page.locator(".narrative-entry.narration")).to_contain_text("gear is safe")
     page.get_by_role("button", name="Save and return home").click()
+    page.locator(".btn-load-saves").click()
     expect(resume).to_contain_text("Hollowbone")
     assert page.evaluate("() => JSON.parse(localStorage.getItem('at_saves_Wanderer')).slot_auto.flags.rift_closed")
+    page.locator(".btn-load-back").click()
     start.click()
     expect(page.locator(".chapter")).to_contain_text("Aurelia")
     page.wait_for_function("() => !!localStorage.getItem('at_saves_Wanderer (2)')")
     page.reload()
+    page.locator(".btn-load-saves").click()
     expect(resume).to_contain_text("Aurelia")
-    page.locator(".all-saves summary").click()
     expect(page.locator(".all-saves .bookmark", has_text="Hollowbone")).to_have_count(1)
     if snapshot:
         snapshot(page, "continued")
@@ -94,9 +103,15 @@ def run(browser, url, serve=None, snapshot=None):
             .every(sel => {const e=document.querySelector(sel); return e.scrollWidth <= e.clientWidth+1})"""), width
 
     assert not errors, errors
-    assert not requests, requests
+    forbidden = [r for r in requests if re.search(r"/(?:llm|img)/|/comfy/(?!queue$)", r)]
+    assert not forbidden, forbidden
+    status_calls = [r for r in requests if r.endswith("/api/text/status")]
+    completion_calls = [r for r in requests if "/chat/completions" in r]
+    # Two Player mode starts each issue 1 status check + 5 fallback route probes before switching offline.
+    assert len(status_calls) <= 2, f"unexpected status polls: {status_calls}"
+    assert len(completion_calls) <= 10, f"unexpected repeated completion calls after offline fallback: {completion_calls}"
     page.close()
-    print("Guided UI passed. No automatic GM or art requests.")
+    print("Guided UI passed. Offline fallback stayed local with no ComfyUI generation or mid-game GM requests.")
 
 
 if __name__ == "__main__":

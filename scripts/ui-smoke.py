@@ -1,3 +1,4 @@
+from ui_campaign import check_campaign
 import json
 import os
 import re
@@ -20,10 +21,10 @@ CYLINDER_REPLY = """Arcane filaments answer your touch inside the chrome cylinde
 {"location":"Aurelia Crossing","weather":"rain","timeOfDay":"evening","sceneType":"exploration","choices":[{"label":"Follow the berth code to the wharf","command":"head toward the wharf manifest office with the cylinder code","check":"investigation"},{"label":"Press the courier for who forged it","command":"press the fox-eared courier for who forged the Helios-9 seal","check":"persuasion"},{"label":"Travel to Helios-9 Arcology","command":"travel to Helios-9 Arcology","check":"survival"}]}
 ```"""
 
-SCIFI_STORY = """The eastern Rift Gate parts in a wash of blue ozone, opening onto the neon transit concourse of Helios-9 Arcology. "Scan your pass, outlander," a silver-eyed synth warden calls from the glass checkpoint above humming rail-cars.
+SCIFI_STORY = """The eastern Rift Gate parts in a wash of blue ozone, opening onto the neon transit concourse of Helios-9 Arcology. "Scan your pass, outlander," a silver-eyed synth warden calls from the glass checkpoint above humming rail-cars. The cylinder vibrates against your palm. Its fox ward will fire if you raise your token here.
 
 ```json
-{"location":"Helios-9 Arcology","weather":"clear","timeOfDay":"night","sceneType":"exploration","choices":[{"label":"Flash your Guild token at the warden","command":"flash your guild token at the synth warden to negotiate entry","check":"persuasion"},{"label":"Slip onto a freight mag-rail car","command":"slip onto a passing freight mag-rail car beneath the checkpoint","check":"stealth"},{"label":"Tap the checkpoint diagnostic terminal","command":"tap the checkpoint diagnostic terminal to read local bounties","check":"arcana"}]}
+{"location":"Helios-9 Arcology","weather":"clear","timeOfDay":"night","sceneType":"exploration","choices":[{"label":"Flash your Guild token at the warden","command":"flash your guild token at the synth warden to negotiate entry while you embrace the ward","check":"persuasion"},{"label":"Slip onto a freight mag-rail car","command":"slip onto a passing freight mag-rail car beneath the checkpoint","check":"stealth"},{"label":"Tap the checkpoint diagnostic terminal","command":"tap the checkpoint diagnostic terminal to read local bounties","check":"arcana"}]}
 ```"""
 
 NEXT_STORY = """The warden tilts their chrome visor and slides a glowing data-chip across the counter. "Someone from the lower clinics is hunting Rift-touched travelers—better keep your wits sharp." A stray spark from the cylinder brushes your sleeve, leaving warm russet fox ears and a swishing tail tip!
@@ -56,6 +57,7 @@ legacy_requests = []
 turn_counter = {"n": 0}
 captured_prompts = []
 utility_calls = []
+agent_calls = []
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel=os.environ.get("ARCANE_BROWSER", "msedge") or None, headless=True)
@@ -82,14 +84,54 @@ with sync_playwright() as p:
                 utility_calls.append("potion")
             route.fulfill(status=200, content_type="application/json", body=json.dumps({"content": content, "provider": "commandcode"}))
             return
+        if url.endswith("/api/text/agent"):
+            assert "authorization" not in route.request.headers
+            assert route.request.headers.get("x-arcane-text") == "1"
+            data = json.loads(route.request.post_data)
+            aid = data["agentId"]
+            agent_calls.append(aid)
+            overrides = {
+                "intent": {"speechAct": "action", "resolvedIntent": "continue", "pureInfoQuestion": False, "shouldAdvanceTime": True, "emotionalTone": "curious", "brief": "Honor player choice."},
+                "art_director": {"shouldIllustrate": True, "visualDeltaScore": 0.7, "imageMode": "default", "imageTags": "", "imageNegTags": "", "reason": "ok"},
+                "body_identity_detector": {"storyBody": "unchanged", "exposureDetected": False, "portraitNeedsRepaint": False},
+                "choice_architect": {"upgrade": False, "reason": "keep_baseline", "choices": []},
+                "prose_critic": {"coherenceScore": 9, "repetitionFlag": False, "povSlip": False, "hostilityDrift": False},
+                "fact_checker": {"passed": True, "severity": "none", "violations": []},
+                "lore_oracle": {"answer": "Visible clues point forward.", "confidence": "medium", "unknowns": ""},
+                "shopkeeper_agent": {"reply": "Fair coin gets fair trade.", "haggleBonusMod": 0},
+                "gm_coach": {"suggestedCheck": "insight", "suggestedDc": 12, "brief": "Let the guard react plainly."},
+            }
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"agentId": aid, "provider": "commandcode", "model": data.get("model", ""), "content": json.dumps(overrides.get(aid, {})), "tokens": 25}))
+            return
         assert url.endswith("/api/text/openuncensored/v1/chat/completions")
         assert "authorization" not in route.request.headers
         assert route.request.headers.get("x-arcane-text") == "1"
-        assert json.loads(route.request.post_data)["model"] == "deepseek-v4.1-flash-1214-uncensored"
+        assert json.loads(route.request.post_data)["model"] == "deepseek/deepseek-v4-flash"
 
         turn_counter["n"] += 1
         req_body = route.request.post_data or ""
         captured_prompts.append(req_body)
+        if "you are the story writer ai" in req_body.lower():
+            if "[task: opening]" in req_body.lower():
+                reply = "Damp cobbles gleam across Aurelia Crossing as lanterns swing above the Bronze Guild Board. A clerk nails up a thirty-five gold contract for Berth 4."
+            elif "[task: twist]" in req_body.lower():
+                reply = "Behind the wax seal sits a stamped Helios-9 clearance glyph."
+            else:
+                reply = "The harbor guard hesitates, glances toward the foggy alley, and sets an iron key on the rail."
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"choices": [{"message": {"content": reply}}]}),
+            )
+            return
+        if "you are the ai player" in req_body.lower():
+            reply = 'I keep my ears perked against the rain and study the iron key.\n\n"Who left this behind?"\n<<<PLAYER_META>>>\n{"intent":"Study the key","check":"perception"}'
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"choices": [{"message": {"content": reply}}]}),
+            )
+            return
         lower_body = req_body.lower()
         last_action = lower_body.rsplit("player action:", 1)[-1]
         if turn_counter["n"] == 1:
@@ -114,35 +156,31 @@ with sync_playwright() as p:
         route.abort()
     page.route("**/llm/**", reject_legacy)
     page.route("**/api/text/**", handle_llm)
-    page.route("**/comfy/**", lambda route: route.fulfill(status=503, body="offline"))
+    page.route(re.compile(r"^https?://[^/]+/comfy/"), lambda route: route.fulfill(status=503, body="offline"))
     page.goto(BASE_URL, wait_until="networkidle")
     page.evaluate("sessionStorage.setItem('at_age_ack','1')")
     page.reload(wait_until="networkidle")
 
-    # 1. Home Screen quick-entry buttons & Single-screen Character Forge (no story picker)
-    assert page.get_by_role("button", name=re.compile("Play Now", re.I)).count() == 1, "missing 1-click Play Now button"
-    assert page.get_by_role("button", name=re.compile("Guided Opening", re.I)).count() == 1, "missing Guided Opening button"
-    page.get_by_placeholder("What should we call you?").fill("UI Test")
-    page.get_by_role("button", name="Create New Adventure").click()
-    page.wait_for_selector(".forge-panel")
-    page.wait_for_timeout(150)
-    assert not legacy_requests, legacy_requests
-    assert page.get_by_label("Chronicle focus").count() == 0, "legacy story picker still present"
-    assert "AURELIA CROSSING" in page.locator(".forge-screen").inner_text().upper()
-
-    # Randomize Wanderer + furry races + coat look + manual selection + collapsible stats
-    assert page.locator(".race-btn").filter(has_text="Kitsune").count() == 1, "missing Kitsune furry race"
-    assert page.locator(".race-btn").filter(has_text="Wolfkin").count() == 1, "missing Wolfkin furry race"
-    page.locator("button", has_text="Look").click()
-    page.locator(".forge-rand-btn").click()
-    page.locator(".race-btn").filter(has_text="Human").click()
-    page.locator(".class-card").filter(has_text="Mage").click()
-    page.locator(".bg-card").first.click()
-    page.locator(".forge-identity-row input.setup-input").first.fill("Mira")
-    page.locator(".difficulty-btn", has_text="Hard").click()
-    page.locator(".forge-details-summary").click()
-    page.get_by_role("button", name="Recommend").click()
-    page.get_by_role("button", name="Begin Adventure").click()
+    # 1. Start screen keeps character options behind a single button
+    home_buttons = [b.strip() for b in page.locator("button:visible").all_inner_texts()]
+    assert home_buttons == ["Player mode", "Gamemaster mode", "Create character", "Load"], f"unexpected start screen buttons: {home_buttons}"
+    assert page.locator("input:visible, select:visible, textarea:visible").count() == 0, "start screen must have no inputs/settings"
+    page.get_by_role('button', name='Create character').click()
+    page.get_by_role('button', name='Roll character').click()
+    assert page.locator('.hero-roll h1').inner_text().strip()
+    page.get_by_role('button', name='Change choices').click()
+    page.get_by_label('Name', exact=True).fill('Ember')
+    page.locator('.hero-roll select').first.select_option('Kitsune')
+    page.get_by_role('button', name='Roll character').click()
+    page.get_by_role('button', name='Reroll blanks').click()
+    assert page.locator('.hero-roll h1').inner_text() == 'Ember'
+    assert 'Kitsune' in page.locator('.hero-roll strong').inner_text()
+    page.get_by_role('button', name='Change choices').click()
+    page.get_by_role('button', name='Back to start').click()
+    # A fixed world seed makes the gate attempt fail so the map retry is exercised.
+    page.evaluate("window.originalNow = Date.now; Date.now = () => 1760000000292")
+    page.get_by_role("button", name="Player mode", exact=True).click()
+    page.evaluate("Date.now = window.originalNow")
 
     if page.get_by_role("button", name="Skip Tutorial").count() > 0:
         page.get_by_role("button", name="Skip Tutorial").click()
@@ -174,7 +212,7 @@ with sync_playwright() as p:
     assert "EQUIPMENT" not in sidebar and "QUICK INVENTORY" not in sidebar
     assert page.locator(".mmo-action-btn").count() == 4, "expected 4 primary drawer actions"
     assert page.locator(".mmo-utility-btn").count() == 2, "expected 2 utility actions"
-    assert page.locator(".mmo-quick-item").count() >= 1, "starter consumable should populate Quick Use"
+    assert page.locator(".mmo-quick-item").count() == 0, "Quick Use should be absent"
     assert page.locator(".mmo-clock-pulse").count() == 1, "missing living world clock pulse"
     assert page.locator(".action-choice").count() == 3, "expected exactly three choices"
     assert page.locator(".action-choice-key").count() == 3, "expected 1-3 choice keycaps"
@@ -205,7 +243,7 @@ with sync_playwright() as p:
     assert page.locator(".action-choice").count() == 3, "Jump to Latest did not restore live action choices"
 
     # Wait for debounced autosave to flush Turn 1 in Aurelia Crossing before Blocker 2A cancel test
-    page.wait_for_function("() => Boolean(localStorage.getItem('at_saves_UI Test'))", timeout=5000)
+    page.wait_for_function("() => Boolean(localStorage.getItem('at_saves_Wanderer'))", timeout=5000)
 
     # 5. BLOCKER 2A: Cancelled Travel to Helios-9 must discard draft, keep Aurelia Crossing across reload, and restore command
     before_cancel = page.evaluate("""() => ({
@@ -239,7 +277,7 @@ with sync_playwright() as p:
         return window.__origFetch.call(window, url, opts);
       };
     }""")
-    page.locator(".map-node-pin.scifi").first.click()
+    page.locator(".map-node-pin.scifi .map-node-circle").first.click()
     page.locator(".map-pin-travel").click()
     page.wait_for_function("() => window.__slowFetchStarted === true", timeout=15000)
     page.locator(".btn-stop").wait_for(state="visible", timeout=5000)
@@ -270,8 +308,9 @@ with sync_playwright() as p:
     assert "stopped" in after_cancel["noticeText"].lower(), f"Transient cancel notice missing: {after_cancel}"
     assert "helios-9" in after_cancel["composerValue"].lower(), f"Cancelled travel command not restored to composer: {after_cancel}"
 
-    # Reload browser -> Home shows Continue Latest Adventure first -> resumes in Aurelia Crossing!
+    # Reload browser -> open Load -> Continue Latest Adventure first -> resumes in Aurelia Crossing!
     page.reload(wait_until="networkidle")
+    page.locator(".btn-load-saves").click()
     continue_card = page.locator(".home-continue-primary")
     assert continue_card.count() == 1, "Continue Latest Adventure primary card missing on Home after save"
     assert "AURELIA CROSSING" in continue_card.inner_text().upper(), f"Autosave after cancelled travel leaked Helios-9! {continue_card.inner_text()}"
@@ -281,6 +320,7 @@ with sync_playwright() as p:
 
     # Portrait Modal + Light/Dark theme + Unified Drawer
     page.locator(".mmo-portrait-frame").click()
+    page.locator(".portrait-modal").wait_for(state="visible", timeout=5000)
     assert page.locator(".portrait-modal").count() == 1, "portrait modal did not open"
     assert page.locator(".portrait-modal button", has_text="Repaint Portrait").count() == 1, "missing Repaint Portrait button"
     page.keyboard.press("Escape")
@@ -291,7 +331,10 @@ with sync_playwright() as p:
     page.get_by_label("Toggle light or dark theme").click()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
 
+    assert not page.locator(".mmo-action-btn").first.is_visible()
+    page.locator(".hero-tools > summary").click()
     page.locator(".mmo-action-btn", has_text="Chronicle").click()
+    page.locator(".unified-drawer").wait_for(state="visible", timeout=5000)
     assert page.locator(".unified-drawer").count() == 1, "unified drawer did not open"
     drawer_text = page.locator(".unified-drawer").inner_text()
     assert "The Wild Hex Spreads" in drawer_text and "Helios-9 Rift Surge" in drawer_text, "missing living world clocks"
@@ -356,270 +399,62 @@ with sync_playwright() as p:
     # Tablet responsive check (1000x900)
     page.set_viewport_size({"width": 1000, "height": 900})
     page.wait_for_timeout(350)
-    assert page.locator(".context-map-canvas svg").get_attribute("viewBox") == "0 0 420 260"
+    assert page.locator(".context-map-canvas svg").get_attribute("viewBox") == "0 0 420 366"
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.wait_for_timeout(250)
 
-    # 7. Oracle repeat guards
-    command = page.locator(".command-input")
-    for _ in range(6):
-        command.fill("oracle Is the guild gate watched?")
-        command.press("Enter")
-        page.wait_for_timeout(40)
-    page.wait_for_timeout(250)
-    oracle_count = page.evaluate("() => window.__arcaneState.oracleHistory.length")
-    assert oracle_count == 1, f"Oracle command guard failed: {oracle_count} entries"
+    check_campaign(captured_prompts, get_narration_count, legacy_requests, page, utility_calls, wait_for_narration_count)
+    # Gamemaster mode E2E: Story Writer auto-drafts opening -> GM sends -> AI Player reacts -> Twist -> Roll -> Save & Load
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.get_by_role("button", name="Save and return home").click()
+    page.wait_for_selector(".btn-gm-mode", timeout=10000)
+    page.locator(".btn-gm-mode").click()
+    page.wait_for_selector(".story-writer-panel", timeout=10000)
+    assert "GAMEMASTER" in page.locator(".mmo-story-bar").inner_text().upper()
+    gm_box = page.locator(".gm-composer textarea")
+    page.wait_for_function("() => (document.querySelector('.gm-composer textarea')?.value || '').length > 20", timeout=10000)
+    gm_box.wait_for(state="visible")
+    page.wait_for_function("() => !document.querySelector('.gm-send-btn')?.disabled", timeout=10000)
+    page.locator(".gm-send-btn").click()
+    page.wait_for_selector(".narrative-entry.gm-entry", timeout=10000)
+    page.wait_for_selector(".narrative-entry.ai-player-entry", timeout=10000)
+    assert "AI PLAYER" in page.locator(".narrative-entry.ai-player-entry").inner_text().upper()
+    page.wait_for_function("() => (document.querySelector('.gm-composer textarea')?.value || '').includes('iron key')", timeout=10000)
+    page.locator(".story-writer-btn", has_text="Twist").click()
+    page.wait_for_selector(".story-writer-card", timeout=10000)
+    assert "Helios-9" in page.locator(".story-writer-card").inner_text()
+    assert page.locator(".story-writer-card button", has_text="Use in composer").count() == 1
+    assert page.locator(".story-writer-card button", has_text="Append").count() == 1
+    page.locator(".story-writer-roll").click()
+    page.wait_for_function("() => (window.__arcaneState?.diceHistory || []).length >= 1", timeout=5000)
+    page.locator(".gm-control-panel > summary").click()
+    assert "QUICK DCS" in page.locator(".gm-control-panel").inner_text().upper()
+    before_hook = page.locator(".gm-composer textarea").input_value()
+    page.locator(".gm-control-panel .gm-cp-hook button", has_text="+ Add").first.click()
+    assert len(page.locator(".gm-composer textarea").input_value()) > len(before_hook)
+    page.get_by_role("button", name="Save and return home").click()
+    page.wait_for_selector(".btn-load-saves", timeout=10000)
+    page.locator(".btn-load-saves").click()
+    gm_bookmark = page.locator(".home-continue-primary")
+    assert "GAMEMASTER" in gm_bookmark.inner_text().upper(), f"Expected Gamemaster save card: {gm_bookmark.inner_text()}"
+    gm_bookmark.click()
+    page.wait_for_selector(".story-writer-panel", timeout=10000)
 
-    page.keyboard.press("Escape")
-    page.keyboard.press("Control+O")
-    oracle_input = page.locator(".oracle-panel input.setup-input")
-    oracle_input.fill("Is the rift warded?")
-    for _ in range(6):
-        oracle_input.press("Enter")
-        page.wait_for_timeout(40)
-    page.wait_for_timeout(200)
-    history_count = page.locator(".oracle-history-item").count()
-    assert history_count == 2, f"Oracle panel guard failed: {history_count} history entries"
-    page.keyboard.press("Escape")
-
-    # 8. Real 1-Click Atlas travel from Aurelia Crossing to Sci-Fi city Helios-9 Arcology
-    page.locator(".map-node-pin.scifi").first.click()
-    assert page.locator(".map-pin-card").count() == 1, "Helios-9 pin card did not open"
-    assert page.locator(".map-route-chip").count() >= 1, "connected routes missing in map pin card"
-    page.locator(".map-pin-travel").click()
-    wait_for_narration_count(page, 3)
-    assert "HELIOS-9 ARCOLOGY" in page.locator(".mmo-story-bar").inner_text().upper()
-    assert "ARCOLOGY ATLAS" in page.locator(".context-map-kicker").inner_text().upper()
-    assert page.locator(".map-scifi-bg").count() == 1, "Sci-Fi Arcology map backdrop did not render"
-
-    # Helios-9 Tech Exchange shop check + CHA discount readout
-    page.locator(".mmo-utility-btn", has_text="Shop").click()
-    assert page.locator(".shop-panel").count() == 1, "Shop panel did not open"
-    assert "HELIOS TECH EXCHANGE" in page.locator(".shop-panel").inner_text().upper()
-    assert "CHA: +0 (0% PRICE)" in page.locator(".shop-cha-note").inner_text().upper()
-    page.locator(".shop-panel button", has_text="Back").click()
-    assert page.locator(".shop-type-card", has_text="Helios Tech Exchange").count() == 1
-    page.keyboard.press("Escape")
-
-    # StrictMode TTS single-invocation check
-    if page.locator(".narrative-tts-btn").count() >= 1:
-        page.evaluate("""() => {
-          window.__ttsSpy = { speak: 0, cancel: 0 };
-          if (window.speechSynthesis) {
-            window.speechSynthesis.speak = () => { window.__ttsSpy.speak += 1; };
-            window.speechSynthesis.cancel = () => { window.__ttsSpy.cancel += 1; };
-          }
-        }""")
-        page.locator(".narrative-tts-btn").first.click()
-        page.wait_for_timeout(80)
-        tts_counts = page.evaluate("window.__ttsSpy")
-        assert tts_counts["speak"] == 1, f"StrictMode TTS double-fired: {tts_counts}"
-        page.locator(".narrative-tts-btn").first.click()
-        page.wait_for_timeout(50)
-        tts_counts_after = page.evaluate("window.__ttsSpy")
-        assert tts_counts_after["speak"] == 1 and tts_counts_after["cancel"] >= 1, f"TTS stop failed: {tts_counts_after}"
-
-    # 9. Non-looping 1-3 choice hotkey turn (triggers fox-eared transformation & verifies Persuasion actionSpec!)
-    before_choices = page.locator(".action-choice-text > span").all_inner_texts()
-    page.keyboard.press("1")
-    wait_for_narration_count(page, 4)
-    assert "Persuasion:" in captured_prompts[-1], f"Hotkey 1 did not send exact Persuasion ActionSpec: {captured_prompts[-1][-400:]}"
-    after_choices = page.locator(".action-choice-text > span").all_inner_texts()
-    assert len(after_choices) == 3 and set(after_choices).isdisjoint(set(before_choices)), f"choices looped: {before_choices} -> {after_choices}"
-
-    # 10. Evolution UI checks: Engine Health Pill, Spark/Dread/Bargain, Helios Terminal Exchange, Salvage/Forge
-    health_pill = page.locator(".topbar-health-pill")
-    health_pill.click()
-    popover = page.locator(".topbar-health-popover")
-    assert "OPENUNCENSORED" in popover.inner_text().upper() and "KEY SAVED" in popover.inner_text().upper()
-    assert not legacy_requests, legacy_requests
-    popover.locator("button", has_text="Close").click()
-
-    assert "SPARK " in page.locator(".fate-spark-pill").inner_text().upper()
-    assert "DREAD " in page.locator(".fate-dread-pill").inner_text().upper()
-    bargain_btn = page.locator(".fate-bargain-toggle")
-    bargain_btn.click()
-    assert "ARMED" in bargain_btn.inner_text().upper()
-    bargain_btn.click()
-
-    page.locator(".mmo-story-bar-actions .mmo-story-btn", has_text="Terminal").click()
-    page.locator(".hub-board-modal").wait_for(state="visible", timeout=5000)
-    box_before = page.locator(".hub-exchange-box").inner_text().upper()
-    m_pocket = re.search(r"POCKET:\s*(\d+)\s*GP\s*/\s*(\d+)\s*CR", box_before)
-    assert m_pocket, f"Missing pocket readout: {box_before}"
-    gold_before, cr_before = int(m_pocket.group(1)), int(m_pocket.group(2))
-    convert_btn = page.locator(".hub-exchange-box button", has_text="Convert 10 gp")
-    credits_out = int(re.search(r"(\d+)\s*CR", convert_btn.inner_text().upper()).group(1))
-    convert_btn.click()
-    assert f"POCKET: {gold_before - 10} GP / {cr_before + credits_out} CR" in page.locator(".hub-exchange-box").inner_text().upper()
-    reverse_btn = page.locator(".hub-exchange-box button", has_text=f"Convert {credits_out} cr")
-    gold_back = int(re.search(r"(\d+)\s*GP", reverse_btn.inner_text().upper()).group(1))
-    assert 1 <= gold_back < 10, f"5% spread violated: {gold_back}"
-    reverse_btn.click()
-    page.keyboard.press("Escape")
-
-    # Gear advice and rule tips use separate, limited requests. They cost no game turn.
-    turn_before = page.evaluate("() => [window.__arcaneState.turn, window.__arcaneState.inventory, window.__arcaneState.equipment]")
-    chat_count = len(captured_prompts)
-    cmd_input = page.locator(".command-input")
-    cmd_input.fill("show my inventory")
-    cmd_input.press("Enter")
-    page.get_by_role("button", name="Review gear").click(timeout=5000)
-    page.get_by_text("Compare this with your armor.").wait_for(timeout=5000)
-    page.get_by_role("button", name="Show item").click()
-    page.locator(".inv-item.expanded").first.wait_for()
-    page.keyboard.press("Escape")
-    page.keyboard.press("Control+h")
-    page.get_by_role("button", name="Potion tip").click(timeout=5000)
-    page.get_by_text("Use a potion when hurt.").wait_for(timeout=5000)
-    page.keyboard.press("Escape")
-    assert utility_calls == ["inventory", "potion"]
-    assert len(captured_prompts) == chat_count
-    assert turn_before == page.evaluate("() => [window.__arcaneState.turn, window.__arcaneState.inventory, window.__arcaneState.equipment]")
-
-    # Pack drawer Salvage / Forge
-    page.keyboard.press("i")
-    page.locator(".inv-item", has_text="Spellbook").locator("button", has_text="Salvage").click()
-    page.locator(".inv-item", has_text="Fine Clothes").locator("button", has_text="Salvage").click()
-    page.locator(".inv-item", has_text="Signet Ring").locator("button", has_text="Salvage").click()
-    staff_card = page.locator(".inv-item", has_text="Apprentice Staff").first
-    staff_card.click()
-    staff_card.locator("button", has_text="Tempered").click()
-    assert page.locator(".inv-item", has_text="Tempered Apprentice Staff").count() >= 1
-    page.keyboard.press("Escape")
-
-    # Portrait Modal: Transformation Build Card, Stabilize Form & Catalyze Stage
-    page.locator(".mmo-portrait-frame").click()
-    morph_card = page.locator(".morph-build-card")
-    morph_card.wait_for(state="visible", timeout=5000)
-    assert morph_card.count() == 1, "Morph build card missing for transformed character"
-    morph_card.locator("button", has_text="Stabilize Form").click()
-    assert "STABILIZED" in morph_card.locator(".morph-build-head").inner_text().upper()
-    morph_card.locator("button", has_text="Catalyze").click()
-    assert "STAGE 2/" in morph_card.inner_text().upper()
-    page.keyboard.press("Escape")
-
-    # Failed White Check -> ContextMap Retry button
-    cmd_input = page.locator(".command-input")
-    cmd_input.fill("force open the checkpoint gate recklessly")
-    cmd_input.press("Enter")
-    wait_for_narration_count(page, 5)
-    page.locator(".context-map-player").click()
-    white_box = page.locator(".map-pin-whitecheck", has_text="Athletics")
-    assert white_box.count() >= 1, "Failed Athletics White Check missing on ContextMap"
-    white_box.first.locator("button", has_text="Retry").click()
-    wait_for_narration_count(page, 6)
-
-    # Safe Haven Long Rest (uses unified dawn)
-    page.keyboard.press("r")
-    page.locator("button", has_text="Open Rest & Recovery").click()
-    long_rest_btn = page.locator(".rest-actions button", has_text="Long Rest")
-    assert not long_rest_btn.is_disabled()
-    long_rest_btn.click()
-    page.wait_for_timeout(150)
-    assert "DAY 2" in page.locator(".mmo-scene-strip").inner_text().upper()
-    page.keyboard.press("Escape")
-
-    # Scroll View preference switch + What-If Timeline Fork/Switch + .arcane.zip Round-Trip
-    page.locator(".narrative-pager-bar button", has_text="Scroll View").click()
-    page.keyboard.press("2")
-    wait_for_narration_count(page, 7)
-
-    page.locator(".narrative-fork-btn").last.click()
-    page.keyboard.press("q")
-    assert page.locator(".timeline-branch-row button").count() >= 2
-    page.locator(".timeline-branch-row button", has_text="Switch: Main Chronicle").first.click()
-    page.keyboard.press("Escape")
-    assert get_narration_count(page) >= 7
-
-    # Settings .arcane.zip export & import round-trip
-    page.locator("button[aria-label='Open settings']").click()
-    page.wait_for_selector(".settings-drawer")
-    assert page.locator(".narrator-settings").get_by_text("OpenUncensored", exact=True).count() == 1
-    assert page.locator(".settings-drawer input[type=password]").count() == 0
-    tmp_zip = None
-    try:
-        with page.expect_download() as dl_info:
-            page.locator("button", has_text="Export .arcane.zip").click()
-        dl = dl_info.value
-        fd, tmp_zip = tempfile.mkstemp(suffix=".arcane.zip")
-        os.close(fd)
-        dl.save_as(tmp_zip)
-        with open(tmp_zip, "rb") as f:
-            assert f.read(2) == b"PK"
-        page.locator("button[aria-label='Open settings']").click()
-        page.wait_for_selector(".settings-drawer")
-        assert page.locator(".narrator-settings").get_by_text("OpenUncensored", exact=True).count() == 1
-        assert page.locator(".settings-drawer input[type=password]").count() == 0
-        with page.expect_file_chooser() as fc_info:
-            page.locator("button", has_text="Import .arcane.zip").click()
-        fc_info.value.set_files(tmp_zip)
-        page.wait_for_timeout(250)
-        assert "HELIOS-9 ARCOLOGY" in page.locator(".mmo-story-bar").inner_text().upper()
-    finally:
-        if tmp_zip and os.path.exists(tmp_zip):
-            os.remove(tmp_zip)
-    if page.locator(".settings-close").count() > 0:
-        page.locator(".settings-close").click()
-
-    # `place` command & deep patchTimeline Undo
-    cmd_input = page.locator(".command-input")
-    cmd_input.fill("place")
-    cmd_input.press("Enter")
-    wait_for_narration_count(page, 8)
-    assert "HELIOS-9 ARCOLOGY" not in page.locator(".mmo-story-bar").inner_text().upper()
-    page.locator(".undo-mini-btn").click()
-    page.wait_for_timeout(80)
-    assert "HELIOS-9 ARCOLOGY" in page.locator(".mmo-story-bar").inner_text().upper()
-
-    before_undo = get_narration_count(page)
-    for _ in range(3):
-        undo_btn = page.locator(".undo-mini-btn")
-        if undo_btn.count() == 1 and not undo_btn.is_disabled():
-            undo_btn.click()
-            page.wait_for_timeout(60)
-    assert get_narration_count(page) < before_undo
-
-    # IndexedDB WebP media round-trip
-    media_check = page.evaluate("""async () => {
-      const db = await import('/src/services/db.js');
-      const canvas = new OffscreenCanvas(32, 32);
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#cc6622';
-      ctx.fillRect(0, 0, 32, 32);
-      const png = await canvas.convertToBlob({ type: 'image/png' });
-      const hash = await db.storeMediaBlob(png, { kind: 'test', maxEdge: 32 });
-      const record = await db.getMediaBlobRecord(hash);
-      const objectUrl = await db.getMediaObjectUrl(hash);
-      const ok = Boolean(hash && record?.size > 0 && record?.mime === 'image/webp' && objectUrl?.startsWith('blob:'));
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      return { ok };
-    }""")
-    assert media_check["ok"], f"IndexedDB media round-trip failed: {media_check}"
-
-    # Unified Atlas + Local Board, Inline Spells/Skills Pickers (with practice label), Social Duel
-    assert page.locator(".map-camera-layer").count() == 1
-    page.locator(".map-zoom-btn[title='Local & Tactical Zone Board']").click()
-    assert page.locator(".local-zone-card").count() == 3
-    page.locator(".map-zoom-btn", has_text="Atlas").click()
-    assert page.locator(".map-camera-layer").count() == 1
-
-    page.locator(".composer-picker-btn", has_text="Spells").click()
-    assert page.locator(".composer-picker-popover").count() == 1
-    page.locator(".composer-picker-btn", has_text="Skills").click()
-    assert "PRACTICE DICE ROLL" in page.locator(".composer-picker-popover").inner_text().upper()
-    page.locator(".composer-picker-chip", has_text="Perception").click()
-    page.wait_for_timeout(100)
-
-    cmd_input.fill("/duel Guard Halden")
-    cmd_input.press("Enter")
-    page.locator(".social-duel-banner").wait_for(state="visible", timeout=5000)
-    page.locator(".social-duel-banner button", has_text="Instill / Tempt").click()
-    page.wait_for_timeout(80)
-    page.locator(".social-duel-banner button", has_text="Yield / Close").click()
-    assert page.locator(".social-duel-banner").count() == 0
+    page.get_by_role('button', name='Save and return home').click()
+    page.set_viewport_size({'width': 320, 'height': 740})
+    page.get_by_role('button', name='Create character').click()
+    page.get_by_label('Name', exact=True).fill('Ember')
+    page.get_by_label('Class', exact=True).select_option('Mage')
+    page.get_by_label('Appearance', exact=True).fill('White fur')
+    page.get_by_role('button', name='Roll character').click()
+    assert page.locator('.hero-roll').evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
+    page.get_by_role('button', name='Play as character').click()
+    page.wait_for_function("() => window.__arcaneState?.character?.name === 'Ember'")
+    created = page.evaluate('() => window.__arcaneState.character')
+    assert created['class'] == 'Mage' and created['portraitIdentity'] == 'White fur'
+    assert created['race'] and created['sex'] and created['background'] and created['description']
 
     assert len(page_errors) == 0, f"Uncaught runtime errors in browser: {page_errors}"
 

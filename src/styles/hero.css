@@ -1,0 +1,121 @@
+/* === Portrait & Left Rail === */
+.mmo-portrait-frame {
+  position: relative; flex: 0 0 198px; overflow: hidden; border-radius: 10px;
+  border: 1px solid rgba(158,118,44,0.38);
+  box-shadow: 0 8px 24px rgba(43,36,30,0.22);
+  background: radial-gradient(ellipse at 50% 25%, rgba(158,118,44,0.15), transparent 65%), var(--bg3);
+}
+.mmo-portrait-frame.clickable { cursor: pointer; transition: border-color var(--transition); }
+.mmo-portrait-frame.clickable:hover { border-color: var(--gold); }
+.mmo-portrait-frame img { width: 100%; height: 100%; object-fit: cover; object-position: center 18%; display: block; }
+.mmo-portrait-fallback {
+  height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  color: var(--gold);
+}
+.mmo-portrait-fallback span {
+  width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid rgba(158,118,44,0.45); background: rgba(43,36,30,0.28);
+  font-size: 30px; font-weight: 800;
+}
+.mmo-portrait-fallback small { color: var(--text2); font-size: 11px; letter-spacing: 0.4px; }
+.mmo-portrait-overlay {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 10px 8px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: linear-gradient(0deg, rgba(43,36,30,0.94), transparent);
+}
+.mmo-portrait-overlay strong { color: var(--gold); font-size: 16px; }
+.mmo-portrait-overlay span { color: var(--text2); font-size: 11px; }
+.mmo-form-label { color: #7a5c1e !important; font-weight: 700; letter-spacing: 0.2px; }
+.mmo-adult-badge {
+  position: absolute; top: 7px; right: 7px; padding: 2px 6px; border-radius: 999px;
+  background: rgba(122,40,40,0.82); border: 1px solid #b05656; color: #a34a4a;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.6px;
+}
+.mmo-repaint-badge {
+  position: absolute; top: 7px; left: 7px; padding: 2px 8px; border-radius: 999px;
+  background: rgba(245,239,228,0.86); border: 1px solid rgba(158,118,44,0.55); color: var(--gold);
+  font-size: 10px; font-weight: 700;
+}
+
+.mmo-scene-strip {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 9px;
+  background: linear-gradient(180deg, rgba(158,118,44,0.055), rgba(43,36,30,0.18));
+}
+.mmo-scene-place { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.mmo-scene-place b {
+  color: var(--text); font-size: 12.5px; font-weight: 600;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.mmo-scene-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.mmo-scene-chips > span {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px;
+  border: 1px solid rgba(255,255,255,0.09); border-radius: 999px;
+  background: rgba(43,36,30,0.22); color: var(--text2); font-size: 11px;
+  text-transform: capitalize; white-space: nowrap;
+}
+.mmo-scene-chips .mmo-condition-chip { color: #a34a4a; border-color: rgba(163,74,74,0.4); }
+
+.mmo-bars { display: flex; flex-direction: column; gap: 6px; }
+.mmo-bar-row { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 6px; font-size: 11px; color: var(--text2); }
+.mmo-bar-row b { color: var(--text); font-size: 11px; font-family: var(--mono-font); }
+.mmo-bar { height: 9px; border-radius: 999px; background: rgba(43,36,30,0.45); overflow: hidden; border: 1px solid var(--border); }
+.mmo-bar i { display: block; height: 100%; border-radius: inherit; transition: width 0.3s ease; }
+.mmo-bar.hp i { background: linear-gradient(90deg, #7c3b3b, #d06b6b); }
+.mmo-bar.xp i { background: linear-gradient(90deg, #6b5420, var(--gold)); }
+
+.mmo-wallet {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+  padding: 8px 9px; border: 1px solid var(--border); border-radius: 8px;
+  background: rgba(43,36,30,0.2); color: var(--text); font-size: 12px;
+}
+.mmo-wallet span { white-space: nowrap; }
+.mmo-wallet span.low { color: #a34a4a; font-weight: 700; }
+
+.mmo-section { display: flex; flex-direction: column; gap: 6px; }
+.mmo-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; }
+.mmo-section-head button { background: none; border: 0; color: var(--text2); font-size: 11px; cursor: pointer; }
+.mmo-section-head button:hover { color: var(--gold); }
+.mmo-quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.mmo-quick-item {
+  display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--bg3);
+  color: var(--text); font-size: 11.5px; cursor: pointer; overflow: hidden; text-align: left;
+}
+.mmo-quick-item:hover { border-color: var(--gold); color: var(--gold); }
+.mmo-quick-item > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.mmo-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mmo-action-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: 56px; padding: 7px 6px; border: 1px solid var(--border); border-radius: 9px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(43,36,30,0.18)); color: var(--text);
+  cursor: pointer; transition: all var(--transition);
+}
+.mmo-action-btn > span:first-child { font-size: 18px; line-height: 1.1; }
+.mmo-action-btn > span:nth-child(2) { font-size: 12px; font-weight: 600; }
+.mmo-action-btn kbd { position: absolute; top: 4px; right: 6px; font-size: 10px; color: var(--text2); opacity: 0.7; }
+.mmo-action-btn:hover { border-color: var(--gold); color: var(--gold); background: rgba(158,118,44,0.09); }
+.mmo-action-utility { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+.mmo-utility-btn {
+  display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px;
+  border: 1px solid var(--border); border-radius: 7px; background: rgba(43,36,30,0.14);
+  color: var(--text2); font-size: 12px; cursor: pointer; transition: all var(--transition);
+}
+.mmo-utility-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+.mmo-clock-pulse {
+  text-align: left; padding: 8px 10px; border: 1px solid rgba(158,118,44,0.3); border-radius: 9px;
+  background: rgba(158,118,44,0.055); color: var(--text); cursor: pointer;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.mmo-clock-pulse:hover { border-color: var(--gold); }
+.mmo-clock-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; gap: 6px; }
+.mmo-clock-head b { color: var(--gold); font-family: var(--mono-font); }
+.mmo-clock-bar { height: 5px; border-radius: 999px; background: rgba(43,36,30,0.45); overflow: hidden; }
+.mmo-clock-bar i { display: block; height: 100%; background: var(--gold); }
+.mmo-clock-pulse small { color: var(--text2); font-size: 11px; }
+
+.mmo-chronicle-shift { padding: 8px; border: 1px solid rgba(163,74,74,0.4); border-radius: 8px; background: rgba(122,40,40,0.16); }
+.mmo-chronicle-shift span { color: #a34a4a; text-transform: uppercase; font-size: 10px; letter-spacing: 0.6px; font-weight: 700; }
+.mmo-chronicle-shift p { margin: 4px 0 0; color: var(--text2); font-size: 11px; line-height: 1.4; }

@@ -15,6 +15,7 @@
 const IGNORED_KEYS = new Set([
   'undoStack', 'redoStack', 'loading', 'toast', 'activeModal',
   'patchTimeline', 'timelineBranches', 'activeBranchId',
+  'archivedHistoryCount', 'saveRevision', 'compacted',
 ]);
 
 // Keys that are per-device preferences or transient UI, not part of a campaign's game state.
@@ -74,7 +75,7 @@ function commonPrefixLength(a, b) {
 }
 
 // Returns the patch that turns `prev` into `next`, or undefined when they are equal.
-function diffValue(prev, next, depth) {
+function diffValue(prev, next, depth, arrayBaseOffset = null) {
   if (deepEqual(prev, next)) return undefined;
   if (next === undefined) return DELETE;
 
@@ -82,7 +83,9 @@ function diffValue(prev, next, depth) {
     const start = commonPrefixLength(prev, next);
     // Only worth it when a meaningful shared prefix exists (append / tail edits).
     if (start > 0 && start * 2 >= prev.length) {
-      return { __arrayPatch: { start, tail: cloneVal(next.slice(start)) } };
+      const patch = { start, tail: cloneVal(next.slice(start)) };
+      if (Number.isInteger(arrayBaseOffset)) patch.absStart = arrayBaseOffset + start;
+      return { __arrayPatch: patch };
     }
     return cloneVal(next);
   }
@@ -90,7 +93,7 @@ function diffValue(prev, next, depth) {
   if (isPlainObject(prev) && isPlainObject(next) && depth < MAX_NESTED_DEPTH) {
     const sub = {};
     for (const key of new Set([...Object.keys(prev), ...Object.keys(next)])) {
-      const d = diffValue(prev[key], next[key], depth + 1);
+      const d = diffValue(prev[key], next[key], depth + 1, null);
       if (d !== undefined) sub[key] = d;
     }
     if (Object.keys(sub).length === 0) return cloneVal(next);
@@ -102,45 +105,94 @@ function diffValue(prev, next, depth) {
   return cloneVal(next);
 }
 
-function applyValue(base, patch) {
+function applyValue(base, patch, arrayBaseOffset = null) {
   if (isNestedPatch(patch)) {
     const out = isPlainObject(base) ? { ...base } : {};
     for (const [key, sub] of Object.entries(patch.__nestedPatch)) {
       if (sub === DELETE) delete out[key];
-      else out[key] = applyValue(out[key], sub);
+      else out[key] = applyValue(out[key], sub, null);
     }
     return out;
   }
   if (isArrayPatch(patch)) {
-    const { start, tail } = patch.__arrayPatch;
+    const ap = patch.__arrayPatch;
+    if (ap.windowMismatch) return Array.isArray(base) ? base : [];
+    const offset = Number.isInteger(arrayBaseOffset) ? arrayBaseOffset : 0;
+    const localStart = Number.isInteger(ap.absStart) ? (ap.absStart - offset) : ap.start;
     const arr = Array.isArray(base) ? base : [];
-    return [...arr.slice(0, start), ...cloneVal(tail)];
+    if (localStart < 0 || localStart > arr.length) return arr;
+    return [...arr.slice(0, localStart), ...cloneVal(ap.tail)];
   }
   return cloneVal(patch);
+}
+
+export function isPatchCompatibleWithState(state = {}, patch = {}) {
+  const hp = patch?.history;
+  if (!isArrayPatch(hp)) return true;
+  const ap = hp.__arrayPatch;
+  if (ap.windowMismatch) return false;
+  const currentArchived = Number(state?.archivedHistoryCount) || 0;
+  const len = Array.isArray(state?.history) ? state.history.length : 0;
+  if (Number.isInteger(ap.absStart)) {
+    const localStart = ap.absStart - currentArchived;
+    return localStart >= 0 && localStart <= len;
+  }
+  if (currentArchived > 0) return false;
+  return ap.start >= 0 && ap.start <= len;
+}
+
+function anchorSinglePatch(patch, oldArchived, newArchived) {
+  if (!isPlainObject(patch) || !isArrayPatch(patch.history)) return patch;
+  const ap = patch.history.__arrayPatch;
+  const absStart = Number.isInteger(ap.absStart) ? ap.absStart : (oldArchived + ap.start);
+  const windowMismatch = absStart < newArchived;
+  return {
+    ...patch,
+    history: {
+      __arrayPatch: { ...ap, absStart, windowMismatch },
+    },
+  };
+}
+
+export function anchorHistoryPatchForCompaction(patchTimeline = [], oldArchived = 0, newArchived = 0) {
+  if (!Array.isArray(patchTimeline) || patchTimeline.length === 0) return [];
+  return patchTimeline.map(entry => {
+    if (!entry || typeof entry !== 'object') return entry;
+    return {
+      ...entry,
+      forward: anchorSinglePatch(entry.forward, oldArchived, newArchived),
+      inverse: anchorSinglePatch(entry.inverse, oldArchived, newArchived),
+    };
+  });
 }
 
 export function computeStatePatch(beforeState = {}, afterState = {}) {
   const forward = {};
   const inverse = {};
+  const beforeArchived = Number(beforeState?.archivedHistoryCount) || 0;
+  const afterArchived = Number(afterState?.archivedHistoryCount) || 0;
   const keys = new Set([...Object.keys(beforeState || {}), ...Object.keys(afterState || {})]);
   for (const key of keys) {
     if (IGNORED_KEYS.has(key)) continue;
     const prev = beforeState?.[key];
     const next = afterState?.[key];
-    const f = diffValue(prev, next, 0);
+    const baseOffsetF = key === 'history' ? beforeArchived : null;
+    const baseOffsetI = key === 'history' ? afterArchived : null;
+    const f = diffValue(prev, next, 0, baseOffsetF);
     if (f === undefined) continue;
     forward[key] = f;
-    inverse[key] = diffValue(next, prev, 0);
+    inverse[key] = diffValue(next, prev, 0, baseOffsetI);
   }
   return { forward, inverse };
 }
 
 export function applyStatePatch(state = {}, patch = {}) {
   const next = { ...state };
+  const archived = Number(state?.archivedHistoryCount) || 0;
   for (const [key, val] of Object.entries(patch || {})) {
     if (IGNORED_KEYS.has(key)) continue;
     if (val === DELETE) delete next[key];
-    else next[key] = applyValue(next[key], val);
+    else next[key] = applyValue(next[key], val, key === 'history' ? archived : null);
   }
   return next;
 }

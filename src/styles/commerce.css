@@ -1,0 +1,229 @@
+/* === Shop Panel === */
+.shop-panel-overlay {
+  position: fixed; inset: 0; z-index: 70;
+  background: rgba(43,36,30,0.5); backdrop-filter: blur(2px);
+  animation: fadeIn 0.15s ease;
+}
+.shop-panel {
+  position: fixed; top: var(--topbar-h); right: 0; bottom: 0;
+  width: 380px; z-index: 80;
+  background: var(--bg2); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  animation: slideInRight 0.2s ease;
+  box-shadow: -4px 0 24px rgba(43,36,30,0.3);
+}
+
+.shop-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.shop-header-left { display: flex; align-items: center; gap: 8px; }
+.shop-header-right { display: flex; align-items: center; gap: 6px; }
+.shop-icon { font-size: 18px; }
+.shop-title {
+  font-size: var(--font-sm); font-weight: 600; color: var(--gold);
+  text-transform: uppercase; letter-spacing: 0.5px;
+}
+.shop-close {
+  background: none; border: none; color: var(--text2); font-size: 20px;
+  cursor: pointer; padding: 2px 6px; border-radius: 4px; line-height: 1;
+  transition: all var(--transition);
+}
+.shop-close:hover { color: var(--text); background: var(--bg3); }
+
+/* Shopkeeper */
+.shop-keeper {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; background: var(--bg3);
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+  font-size: var(--font-sm);
+}
+.shop-keeper-name { font-weight: 600; color: var(--text); }
+.shop-keeper-desc { color: var(--text2); font-style: italic; }
+.shop-regional-note {
+  font-size: 10px; color: var(--warn); font-weight: 600;
+  padding: 1px 6px; background: rgba(158,118,44,0.1);
+  border-radius: 3px;
+}
+
+/* Gold bar */
+.shop-gold-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px; border-bottom: 1px solid var(--border);
+  flex-shrink: 0; font-size: var(--font-sm);
+}
+.shop-gold-label { color: var(--text2); }
+.shop-gold-value { font-weight: 700; color: var(--gold); font-family: var(--mono-font); }
+.shop-cha-note { font-size: 10px; color: var(--text2); margin-left: auto; }
+
+/* Tabs */
+.shop-tabs {
+  display: flex; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.shop-tab {
+  flex: 1; padding: 10px 4px;
+  background: none; border: none; border-bottom: 2px solid transparent;
+  color: var(--text2); font-size: var(--font-sm); font-weight: 600;
+  cursor: pointer; transition: all var(--transition);
+}
+.shop-tab:hover { color: var(--text); }
+.shop-tab.active { color: var(--gold); border-bottom-color: var(--gold); }
+
+/* Body */
+.shop-body {
+  flex: 1; overflow-y: auto; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.shop-intro { font-size: var(--font-sm); color: var(--text2); margin-bottom: 4px; }
+.shop-empty { text-align: center; padding: 24px 0; color: var(--text2); font-size: var(--font-sm); }
+
+/* Shop type grid (for initial selection) */
+.shop-type-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.shop-type-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 16px 12px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text); cursor: pointer;
+  transition: all var(--transition); text-align: center;
+}
+.shop-type-card:hover { border-color: var(--gold); background: rgba(158,118,44,0.04); }
+.shop-type-icon { font-size: 24px; }
+.shop-type-name { font-size: var(--font-sm); font-weight: 600; }
+
+/* Buy tab — item grid */
+.shop-item-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.shop-item-card {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); transition: border-color var(--transition);
+}
+.shop-item-card:hover { border-color: var(--text2); }
+.shop-item-card.selected { border-color: var(--gold); background: rgba(158,118,44,0.04); }
+.shop-item-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+}
+.shop-item-name { font-size: 11px; font-weight: 600; color: var(--text); line-height: 1.3; }
+.shop-item-details {
+  display: flex; flex-direction: column; gap: 1px;
+}
+.shop-item-stat { font-size: 10px; color: var(--accent2); font-family: var(--mono-font); }
+.shop-item-props { font-size: 9px; color: var(--text2); }
+.shop-item-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  margin-top: 2px;
+}
+.shop-item-price {
+  font-size: 11px; font-weight: 700; color: var(--gold); font-family: var(--mono-font);
+}
+.shop-item-price.cant-afford { color: var(--danger); }
+.price-original {
+  font-size: 9px; color: var(--text2); text-decoration: line-through; margin-right: 4px;
+}
+.shop-item-actions { display: flex; gap: 2px; }
+.shop-item-extended {
+  display: flex; flex-direction: column; gap: 4px;
+  padding-top: 6px; border-top: 1px solid var(--border); margin-top: 4px;
+}
+.btn-buy {
+  width: 100%; padding: 6px 12px; font-size: var(--font-sm);
+}
+.btn-buy:disabled { opacity: 0.3; cursor: not-allowed; }
+.btn-haggle {
+  width: 100%; padding: 5px 10px; font-size: 11px; text-align: center;
+}
+.btn-haggle:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* Sell tab */
+.shop-sell-list {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.shop-sell-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 10px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.shop-sell-info {
+  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;
+}
+.shop-sell-name {
+  font-size: var(--font-sm); font-weight: 600; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.shop-sell-type {
+  font-size: 10px; color: var(--text2); text-transform: capitalize;
+  padding: 1px 5px; background: var(--bg); border-radius: 3px;
+}
+.shop-sell-actions {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+}
+.shop-sell-price {
+  font-size: 11px; color: var(--gold); font-family: var(--mono-font); font-weight: 600;
+}
+
+/* Footer */
+.shop-footer-row {
+  padding: 8px 14px; border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.shop-gold-display {
+  font-size: var(--font-sm); font-weight: 600; color: var(--gold);
+  font-family: var(--mono-font);
+}
+
+/* Transaction Log */
+.shop-transaction-log {
+  padding: 10px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius); margin-top: 8px;
+}
+.shop-log-label {
+  display: block; font-size: 9px; color: var(--text2);
+  text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;
+  margin-bottom: 6px;
+}
+.shop-log-entry {
+  font-size: 11px; color: var(--text2); padding: 2px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+.shop-log-entry:last-child { border-bottom: none; }
+
+/* Rarity badges context */
+.shop-item-card .rarity, .shop-sell-info .rarity {
+  font-size: 8px; padding: 1px 4px; border-radius: 2px;
+  text-transform: uppercase; font-weight: 600;
+}
+.rarity-common { background: rgba(200,200,200,0.1); color: #aaa; }
+.rarity-uncommon { background: rgba(107,142,94,0.12); color: var(--accent2); }
+.rarity-rare { background: rgba(122,106,160,0.12); color: var(--purple); }
+.rarity-epic { background: rgba(158,118,44,0.12); color: var(--gold); }
+
+@media (max-width: 768px) {
+  .shop-panel { width: 100%; }
+  .shop-item-grid { grid-template-columns: 1fr; }
+  .shop-type-grid { grid-template-columns: 1fr; }
+}
+
+.voice-input-btn {
+  width: 32px; height: 32px;
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text2);
+  cursor: pointer; font-size: 14px; display: flex;
+  align-items: center; justify-content: center;
+  transition: all var(--transition); flex-shrink: 0;
+}
+.voice-input-btn:hover { border-color: var(--gold); color: var(--gold); }
+.voice-input-btn.listening {
+  background: rgba(224,85,85,0.15); border-color: var(--danger);
+  color: var(--danger); animation: voicePulse 1.5s ease infinite;
+}
+@keyframes voicePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224,85,85,0.4); }
+  50% { box-shadow: 0 0 0 6px rgba(224,85,85,0); }
+}
+.voice-interim {
+  padding: 4px 12px; color: var(--text2); font-style: italic;
+  font-size: var(--font-sm); min-height: 20px;
+}

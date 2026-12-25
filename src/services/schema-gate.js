@@ -7,6 +7,25 @@ const ALLOWED_ENVS = new Set(['world', 'town', 'cave', 'scifi']);
 const ALLOWED_MOODS = new Set(['epic', 'grim', 'lighthearted', 'tense', 'mysterious', 'heroic']);
 const ALLOWED_RARITIES = new Set(['common', 'uncommon', 'rare', 'very rare', 'legendary']);
 const ALLOWED_RESOURCES = new Set(['gold', 'rations', 'torches', 'ammo', 'components']);
+const ALLOWED_OFFER_STATUSES = new Set(['heard', 'offered', 'accepted', 'fulfilled', 'paid', 'declined', 'expired']);
+
+function sanitizeOffer(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const title = clipString(raw.title || raw.name, 90);
+  const id = clipString(raw.id, 64);
+  if (!title && !id) return null;
+  const status = clipString(raw.status, 16).toLowerCase();
+  return {
+    ...(id ? { id } : {}),
+    title: title || id,
+    payer: clipString(raw.payer, 60),
+    terms: clipString(raw.terms || raw.detail, 160),
+    rewardGold: clampInt(raw.rewardGold ?? raw.reward, 0, 5000, 0) ?? 0,
+    advanceGold: clampInt(raw.advanceGold ?? raw.advance, 0, 1000, 0) ?? 0,
+    status: ALLOWED_OFFER_STATUSES.has(status) ? status : 'offered',
+    location: clipString(raw.location, 60),
+  };
+}
 
 function clipString(val, max = 120) {
   if (val === undefined || val === null) return '';
@@ -192,6 +211,14 @@ export function sanitizeStateDelta(raw) {
         status: ['active', 'completed', 'failed'].includes(q.status) ? q.status : 'active',
         detail: clipString(q.detail, 140),
       }));
+  }
+  if (raw.offer && typeof raw.offer === 'object') {
+    const off = sanitizeOffer(raw.offer);
+    if (off) clean.offer = off;
+  }
+  if (Array.isArray(raw.offers)) {
+    const offers = raw.offers.map(sanitizeOffer).filter(Boolean).slice(0, 3);
+    if (offers.length > 0) clean.offers = offers;
   }
 
   if (Array.isArray(raw.npcs)) {

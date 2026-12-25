@@ -29,4 +29,4 @@ if (Test-Path $NovaModel) {
     $modeLabel = 'legacy Ideogram --lowvram'
 }
 Write-Host "[comfy] starting ComfyUI on http://127.0.0.1:8188 ($modeLabel)"
-& $Python main.py --listen 127.0.0.1 --port 8188 @vramArgs --preview-method auto
+& $Python main.py --listen 127.0.0.1 --port 8188 @vramArgs --preview-method auto --output-directory "$env:LOCALAPPDATA\ArcaneText\art"

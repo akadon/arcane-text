@@ -1,0 +1,138 @@
+/* Tutorial */
+.tutorial-modal { max-width: 440px; text-align: center; }
+.tutorial-body { padding: 28px 24px 16px; }
+.tutorial-icon { font-size: 40px; display: block; margin-bottom: 12px; }
+.tutorial-title { font-size: var(--font-lg); color: var(--gold); margin-bottom: 10px; }
+.tutorial-text { font-size: var(--font-md); color: var(--text); line-height: 1.6; }
+.tutorial-dots { display: flex; justify-content: center; gap: 8px; padding: 8px 0; }
+.tutorial-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--border);
+  border: none; cursor: pointer; padding: 0; transition: all var(--transition);
+}
+.tutorial-dot.active { background: var(--gold); }
+.tutorial-dot.done { background: var(--accent2); }
+.tutorial-nav {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 12px 24px 18px;
+}
+.tutorial-counter { font-size: var(--font-sm); color: var(--text2); font-family: var(--mono-font); }
+
+/* === Scenario Editor === */
+.editor-modal { max-width: 640px; }
+.editor-tabs { display: flex; gap: 2px; padding: 12px 16px 0; flex-wrap: wrap; }
+.editor-tab {
+  padding: 6px 12px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 4px 4px 0 0; color: var(--text2); font-size: var(--font-sm);
+  cursor: pointer; transition: all var(--transition);
+}
+.editor-tab:hover { color: var(--text); }
+.editor-tab.active { background: var(--bg2); color: var(--gold); border-bottom-color: transparent; }
+.editor-body { padding: 12px 16px; max-height: 50vh; overflow-y: auto; }
+.editor-section-label {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.8px;
+  padding: 10px 0 6px; border-top: 1px solid var(--border); margin-top: 4px;
+}
+.editor-section-label:first-child { border-top: none; margin-top: 0; }
+.editor-list { display: flex; flex-direction: column; gap: 4px; }
+.editor-entry {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 10px; background: var(--bg3); border-radius: 4px;
+  font-size: var(--font-sm);
+}
+.editor-entry.builtin { opacity: 0.6; }
+.editor-entry-name { font-weight: 600; }
+.editor-entry-badge {
+  font-size: 9px; padding: 1px 5px; background: var(--bg); color: var(--text2);
+  border-radius: 3px; text-transform: uppercase;
+}
+.editor-entry-actions { display: flex; gap: 4px; }
+.editor-empty { font-size: var(--font-sm); color: var(--text2); padding: 12px 0; text-align: center; }
+.editor-footer {
+  display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border);
+}
+.editor-import-label { cursor: pointer; font-size: var(--font-sm); }
+.editor-form-modal { max-width: 480px; }
+.editor-form { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.editor-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-sm); color: var(--text2); }
+.editor-field input, .editor-field select, .editor-field textarea {
+  width: 100%; font-size: var(--font-md);
+}
+.editor-field textarea { resize: vertical; font-family: var(--ui-font); }
+
+.editor-link { margin-top: 4px; font-size: var(--font-sm); color: var(--text2); width: 100%; }
+
+/* === Scrollbar === */
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text2); }
+
+/* Firefox */
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+
+/* === Mobile Responsive === */
+@media (max-width: 768px) {
+  .narrative-display { padding: 16px 16px; }
+  .panel-drawer { width: 100%; }
+  .settings-drawer { width: 100%; }
+  .command-area { padding: 8px 10px; }
+  .topbar { height: 36px; }
+  .topbar-title { font-size: 14px; }
+  .setup-screen { padding: 24px 12px; }
+  .setup-title { font-size: 28px; }
+  .setup-panel, .create-panel { max-width: 100%; }
+  .race-grid { grid-template-columns: repeat(2, 1fr); }
+  .class-grid { grid-template-columns: 1fr; }
+  .background-grid { grid-template-columns: 1fr; }
+  .stat-preview-bar { font-size: var(--font-sm); padding: 6px 2px; }
+  .wizard-stepper { font-size: 10px; }
+  .stepper-dot { width: 10px; height: 10px; }
+  .stat-row { flex-wrap: wrap; }
+  .stat-row-bonuses { gap: 2px; }
+  .modal-content { width: 95%; max-height: 90vh; }
+  .save-slots { gap: 6px; }
+  .slash-palette { width: calc(100% - 20px); left: 10px; }
+  .day-navigator { gap: 6px; padding: 6px 10px; }
+  .day-nav-btn { padding: 3px 8px; font-size: 12px; }
+  .narrative-entry.narration { font-size: var(--font-md); }
+  .command-input { font-size: var(--font-sm); }
+  .hint-panel, .oracle-panel { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  .narrative-display { padding: 10px 8px; gap: 10px; }
+  .narrative-entry.narration { font-size: var(--font-md); }
+  .command-input { padding: 10px 12px; font-size: var(--font-sm); }
+  .topbar { height: 36px; padding: 0 8px; }
+  .topbar-title { font-size: 12px; }
+  .topbar-btn { padding: 4px; font-size: 12px; }
+  .setup-title { font-size: 22px; }
+  .setup-screen { padding: 16px 8px; }
+  .race-grid { grid-template-columns: 1fr; }
+  .stepper-label { display: none; }
+  .stat-preview-name { font-size: 8px; }
+  .stat-preview-val { font-size: 11px; }
+  .sex-row { flex-wrap: wrap; }
+  .difficulty-row { flex-wrap: wrap; }
+  .story-card { padding: 10px; }
+  .story-card h3 { font-size: var(--font-md); }
+  .confirm-grid { font-size: var(--font-sm); }
+  .modal-content { width: 98%; padding: 16px; }
+  .modal-header h2 { font-size: var(--font-md); }
+  .slash-palette { max-height: 40vh; }
+  .slash-item { padding: 6px 10px; font-size: 11px; }
+  .action-controls { gap: 1px; }
+  .action-ctrl-btn { padding: 1px 4px; font-size: 10px; }
+  .footer-conditions,
+  .footer-death-saves,
+  .footer-spells,
+  .footer-traps,
+  .footer-ready,
+  .footer-social { display: none; }
+  .drawer-tabs { overflow-x: auto; }
+  .drawer-tab { padding: 6px 10px; font-size: 11px; }
+  .resources-mini { overflow-x: auto; }
+  .saves-row { overflow-x: auto; flex-wrap: nowrap; }
+  .skills-grid { grid-template-columns: 1fr; }
+}

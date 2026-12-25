@@ -1,0 +1,176 @@
+/* === Spell Slots & Spellbook (#6) === */
+.char-spells-section {
+  padding: 8px 0; border-top: 1px solid var(--border);
+}
+.spell-slots-mini {
+  display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.spell-slot-chip {
+  font-size: 10px; padding: 2px 6px; background: rgba(107,142,94,0.12);
+  color: var(--accent2); border-radius: 3px; font-family: var(--mono-font);
+  font-weight: 600;
+}
+.spell-slot-chip.depleted {
+  background: rgba(224,85,85,0.12); color: var(--danger);
+}
+.known-spells-list {
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: 120px; overflow-y: auto;
+}
+.known-spell-item {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 6px; font-size: 11px; border-radius: 3px;
+}
+.known-spell-item.prepared { color: var(--text); }
+.known-spell-item:not(.prepared) { color: var(--text2); opacity: 0.6; }
+.spell-name { flex: 1; font-weight: 500; }
+.spell-level {
+  font-size: 9px; color: var(--text2); font-family: var(--mono-font);
+  background: var(--bg3); padding: 1px 4px; border-radius: 2px;
+}
+.spell-prep-indicator { font-size: 8px; }
+.prep-on { color: var(--accent2); }
+.prep-off { color: var(--text2); }
+
+/* === Lore Fragments (#11) === */
+.char-lore-section, .char-arc-section, .char-npcs-section {
+  padding: 8px 0; border-top: 1px solid var(--border);
+}
+.lore-fragment {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 8px; background: var(--bg3); border-radius: 4px;
+  margin-bottom: 3px; font-size: 11px;
+}
+.lore-fragment.discovered { border-left: 3px solid var(--gold); }
+.lore-theme { color: var(--text); font-weight: 500; }
+.lore-progress { color: var(--gold); font-family: var(--mono-font); font-size: 10px; }
+
+/* === Campaign Arc (#2) === */
+.arc-info { display: flex; flex-direction: column; gap: 2px; }
+.arc-tension {
+  font-size: var(--font-sm); color: var(--warn); font-weight: 600;
+}
+.arc-antagonist { font-size: 11px; color: var(--text2); }
+
+/* === Player Goals === */
+.char-goals-section {
+  padding: 8px 0; border-top: 1px solid var(--border);
+}
+.goal-item {
+  display: flex; align-items: flex-start; gap: 6px;
+  padding: 4px 8px; margin-bottom: 3px;
+  background: var(--bg3); border-radius: 4px; font-size: 11px;
+  border-left: 3px solid var(--border);
+}
+.goal-item.goal-active { border-left-color: var(--accent2); }
+.goal-item.goal-completed { border-left-color: var(--accent2); opacity: 0.8; }
+.goal-item.goal-failed { border-left-color: var(--danger); opacity: 0.7; }
+.goal-item.goal-sidetracked { border-left-color: var(--warn); opacity: 0.7; }
+.goal-status-icon { font-size: 12px; flex-shrink: 0; margin-top: 1px; }
+.goal-status-icon.active { color: var(--accent2); }
+.goal-status-icon.completed { color: var(--accent2); }
+.goal-status-icon.failed { color: var(--danger); }
+.goal-status-icon.sidetracked { color: var(--warn); }
+.goal-title { color: var(--text); font-weight: 500; flex: 1; }
+.goal-resolution {
+  display: block; font-size: 10px; color: var(--text2); font-style: italic;
+  width: 100%; margin-top: 1px;
+}
+
+/* === Saving Throws Row === */
+.saves-row {
+  display: flex; gap: 4px; flex-wrap: wrap;
+}
+.save-chip {
+  display: flex; align-items: center; gap: 4px;
+  padding: 2px 8px; background: var(--bg3); border-radius: var(--radius);
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.3px;
+  border-left: 3px solid var(--border);
+}
+.save-ab {
+  color: var(--text2); font-family: var(--mono-font); font-size: 10px;
+  min-width: 18px; text-align: center;
+}
+.save-val {
+  color: var(--text); font-family: var(--mono-font); font-size: 11px; font-weight: 600;
+}
+.save-chip.proficient {
+  border-left-color: var(--gold);
+}
+
+/* === Skills Grid === */
+.char-skills-details {
+  padding: 4px 0;
+}
+.skills-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px;
+}
+.skill-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px 6px; font-size: 11px; border-radius: 3px;
+  border-left: 3px solid transparent;
+}
+.skill-name {
+  color: var(--text); flex: 1; text-align: left;
+}
+.skill-ab {
+  color: var(--text2); font-family: var(--mono-font); font-size: 9px;
+  margin-right: 4px; text-transform: uppercase;
+}
+.skill-mod {
+  color: var(--text); font-family: var(--mono-font); font-size: 11px; font-weight: 600;
+  min-width: 22px; text-align: right;
+}
+.skill-row.proficient {
+  border-left-color: var(--accent2);
+}
+.skill-row.expertise {
+  border-left-color: var(--gold);
+}
+.skill-row.expertise .skill-name::after {
+  content: ' \2605'; color: var(--gold); font-size: 9px;
+}
+
+/* === Hit Dice & Status === */
+.char-hd-section {
+  padding: 4px 0;
+}
+.hd-info {
+  font-family: var(--mono-font); font-size: 11px; color: var(--text);
+}
+.exhaustion-warn {
+  font-size: 10px; font-weight: 600; color: var(--danger);
+  padding: 2px 0;
+}
+
+/* === Languages === */
+.char-lang-section {
+  padding: 4px 0;
+}
+.lang-tags {
+  display: flex; flex-wrap: wrap; gap: 3px;
+}
+.lang-tag {
+  display: inline-block; padding: 1px 6px;
+  background: var(--bg3); border-radius: var(--radius);
+  font-size: 10px; color: var(--text);
+}
+
+/* === Feats === */
+.char-feats-section {
+  padding: 4px 0;
+}
+.feat-item {
+  font-size: 11px; padding: 2px 6px; color: var(--text);
+}
+.feat-item::before {
+  content: '\2605 '; color: var(--gold); font-size: 10px;
+}
+
+/* === Senses === */
+.char-senses-section {
+  padding: 4px 0;
+}
+.senses-special {
+  font-size: 11px; color: var(--text);
+}

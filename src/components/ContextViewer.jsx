@@ -1,12 +1,45 @@
 import { useState, useMemo } from 'react';
 import { useGame } from '../context/GameContext';
 import { buildSystemPrompt, compressStateForContext, estimateTokenCount } from '../services/ai-prompt';
+import {
+  AGENT_IDS, AGENT_SPECS, getAgentTraces, getAgentMetrics, clearAgentTraces,
+  getWorldPulse, getLastQualityCue, getAtmosphereAnchor, getLastFactCheck,
+} from '../services/agents';
 
 export default function ContextViewer({ onClose }) {
   const { state, dispatch } = useGame();
   const [editingMemory, setEditingMemory] = useState(null);
   const [memoryText, setMemoryText] = useState('');
   const [activeTab, setActiveTab] = useState('context');
+  const [traceFilter, setTraceFilter] = useState('all');
+  const [traceVersion, setTraceVersion] = useState(0);
+  const [copiedDiag, setCopiedDiag] = useState(false);
+  const traces = useMemo(() => {
+    void activeTab;
+    void state.turn;
+    void traceVersion;
+    return getAgentTraces().slice().reverse();
+  }, [activeTab, state.turn, traceVersion]);
+  const filteredTraces = useMemo(() => traces.filter(t => {
+    if (traceFilter === 'all') return true;
+    if (traceFilter === 'fallbacks') return t.status !== 'ok';
+    return t.phase === traceFilter;
+  }), [traces, traceFilter]);
+  const groupedTurns = useMemo(() => {
+    const map = new Map();
+    for (const t of filteredTraces) {
+      const key = t.turn || 0;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(t);
+    }
+    return [...map.entries()];
+  }, [filteredTraces]);
+  const agentMetrics = useMemo(() => {
+    void activeTab;
+    void state.turn;
+    void traceVersion;
+    return getAgentMetrics();
+  }, [activeTab, state.turn, traceVersion]);
 
   const contextData = useMemo(() => {
     const compressed = compressStateForContext(state);
@@ -54,6 +87,7 @@ export default function ContextViewer({ onClose }) {
           <button className={`context-tab ${activeTab === 'context' ? 'active' : ''}`} onClick={() => setActiveTab('context')}>AI Context</button>
           <button className={`context-tab ${activeTab === 'memory' ? 'active' : ''}`} onClick={() => setActiveTab('memory')}>NPC Memory ({memoryEntries.length})</button>
           <button className={`context-tab ${activeTab === 'rules' ? 'active' : ''}`} onClick={() => setActiveTab('rules')}>Established Rules</button>
+          <button className={`context-tab ${activeTab === 'agents' ? 'active' : ''}`} onClick={() => setActiveTab('agents')}>Agent Council ({traces.length})</button>
         </div>
 
         <div className="context-content">
@@ -147,6 +181,106 @@ export default function ContextViewer({ onClose }) {
                   <span className="context-rule-turn">T{rule.establishedTurn}</span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {activeTab === 'agents' && (
+            <div className="context-preview">
+              <div className="context-telemetry-grid" style={{ marginBottom: 6 }}>
+                <div className="context-telemetry-pill">
+                  <span>Fact Check</span>
+                  <strong>
+                    {!getLastFactCheck() ? 'Pending'
+                      : getLastFactCheck().severity === 'none' ? '✓ Verified'
+                        : `⚠ ${getLastFactCheck().severity}`}
+                  </strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>Prose Critic</span>
+                  <strong>{getLastQualityCue() ? `Score ${getLastQualityCue().score}/10` : 'Clean'}</strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>World Pulse</span>
+                  <strong>{getWorldPulse()?.rumor ? 'Rumor active' : 'Quiet'}</strong>
+                </div>
+                <div className="context-telemetry-pill">
+                  <span>Atmosphere</span>
+                  <strong>{getAtmosphereAnchor()?.ambientTrack || 'Auto'}</strong>
+                </div>
+              </div>
+              <div className="context-telemetry-grid">
+                {AGENT_IDS.map(id => {
+                  const m = agentMetrics[id] || { calls: 0, ok: 0, fallbacks: 0, avgMs: 0, tokens: 0 };
+                  return (
+                    <div key={id} className="context-telemetry-pill">
+                      <span>{AGENT_SPECS[id].shortLabel}</span>
+                      <strong>{m.calls === 0 ? 'Idle' : `${m.ok}/${m.calls} ok · ${m.avgMs}ms`}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '6px 0' }}>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {[['all', 'All'], ['pre', 'Pre'], ['post', 'Post'], ['interactive', 'Interactive'], ['fallbacks', 'Fallbacks']].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`btn-tiny ${traceFilter === id ? 'active' : ''}`}
+                      onClick={() => setTraceFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn-tiny"
+                  onClick={() => {
+                    const dump = {
+                      metrics: agentMetrics,
+                      factCheck: getLastFactCheck(),
+                      qualityCue: getLastQualityCue(),
+                      worldPulse: getWorldPulse(),
+                      atmosphere: getAtmosphereAnchor(),
+                      traces,
+                    };
+                    navigator.clipboard?.writeText(JSON.stringify(dump, null, 2)).catch(() => {});
+                    setCopiedDiag(true);
+                    setTimeout(() => setCopiedDiag(false), 1800);
+                  }}
+                >
+                  {copiedDiag ? 'Copied!' : 'Copy JSON'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-tiny"
+                  onClick={() => { clearAgentTraces(); setTraceVersion(v => v + 1); }}
+                >
+                  Clear traces
+                </button>
+              </div>
+              {groupedTurns.length === 0 ? (
+                <div className="context-empty">No matching specialist traces yet.</div>
+              ) : (
+                groupedTurns.map(([turnNum, items]) => (
+                  <div key={turnNum} style={{ marginBottom: 8 }}>
+                    <small style={{ display: 'block', opacity: 0.72, marginBottom: 3 }}>
+                      Turn {turnNum} · {items.length} micro-chat{items.length === 1 ? '' : 's'}
+                    </small>
+                    {items.map(t => (
+                      <details key={t.id} style={{ marginBottom: 4 }}>
+                        <summary className="context-section-title">
+                          {AGENT_SPECS[t.agentId]?.shortLabel || t.agentId}{t.entity ? ` (${t.entity})` : ''} · {t.status} · {t.durationMs}ms{t.provider ? ` (${t.provider})` : ''}
+                        </summary>
+                        <pre className="context-pre">
+                          {t.brief || t.error || '(no summary)'}
+                          {t.model ? `\nmodel: ${t.model} · tokens: ${t.tokens || 0}` : ''}
+                        </pre>
+                      </details>
+                    ))}
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>

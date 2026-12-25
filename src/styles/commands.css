@@ -1,0 +1,89 @@
+/* === Slash Command Palette === */
+.slash-palette {
+  position: absolute; bottom: 100%; left: 0; right: 0;
+  margin-bottom: 6px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 -4px 20px rgba(43,36,30,0.4); z-index: 30;
+  max-height: 260px; overflow-y: auto;
+}
+.slash-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px; cursor: pointer; transition: all var(--transition);
+  font-size: var(--font-sm); color: var(--text2);
+}
+.slash-item:hover, .slash-item.selected {
+  background: var(--bg3); color: var(--text);
+}
+.slash-cmd {
+  font-family: var(--mono-font); font-weight: 600; color: var(--gold);
+  min-width: 100px;
+}
+.slash-desc { flex: 1; }
+.slash-hint {
+  font-size: 11px; color: var(--text2); font-family: var(--mono-font);
+}
+
+/* === Command Area === */
+.command-area {
+  padding: 10px 16px; border-top: 1px solid var(--border);
+  background: var(--bg2); flex-shrink: 0; position: relative;
+}
+.input-row { display: flex; align-items: center; gap: 6px; }
+.undo-mini-btn {
+  background: none; border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text2); cursor: pointer; font-size: 14px; padding: 6px 8px;
+  line-height: 1; transition: all var(--transition); flex-shrink: 0;
+}
+.undo-mini-btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.undo-mini-btn:disabled { opacity: 0.2; cursor: default; }
+.command-input {
+  flex: 1; padding: 11px 14px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font-size: var(--font-md); font-family: var(--ui-font);
+  transition: border-color var(--transition);
+}
+.command-input:focus { outline: none; border-color: var(--gold); }
+.command-input:disabled { opacity: 0.4; }
+.command-input::placeholder { color: var(--text2); font-style: italic; }
+
+.btn-submit {
+  width: 36px; height: 36px; flex-shrink: 0;
+  background: var(--gold); color: #000; border: none;
+  border-radius: 50%; font-size: 16px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity var(--transition);
+}
+.btn-submit:hover { opacity: 0.85; }
+.btn-submit:disabled { opacity: 0.2; cursor: not-allowed; }
+
+.btn-stop {
+  width: 36px; height: 36px; flex-shrink: 0;
+  background: var(--danger); color: #fff; border: none;
+  border-radius: 50%; font-size: 12px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all var(--transition); animation: pulse 1.2s infinite;
+}
+.btn-stop:hover { filter: brightness(1.2); }
+
+/* === Buttons === */
+.btn-primary {
+  padding: 12px 24px;
+  background: var(--gold); color: #000; border: none;
+  border-radius: var(--radius); font-size: var(--font-md); font-weight: 700;
+  cursor: pointer; transition: all var(--transition); letter-spacing: 0.3px;
+}
+.btn-primary:hover { filter: brightness(1.1); }
+.btn-primary:disabled { opacity: 0.3; cursor: not-allowed; }
+.btn-ghost {
+  padding: 8px 16px; background: none; border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text); cursor: pointer;
+  font-size: var(--font-md); transition: all var(--transition);
+}
+.btn-ghost:hover { background: var(--bg3); border-color: var(--text2); }
+.btn-tiny {
+  padding: 3px 8px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 3px; color: var(--text2); cursor: pointer; font-size: 11px;
+  transition: all var(--transition);
+}
+.btn-tiny:hover { border-color: var(--gold); color: var(--gold); }
+.btn-tiny.danger:hover { border-color: var(--danger); color: var(--danger); }

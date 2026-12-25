@@ -2,6 +2,15 @@ import { analyzeStoryMomentum } from '../services/action-choices';
 import { createCombatEnemy } from '../services/tactical-open';
 import { pickCreativeThreat, pickQbnStorylet } from './story-deck';
 
+const HOSTILE_ACTION_RE = /\b(attack|fight|strike|slash|stab|ambush|raid|break into|steal|pickpocket|confront|challenge|duel|charge|kill|shoot|cast\b.*\bat)\b/i;
+const CALM_ACTION_RE = /\b(wake|woke|waking|get up|got up|rise|stretch|yawn|sleep|nap|rest|camp|relax|chill|sit|lie down|eat|drink|breakfast|lunch|dinner|supper|tea|coffee|ale|bath|bathe|wash|soak|groom|read|journal|write|talk|chat|speak|greet|ask|listen|browse|shop|buy|sell|cook|brew|wait|stay|pause|look around|look out|take in|breathe|pet|cuddle|snuggle|hug|kiss|smile|wave|nod|dress|get dressed)\b/i;
+
+export function isCalmAction(action = '') {
+  const text = String(action || '').trim();
+  if (!text || HOSTILE_ACTION_RE.test(text)) return false;
+  return CALM_ACTION_RE.test(text);
+}
+
 /**
  * Pre-Turn Fate & Chance Director.
  * Combines QBN Storylets, Mythic GME 2e Chaos Factor, RimWorld Adaptation scaling,
@@ -29,6 +38,10 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
     return null;
   }
 
+  if (isCalmAction(action)) return null;
+
+  const storyStyle = state.combatStyle === 'story';
+  const safePlace = danger <= 1 || biome === 'town';
   const isTravel = /\b(travel|head|go|journey|walk|ride|depart|leave|enter|visit)\b/i.test(String(action || ''));
   const roll = random();
   const chaosRoll = Math.floor(random() * 10) + 1;
@@ -40,27 +53,32 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
       return {
         kind: 'rumor',
         revealNode: unseen.name,
-        brief: `BREAK STAGNATION: A traveler or clue breaks the quiet with an urgent rumor pointing toward "${unseen.name}" (${unseen.summary}).`,
+        brief: `GENTLE SCENE SHIFT: A passing detail or traveler mentions an optional rumor pointing toward "${unseen.name}" (${unseen.summary}). The player may follow it or ignore it.`,
       };
     }
+    if (storyStyle && safePlace) return null;
     const vignette = pickQbnStorylet(state, biome, {
       faction: node?.faction || state.factions?.[0]?.name,
       place: unseen?.name || location,
     }, random);
     return {
       kind: 'escalation',
-      brief: `BREAK STAGNATION: Introduce this immediate scene-changing event right now: ${vignette.text}`,
+      brief: `GENTLE SCENE SHIFT: Offer one grounded, optional detail or passing rumor the player can engage with or ignore (never an unprovoked attack or forced crisis): ${vignette.text}`,
     };
   }
 
+  if (storyStyle && safePlace && !isTravel) return null;
+
   const dread = state.fate?.dread ?? 0;
-  const eventChance = isTravel ? 0.58 : Math.min(0.62, 0.22 + danger * 0.04 + (chaosTriggered ? 0.08 : 0) + (dread >= 3 ? 0.14 : 0));
+  const eventChance = storyStyle
+    ? (isTravel ? 0.24 : 0.12)
+    : (isTravel ? 0.58 : Math.min(0.62, 0.22 + danger * 0.04 + (chaosTriggered ? 0.08 : 0) + (dread >= 3 ? 0.14 : 0)));
   if (turn < 1 || roll > eventChance) return null;
 
   const subRoll = random();
 
   // 0. Spend accumulated Director Dread (>= 3) to unleash a visible Dread complication or ambush!
-  if (dread >= 3 && subRoll < 0.35) {
+  if (!storyStyle && dread >= 3 && subRoll < 0.35) {
     const threat = pickCreativeThreat(biome, random);
     const baseHp = 22 + (state.level || 1) * 7 + danger * 5;
     const enemyHp = Math.max(15, Math.round(baseHp * adaptation));
@@ -87,7 +105,7 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
           }, state.level || 1, random),
         ],
       },
-      brief: `DREAD ESCALATION (Director spent 2 Dread): Mounting tension snaps! ${threat.enemyName} ambushes with a twisted "${threat.name}" tactic (${threat.intent}).`,
+      brief: `DREAD ESCALATION (Director spent 2 Dread): Mounting tension surfaces! ${threat.enemyName} appears with a "${threat.name}" tactic (${threat.intent}). Telegraph the threat first with a clear chance to avoid, talk, or walk away.`,
     };
   }
 
@@ -117,7 +135,7 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
   }
 
   // 3. Creative Threat / Encounter scaled by RimWorld Adaptation Factor
-  if ((danger >= 2 || isTravel) && subRoll < 0.72) {
+  if (!storyStyle && (danger >= 2 || isTravel) && subRoll < 0.72) {
     const threat = pickCreativeThreat(biome, random);
     const baseHp = 18 + (state.level || 1) * 7 + danger * 4;
     const enemyHp = Math.max(12, Math.round(baseHp * adaptation));
@@ -143,7 +161,7 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
           }, state.level || 1, random),
         ],
       },
-      brief: `CHANCE ENCOUNTER${chaosTriggered ? ' [CHAOS SCENE]' : ''}: ${threat.enemyName} confronts the player! Special creative trait — "${threat.name}": ${threat.intent}. Keep it open so the player can fight, trick, bargain, or play with the effect.`,
+      brief: `CHANCE ENCOUNTER${chaosTriggered ? ' [CHAOS SCENE]' : ''}: ${threat.enemyName} crosses the player's path! Special creative trait — "${threat.name}": ${threat.intent}. Telegraph the threat first with a clear chance to avoid, talk, or walk away.`,
     };
   }
 

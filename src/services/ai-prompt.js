@@ -8,6 +8,10 @@ import { STATE_DELIMITER } from './ai-adapters';
 import { getActiveTransformationSummary } from './transformations';
 import { summarizeZoneChemistry } from './zone-chemistry';
 import { getSignatureTraits } from './social-duel';
+import { isCalmAction } from '../engine/director';
+import { inferWeaponMastery } from './srd52';
+import { summarizeSeasonalArcForPrompt } from '../engine/seasonal-arcs';
+import { summarizeOffersForPrompt } from '../model/world/offers.js';
 
 const CLASS_DISCOVERY_LENS = {
   Mage: 'Arcane wards, ley-line drift, rune geometry, and unstable spell residue.',
@@ -104,13 +108,13 @@ export function compressWorldState(state, { compactForTurn = false } = {}) {
 }
 
 const VERBOSITY_RULES = {
-  classic: 'Maximum 2 terse sentences. Pure action and consequence.',
-  enhanced: 'Write 2–4 crisp, vivid sentences. Focus on action, dialogue, and sensory consequence—no repetitive weather filler.',
-  literary: 'Write 4–6 richly textured sentences with strong character voice and atmosphere.',
+  classic: 'Write one compact paragraph of 3-5 sentences.',
+  enhanced: 'Write 3-5 short paragraphs (160-240 words for a substantial scene). Give dialogue room, show physical reactions, and stop at one meaningful decision. Simple questions can be brief.',
+  literary: 'Write 5-7 paragraphs (260-400 words) with distinct voices, tactile details and a clear cause for each consequence.',
 };
 
 const MOOD_RULES = {
-  epic: 'High-stakes adventure, bold contrasts, memorable voices.',
+  epic: 'Grounded fantasy adventure with room to breathe—quiet everyday moments alongside earned danger when sought out.',
   grim: 'Harsh, dangerous, scarce resources, sharp consequences.',
   lighthearted: 'Playful, witty, mischievous twists alongside real danger.',
   tense: 'Urgent, suspenseful, every shadow and delay matters.',
@@ -139,7 +143,7 @@ export function buildFrozenSystemPrefix(story, character, state = {}) {
   return [
     `[ROLE]
 ${story?.startPrompt || 'You are the Game Master for an open-world, random-chance fantasy & magitek sandbox RPG.'}
-Never break character or mention being an AI. Never narrate the player's inner feelings or force their decisions—describe what happens around them.`,
+Never break character or mention being an AI. Show involuntary physical reactions and immediate perceptions in second person. Leave choices, opinions and speech to the player.`,
 
     `[ADULT CONTENT — 18+ UNCENSORED FURRY D&D CAMPAIGN]
 - This is an adults-only (18+) uncensored anthropomorphic & fantasy D&D campaign. All characters are consenting adults.
@@ -149,17 +153,26 @@ Never break character or mention being an AI. Never narrate the player's inner f
 
     `[UNPREDICTABLE CHRONICLE & LIVING OPEN WORLD]
 - This is an open, random-chance world anchored in Aurelia Crossing (an isekai MMORPG guild hub) with diverse reachable regions including wild frontier woods, dungeons, coastal ports, fey glades, and the distant futuristic sci-fi arcology Helios-9.
-- There is no rigid script. Goals can pivot, allies can double-cross, strange hexes can alter the player's body, and failure creates fresh situations (capture, transformation, debt, exile) rather than dead ends.
+- Follow the player's priorities. On failure choose a proportionate consequence directly related to the risk. An unanswered question, lost time, or a suspicious glance is often enough.
 - Difficulty: ${difficulty} (${DIFFICULTY_RULES[difficulty] || DIFFICULTY_RULES.Medium}). Mood: ${narrativeMood} (${MOOD_RULES[narrativeMood] || MOOD_RULES.epic}).
 - Writing style (${narrativeVerbosity}): ${VERBOSITY_RULES[narrativeVerbosity] || VERBOSITY_RULES.enhanced}`,
 
     ANTI_SLOP_DIRECTIVES,
 
+    `[RELAXED PACING & NO UNPROVOKED ATTACKS]
+- Let quiet scenes stay quiet. Waking up, resting, eating, bathing, chatting, shopping, and walking around safe places stay calm and unhurried.
+- NEVER ambush, attack, rob, kidnap, curse, or force combat on the player out of nowhere — especially right after waking up, resting, arriving, or during ordinary conversation.
+- Do not shove urgent messengers, suspicious traps, or looming threats into every turn. Match the player's energy and let them set the pace.
+- Only bring in danger or hostility when the player knowingly walks into danger, starts a fight, or accepts a risky job — and always telegraph warning signs first with a clear peaceful exit.`,
+
     `[ACTION CHOICES, WORLD FRICTION & KNOWLEDGE GATING]
-- Always supply exactly 3 concrete, forward-moving choices across 3 distinct vectors with 3 DIFFERENT checks (Commit/Confront, Uncover/Leverage, Move/Bargain). Never suggest passive stalling ("look around", "wait", "reconsider").
-- Every turn MUST advance the situation with a concrete consequence, revelation, arrival, or shift in stakes. Never stall or re-describe the same room.
+- Offer three plausible choices grounded in this moment, including a peaceful path. Use free for ordinary speech, gestures and safe movement. Roll only when uncertainty matters.
+- Keep a scene moving by changing one concrete fact: a door opens, an offer is withdrawn, a witness goes quiet. Do not repeatedly stage the same discovery, name someone twice, replay a wound, or reintroduce a ticking object. Begin with the consequence of the last action. Use short paragraphs, clear speakers and varied sentence lengths. Let silence stand. End on an observable detail or an actual line of dialogue. Skip the moral, rhetorical question and summary of the player's agency.
+- NPCs disagree and have ordinary loyalties. Give helpful people a credible motive and a small way to demonstrate it. Let trust build through evidence. Avoid making everyone predatory, possessive or secretly hostile. Preserve the player's attitude without assigning their emotions.
+- Keep one beat per turn. Routine interactions can stay routine. A boatman works his boat. A stranger never recruits, pays, gifts gear or reveals a secret just for being approached. If asked for leads give only local knowledge, with a reason. Separate hearing an offer from accepting it. Only add an active quest on agreement and items on actual acquisition.
+- Build danger through a visible cause, warning, risky decision and consequence on separate turns. No surprise deliveries, instant curses or spontaneous changes. Respect established anatomy. A transformation needs prior exposure and a trigger. Show the hero noticing, checking the unfamiliar sensation, a practical consequence and a chance to respond before the next change.
 - Earned outcomes: Success grants concrete leverage; failure introduces genuine friction, setbacks, or world-clock pressure rather than hand-waving or dead ends.
-- World Friction (NEVER sycophantic): NPCs have their own goals, distrust, prejudices, and hard limits. They do NOT automatically trust strangers, grant unearned favors, or drop vague ungrounded "plot hooks". Every NPC speaks and acts ONLY on facts they personally witnessed, heard locally, or would reasonably know.
+- Grounded NPCs: NPCs are ordinary people with their own routines and loyalties—friendly when treated well, cautious with strangers, never randomly hostile or predatory. They speak and act ONLY on facts they personally witnessed, heard locally, or would reasonably know.
 - Class Discovery Lens (${character?.class || 'Adventurer'}): ${CLASS_DISCOVERY_LENS[character?.class] || 'Notice grounded physical details, leverage, and tactical openings.'}
 - Track the player's body form cleanly. When a lasting physical change occurs, set "characterForm" and "characterAppearance" in the delta; never expose unrevealed curses or unidentified items (refer to them only as "unidentified item").
 - Authoritative dice: A [DICE CHECK] block in the user message is final—narrate its exact outcome without rerolling.
@@ -241,6 +254,7 @@ export function buildVolatileTurnState(character, state = {}) {
     const openObj = (q.objectives || []).find(o => !o.done)?.text || '';
     return openObj ? `${q.title} [${openObj}]` : q.title;
   });
+  const offersLine = summarizeOffersForPrompt(state.worldOffers);
   const equippedIds = new Set(Object.values(equipment || {}).filter(Boolean).map(i => i.id).filter(Boolean));
   const equippedList = Object.entries(equipment || {})
     .filter(([, it]) => Boolean(it))
@@ -252,6 +266,8 @@ export function buildVolatileTurnState(character, state = {}) {
   const recentRolls = (diceHistory || []).slice(-4).map(r =>
     `${r.label || r.kind}: ${r.total}${r.dc ? ` vs DC ${r.dc}` : ''}${r.success === true ? ' success' : r.success === false ? ' failure' : ''}`
   );
+  const mainhandMastery = inferWeaponMastery(equipment?.mainhand);
+  const arcLine = summarizeSeasonalArcForPrompt(state.seasonalArc);
   const hasSpells = (knownSpells || []).length > 0 || Object.values(spellSlots || {}).some(v => v?.max > 0);
   const inCombat = sceneType === 'combat' || Boolean(combat?.active);
 
@@ -268,9 +284,11 @@ export function buildVolatileTurnState(character, state = {}) {
   if (slopNote) volatileScene.push(slopNote);
   if (volatileScene.length > 0) sections.push(`[SCENE ANCHOR]\n- ${volatileScene.join('\n- ')}`);
 
-  if (momentum.stalled || momentum.forbidden.length > 0) {
+  if ((momentum.stalled && !isCalmAction(state._actionQuery) && sceneType !== 'downtime') || momentum.forbidden.length > 0) {
     const mLines = [];
-    if (momentum.stalled) mLines.push(`- CRITICAL STAGNATION ALERT (${momentum.stagnationTurns} turns stalled): Break the loop THIS TURN with an immediate arrival, threat, discovery, or transition.`);
+    if (momentum.stalled && !isCalmAction(state._actionQuery) && sceneType !== 'downtime') {
+      mLines.push(`- PACING NUDGE (${momentum.stagnationTurns} similar turns): Offer one small sensory shift, passing detail, or optional opportunity the player can follow or ignore—never an unprovoked attack, ambush, or forced crisis.`);
+    }
     if (momentum.forbidden.length > 0) mLines.push(`- FORBIDDEN REPEATS (never repeat or rephrase these): ${momentum.forbidden.join(' | ')}.`);
     sections.push(`[STORY MOMENTUM]\n${mLines.join('\n')}`);
   }
@@ -302,10 +320,10 @@ ${chemSummary ? `- Zone Chemistry: ${chemSummary}` : ''}
 - Lv ${state.level || 1} | HP ${character?.hp ?? 10}/${character?.maxHp ?? 10} | AC ${armorClass} (${armorType}${shield ? '+shield' : ''}) | Prof +${proficiencyBonus} | HD ${hitDiceCurrent}/${hitDiceMax} d${getHitDie(character?.class || 'Warrior')}${exhaustion > 0 ? ` | Exh ${exhaustion}` : ''}
 - STR ${s.str || 10} DEX ${s.dex || 10} CON ${s.con || 10} INT ${s.int || 10} WIS ${s.wis || 10} CHA ${s.cha || 10}
 - ${currencyName}: ${resources.gold || 0}, cr: ${state.credits || 0}, rations: ${resources.rations || 0}, torches: ${resources.torches || 0}${fate ? ` | Spark ${fate.spark ?? 1}/3 · Dread ${fate.dread ?? 0}/5` : ''}${strain ? ` | Strain B${strain.body}/M${strain.mind}/H${strain.hex}/S${strain.standing}` : ''}${corruption && (corruption.level > 0 || corruption.churchNotoriety > 0) ? ` | Corruption ${corruption.level}/10 · Church ${corruption.churchNotoriety}/10` : ''}
-- Equipped: ${equippedList.join(', ') || 'none'} | Pack: ${packList.join(', ') || 'empty'}
+- Equipped: ${equippedList.join(', ') || 'none'}${mainhandMastery ? ` | Mastery: ${mainhandMastery.name}` : ''} | Pack: ${packList.join(', ') || 'empty'}
 - Skills: ${(skillProficiencies || []).join(', ') || 'none'}${skillExpertise.length ? ` | Exp: ${skillExpertise.join(', ')}` : ''} | Saves: ${(saveProficiencies || []).join(', ') || 'none'}${featList.length ? ` | Feats: ${featList.join(', ')}` : ''}
 - Day ${day} | Location: ${currentLocation} | Time: ${timeOfDay} | Weather: ${weather} | Turn: ${turn}
-${activeQuests.length ? `- Active Quests: ${activeQuests.join('; ')}` : ''}
+${activeQuests.length ? `- Active Quests: ${activeQuests.join('; ')}` : ''}${offersLine ? `\n- Offers: ${offersLine}` : ''}
 ${conditions.length ? `- Conditions: ${conditions.map(c => `${c.name}(${c.duration}t)`).join(', ')}` : ''}
 ${companions.length ? `- Companions: ${companions.map(c => `${c.name}${c.species || c.coat ? ` [${[c.species, c.coat].filter(Boolean).join(', ')}]` : ''}(bond:${c.bond || 0})`).join(', ')}` : ''}
 ${recentRolls.length ? `- Recent rolls: ${recentRolls.join(' | ')}.` : ''}
@@ -323,7 +341,7 @@ ${canonRules.length ? `- Established World Canon: ${canonRules.join(' | ')}.` : 
 ${grudges.length ? `- Rival Grudges: ${grudges.join(' | ')}.` : ''}`);
 
   sections.push(`[WORLD STATE]
-${worldState || 'Beginning of the journey.'}
+${worldState || 'Beginning of the journey.'}${arcLine ? `\n${arcLine}` : ''}
 ${canonMemory ? `\n[CANON & MEMORY]\n${canonMemory}` : ''}`);
 
   return sections.join('\n\n');

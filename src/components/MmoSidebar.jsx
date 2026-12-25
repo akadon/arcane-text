@@ -1,25 +1,26 @@
+import { useState, useEffect } from 'react';
+import { heroIsFeral, namePatch } from '../services/hero-continuity.js';
 import { useGame } from '../context/GameContext';
 import { characterPortraitSignature } from '../services/media';
 import { useMediaSrc } from '../hooks/useMediaSrc';
+import { Store } from '../services/storage';
 
-const TYPE_ICON = {
-  weapon: '⚔', armor: '🛡', consumable: '🧪', quest: '📜', misc: '✦',
-};
-
-function itemIcon(item) {
-  if (!item) return '·';
-  if (item.identified === false) return '❔';
-  if (item.category === 'shield') return '🛡';
-  if (item.category === 'ring') return '💍';
-  if (item.category === 'amulet') return '📿';
-  return TYPE_ICON[item.type] || TYPE_ICON[item.category] || '✦';
-}
-
-export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = null }) {
+export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = null, onRetryArt = null }) {
   const { state, dispatch } = useGame();
+  const [persistStatus, setPersistStatus] = useState(() => Store.lastPersistStatus || { state: 'idle' });
+  const [agentActivity, setAgentActivity] = useState(null);
+  useEffect(() => {
+    const onStatus = (e) => setPersistStatus(e.detail || { state: 'idle' });
+    const onAgent = (e) => setAgentActivity(e.detail?.label ? e.detail : null);
+    window.addEventListener('arcane-persist-status', onStatus);
+    window.addEventListener('arcane-agent-activity', onAgent);
+    return () => {
+      window.removeEventListener('arcane-persist-status', onStatus);
+      window.removeEventListener('arcane-agent-activity', onAgent);
+    };
+  }, []);
   const character = state.character || {};
   const resources = state.resources || {};
-  const inventory = state.inventory || [];
   const hpPct = Math.max(0, Math.min(100, ((character.hp || 0) / Math.max(1, character.maxHp || 1)) * 100));
   const xpNext = Math.max(1, (state.level || 1) * 100);
   const xpPct = Math.max(0, Math.min(100, ((state.xp || 0) / xpNext) * 100));
@@ -27,7 +28,11 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const portraitStale = Boolean(rawPortrait && state.characterPortrait?.promptSignature !== characterPortraitSignature(character, state.bodyAnatomy));
   const portraitFormMismatch = Boolean(
     portraitStale
-    && String(state.characterPortrait?.form || 'Baseline').toLowerCase() !== String(character.form || 'Baseline').toLowerCase(),
+    && (
+      heroIsFeral(character)
+      || String(state.characterPortrait?.promptSignature || '').includes('quadruped-v2')
+      || String(state.characterPortrait?.form || 'Baseline').toLowerCase() !== String(character.form || 'Baseline').toLowerCase()
+    ),
   );
   const portrait = portraitFormMismatch ? '' : rawPortrait;
   const portraitFallback = (character.name || '✦').slice(0, 1).toUpperCase();
@@ -36,12 +41,6 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const curses = (state.curses || []).filter(c => !c.removed);
   const form = String(character.form || '').trim();
   const transformedForm = form && !/^(human|original|normal|true|mortal)$/i.test(form) ? form : '';
-  const quickItems = inventory
-    .filter(item => item.identified !== false && (
-      item.type === 'consumable' || item.stats?.healing > 0 || item.charges || item.spells?.length > 0
-    ))
-    .slice(0, 4);
-
   const topClock = (state.worldClocks || []).find(c => c.progress > 0 && c.progress < c.max) || (state.worldClocks || [])[0] || null;
 
   const actions = [
@@ -54,14 +53,6 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
     { label: 'Shop', onClick: () => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'shop' } })) },
     { label: 'Save', onClick: () => dispatch('SET_MODAL', 'save') },
   ];
-
-  const handleQuickItem = (item) => {
-    if (item.type === 'consumable' || item.stats?.healing > 0) {
-      window.dispatchEvent(new CustomEvent('arcane-use-item', { detail: { itemId: item.id } }));
-    } else {
-      openPanel('pack');
-    }
-  };
 
   return (
     <aside className="mmo-sidebar" aria-label="Character, status and actions">
@@ -92,6 +83,14 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         )}
       </div>
 
+      {agentActivity?.label && (
+        <div className="art-progress-pill" role="status" aria-live="polite">
+          <div className="art-progress-head">
+            <span>🧠 {agentActivity.label}</span>
+          </div>
+        </div>
+      )}
+
       {artStatus?.active && (
         <div className="art-progress-pill" role="status" aria-live="polite">
           <div className="art-progress-head">
@@ -109,6 +108,30 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
             <i style={{ width: `${Math.max(5, Math.min(100, artStatus.pct || 0))}%` }} />
           </div>
         </div>
+      )}
+
+      {artStatus?.failed && !artStatus.active && (
+        <div className="art-progress-pill art-failed" role="status" aria-live="polite">
+          <div className="art-progress-head">
+            <span>⚠ Art offline · {artStatus.kind}</span>
+            {onRetryArt && (
+              <button type="button" className="btn-tiny" onClick={() => onRetryArt({ keepSeed: true })} title="Retry local image render">
+                Retry
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(persistStatus?.state === 'compact_only' || persistStatus?.state === 'degraded') && (
+        <button
+          type="button"
+          className="persist-status-pill"
+          onClick={() => dispatch('SET_MODAL', 'save')}
+          title={persistStatus.detail || 'Open Save slots to protect your chronicle'}
+        >
+          ⚠ {persistStatus.state === 'compact_only' ? 'Mirroring full save…' : 'Recent pages only · Save'}
+        </button>
       )}
 
       <div className="mmo-scene-strip" title={location}>
@@ -145,25 +168,31 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         <span title="Ammunition">Ammo <b>{resources.ammo || 0}</b></span>
       </div>
 
-      {quickItems.length > 0 && (
-        <div className="mmo-section">
-          <div className="mmo-section-head">
-            <span>Quick Use</span>
-            <button onClick={() => openPanel('pack')}>All {inventory.length}</button>
-          </div>
-          <div className="mmo-quick-grid">
-            {quickItems.map(item => (
-              <button key={item.id} className="mmo-quick-item" onClick={() => handleQuickItem(item)} title={item.name}>
-                <span className="mmo-item-icon">{itemIcon(item)}</span>
-                <span>{item.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <details className="hero-edit preference-fold">
+        <summary>Edit character</summary>
+        <form key={character.name} onSubmit={event => {
+          event.preventDefault();
+          const name = new FormData(event.currentTarget).get('name').trim();
+          if (!name || state.loading) return;
+          dispatch('UPDATE_CHARACTER', { ...namePatch(character, name), identityVersion: 1 });
+          event.currentTarget.closest('details').open = false;
+        }}>
+          <label>Current name<input name="name" defaultValue={character.name} maxLength={36} required /></label>
+          {character.formerNames?.length > 0 && <small>Formerly {character.formerNames.join(', ')}</small>}
+          <button type="submit" className="btn-tiny" disabled={state.loading}>Save name</button>
+        </form>
+        <label>Body in illustrations
+          <select value={character.bodyPreference || 'auto'} disabled={state.loading}
+            onChange={event => dispatch('UPDATE_CHARACTER', { bodyPreference: event.target.value })}>
+            <option value="auto">Follow story</option>
+            <option value="feral">Four-legged</option>
+            <option value="upright">Upright</option>
+          </select>
+        </label>
+      </details>
 
-      <div className="mmo-section">
-        <div className="mmo-section-head"><span>Actions</span></div>
+      <details className="preference-fold hero-tools">
+        <summary>Character &amp; gear</summary>
         <div className="mmo-action-grid four-col">
           {actions.map(action => (
             <button key={action.label} className="mmo-action-btn" onClick={action.onClick} title={`${action.label} (${action.key})`}>
@@ -179,7 +208,7 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
             </button>
           ))}
         </div>
-      </div>
+      </details>
 
       {topClock && (
         <button type="button" className="mmo-clock-pulse" onClick={() => openPanel('chronicle')}>

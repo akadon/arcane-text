@@ -1,0 +1,93 @@
+/* === 18+ consent gate === */
+.content-gate {
+  position: fixed; inset: 0; z-index: 1200;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(43,36,30, 0.93); backdrop-filter: blur(8px);
+  padding: 18px;
+}
+.content-gate-card {
+  width: min(620px, 96vw); max-height: 92vh; overflow-y: auto;
+  padding: 26px; border: 1px solid rgba(158,118,44,0.55); border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(158,118,44,0.12), transparent 65%), var(--bg2);
+  box-shadow: 0 24px 80px rgba(43,36,30,0.7);
+}
+.content-gate-card h2 { margin: 8px 0 12px; color: var(--gold); font-size: 26px; }
+.content-gate-card p { color: var(--text); line-height: 1.6; margin: 8px 0; }
+.content-gate-small { color: var(--text2); font-size: 12px; line-height: 1.5; }
+.content-gate-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 4px 10px; border: 1px solid #b05656; border-radius: 999px;
+  color: #a34a4a; font-weight: 800; font-size: 12px; letter-spacing: 1px;
+}
+.content-gate-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.content-gate-denied { margin-top: 18px; color: #a34a4a; font-weight: 700; }
+.topbar-adult {
+  padding: 2px 7px; border: 1px solid #b05656; border-radius: 999px;
+  color: #a34a4a; font-size: 10px; font-weight: 800; letter-spacing: 0.6px;
+}
+.setup-adult-note { margin-top: 6px; }
+
+/* === Single-Screen Character Forge === */
+.forge-screen { padding-bottom: 32px; }
+.forge-panel {
+  width: min(880px, 96vw) !important;
+  max-width: 880px !important;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.forge-top-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.forge-rand-btn { border-color: rgba(158,118,44,0.45) !important; color: var(--gold) !important; }
+.forge-identity-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 12px; align-items: end; }
+.forge-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.forge-sex-row { gap: 6px; }
+.forge-section { display: flex; flex-direction: column; gap: 8px; }
+.forge-pill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 7px; }
+.forge-race-pill {
+  padding: 9px 10px !important; text-align: left; display: flex; flex-direction: column; gap: 2px;
+}
+.forge-race-pill strong { font-size: 13px; color: var(--text); }
+.forge-race-pill span { font-size: 11px; color: var(--text2); }
+.forge-class-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.forge-class-card { padding: 10px !important; align-items: flex-start !important; }
+.forge-bg-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.forge-bg-pill { padding: 8px 10px !important; display: flex; flex-direction: column; gap: 3px; text-align: left; }
+.forge-bg-pill strong { font-size: 12px; color: var(--text); }
+.forge-bg-pill .bg-items { font-size: 11px; color: var(--text2); }
+.forge-details {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  background: rgba(43,36,30,0.18);
+}
+.forge-details-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  cursor: pointer; color: var(--gold); font-size: 13px; font-weight: 600;
+}
+.forge-summary-stats { color: var(--text2); font-size: 11.5px; font-family: var(--mono-font); font-weight: 400; }
+.forge-details-body { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.forge-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding-top: 8px; border-top: 1px solid var(--border);
+}
+@media (max-width: 760px) {
+  .forge-identity-row, .forge-class-grid, .forge-bg-grid { grid-template-columns: 1fr; }
+}
+
+/* === Main 3-Pane Open-World Layout === */
+.mmo-screen { overflow: hidden; min-height: 0; }
+.mmo-grid {
+  flex: 1; min-height: 0; display: grid; gap: 10px; padding: 10px;
+  grid-template-columns: minmax(265px, 300px) minmax(0, 1.15fr) minmax(0, 0.95fr);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 22% 10%, rgba(158,118,44,0.045), transparent 55%),
+    var(--bg);
+}
+.mmo-sidebar, .mmo-chat-pane, .mmo-map-pane {
+  border: 1px solid var(--border); border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.02), transparent 40%), var(--bg2);
+  box-shadow: inset 0 0 30px rgba(43,36,30,0.16);
+  min-width: 0; min-height: 0;
+}
+.mmo-sidebar { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.mmo-chat-pane { display: flex; flex-direction: column; overflow: hidden; }
+.mmo-chat-pane .narrative-display { flex: 1; min-height: 0; padding: 20px 26px; }
+.mmo-chat-pane .command-area { padding: 6px 10px 10px; }
+.mmo-map-pane { display: flex; flex-direction: column; overflow: hidden; }

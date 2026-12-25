@@ -1,0 +1,221 @@
+/* Hub Board Modal & Economy */
+.hub-board-modal { max-width: 620px; width: 94vw; }
+.hub-board-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.hub-rank-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(232,185,49,0.1);
+  border: 1px solid var(--border-gold);
+  font-size: 0.8rem;
+}
+.hub-exchange-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(74,138,158,0.08);
+  border: 1px solid rgba(74,138,158,0.28);
+  font-size: 0.78rem;
+}
+.hub-exchange-actions { display: flex; gap: 6px; }
+.hub-section-title { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); margin: 2px 0; }
+.hub-list,
+.hub-contracts,
+.hub-sims { display: flex; flex-direction: column; gap: 8px; }
+.hub-card,
+.hub-contract-card,
+.hub-sim-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.hub-contract-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-contract-head span,
+.hub-sim-deed,
+.hub-card p { margin: 2px 0 0; font-size: 0.72rem; color: var(--text-dim); }
+.hub-rank-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(232,185,49,0.16);
+  color: var(--gold-bright);
+  font-size: 0.65rem;
+}
+
+/* Atlas Zone State, White Checks, Pointcrawl Routes & Narrative Fork / Passive Aside */
+.map-zone-status,
+.map-white-checks { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.map-zone-pill,
+.map-zone-badge,
+.map-check-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  background: rgba(74,138,158,0.1);
+  border: 1px solid rgba(74,138,158,0.28);
+  color: var(--text);
+}
+.map-check-pill,
+.map-pin-whitecheck {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  background: rgba(158,118,44,0.14);
+  border: 1px solid rgba(158,118,44,0.35);
+  color: var(--gold-bright);
+  margin: 4px 0;
+}
+.map-pin-travel-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.map-pin-travel-alt {
+  border-color: rgba(158,118,44,0.45);
+  color: var(--gold-bright);
+}
+.map-sim-dot {
+  fill: #38bdf8;
+  stroke: #0f172a;
+  stroke-width: 1px;
+  opacity: 0.85;
+}
+.narrative-passive-aside {
+  margin: 6px 0 2px;
+  padding: 5px 10px;
+  border-left: 2px solid #34d399;
+  background: rgba(52,211,153,0.08);
+  font-size: 0.78rem;
+  color: #a7f3d0;
+  border-radius: 0 6px 6px 0;
+}
+.narrative-fork-btn {
+  opacity: 0.65;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.narrative-fork-btn:hover { opacity: 1; border-color: var(--border-gold); color: var(--gold-bright); }
+.narrative-load-earlier { display: block; margin: 4px auto 10px; }
+
+/* Salvage & Forge + ContextViewer Telemetry */
+.inv-shards-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+}
+.inv-salvage-btn { color: #a34a4a; border-color: rgba(163,74,74,0.35); }
+.inv-forge-btn { color: #93c5fd; border-color: rgba(59,130,246,0.4); }
+.context-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.context-telemetry-pill {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.context-telemetry-pill span { color: var(--text-dim); font-size: 0.66rem; }
+
+/* Mobile WCAG >= 44px touch targets & Light Theme overrides */
+@media (max-width: 760px) {
+  .action-choice,
+  .mmo-story-btn,
+  .topbar-btn,
+  .topbar-hamburger,
+  .cmd-btn,
+  .undo-mini-btn,
+  .voice-input-btn,
+  .btn-submit,
+  .btn-stop,
+  .map-route-chip,
+  .btn-tiny {
+    min-height: 44px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .undo-mini-btn,
+  .voice-input-btn,
+  .topbar-btn,
+  .topbar-hamburger {
+    min-width: 44px;
+  }
+}
+
+[data-theme="light"] .narrative-passive-aside {
+  background: rgba(16,185,129,0.1);
+  color: #4e7a5a;
+}
+[data-theme="light"] .fate-dread-pill { color: #8c3e3e; }
+[data-theme="light"] .fate-spark-pill.ready { color: #8a6622; }
+[data-theme="light"] .fate-bargain-toggle.armed { color: #5a4a80; }
+[data-theme="light"] .combat-intent-chip,
+[data-theme="light"] .combat-intent-badge,
+[data-theme="light"] .combat-fallout-tag,
+[data-theme="light"] .mmo-scene-chips .mmo-condition-chip,
+[data-theme="light"] .mmo-wallet span.low,
+[data-theme="light"] .mmo-chronicle-shift span,
+[data-theme="light"] .morph-flaw,
+[data-theme="light"] .inv-salvage-btn {
+  color: #8c3e3e;
+}
+[data-theme="light"] .morph-boon { color: #4e7a5a; }
+[data-theme="light"] .inv-forge-btn { color: #3a6a8e; }
+[data-theme="light"] .mmo-scene-chips > span,
+[data-theme="light"] .mmo-wallet {
+  background: rgba(120,96,60,0.09);
+  border-color: rgba(120,96,60,0.22);
+}
+[data-theme="light"] .mmo-bar { background: rgba(120,96,60,0.22); }
+[data-theme="light"] .map-pin-card {
+  background: rgba(250,245,232,0.96);
+  box-shadow: 0 10px 28px rgba(58,46,28,0.2);
+}
+[data-theme="light"] .map-pin-badge,
+[data-theme="light"] .map-pin-clocks { color: #8a5a06; }
+[data-theme="light"] .map-pin-npcs { color: #6b21a8; }
+[data-theme="light"] .hub-card,
+[data-theme="light"] .hub-contract-card,
+[data-theme="light"] .hub-sim-row,
+[data-theme="light"] .morph-timeline-card,
+[data-theme="light"] .inv-shards-bar,
+[data-theme="light"] .context-telemetry-pill {
+  background: rgba(255,252,244,0.78);
+}

@@ -37,6 +37,7 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
   const { state, dispatch } = useGame();
   const [heroView, setHeroView] = useState('sheet');
   const [chronicleView, setChronicleView] = useState('threads');
+  const [chronicleQuery, setChronicleQuery] = useState('');
   const [notes, setNotes] = useState(() => loadNotes(state.username));
 
   const invCount = state.inventory?.length || 0;
@@ -101,6 +102,38 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
 
               {chronicleView === 'threads' && (
                 <div className="chronicle-threads">
+                  <input
+                    type="search"
+                    className="chronicle-search-input"
+                    value={chronicleQuery}
+                    onChange={e => setChronicleQuery(e.target.value)}
+                    placeholder="Search past turns, NPCs, or places…"
+                    aria-label="Search chronicle"
+                  />
+                  {chronicleQuery.trim().length >= 2 && (() => {
+                    const q = chronicleQuery.trim().toLowerCase();
+                    const matches = (state.history || [])
+                      .filter(e => e?.type === 'narration' && (
+                        String(e.text || '').toLowerCase().includes(q)
+                        || String(e.sceneMeta?.location || '').toLowerCase().includes(q)
+                      ))
+                      .slice(-8)
+                      .reverse();
+                    return (
+                      <div className="clock-list">
+                        <span className="quest-section-label">Search results ({matches.length})</span>
+                        {matches.length === 0 ? <small>No matching passages.</small> : matches.map((m, idx) => (
+                          <div key={idx} className="clock-card pinned-clue-card">
+                            <div className="clock-card-head">
+                              <small>Day {m.sceneMeta?.day || state.day || 1} · {m.sceneMeta?.location || state.currentLocation}</small>
+                              <button type="button" className="btn-tiny" onClick={() => dispatch('PIN_CLUE', { text: String(m.text || '').slice(0, 220), location: m.sceneMeta?.location || state.currentLocation, day: m.sceneMeta?.day || state.day || 1, turn: m.turn || 0 })}>📌 Pin</button>
+                            </div>
+                            <p>{String(m.text || '').slice(0, 180)}{String(m.text || '').length > 180 ? '…' : ''}</p>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   {(state.timelineBranches || []).length > 0 && (
                     <div className="clock-list">
                       <span className="quest-section-label">Chronicle Timelines ({state.activeBranchId || 'main'})</span>
@@ -118,11 +151,39 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
                                 setTimeout(() => dispatch('SET_TOAST', null), 2400);
                               }}
                             >
-                              {isCurrent ? '✓ Active' : 'Switch'}: {b.label} (T{b.turn})
+                              {isCurrent ? '✓ Active' : !b.snapshot ? 'Needs full save' : 'Switch'}: {b.label} (T{b.turn})
                             </button>
                           );
                         })}
                       </div>
+                    </div>
+                  )}
+                  {(state.worldOffers || []).length > 0 && (
+                    <div className="clock-list">
+                      <span className="quest-section-label">Offers &amp; Promises</span>
+                      {state.worldOffers.slice(-6).reverse().map(offer => (
+                        <div key={offer.id} className="clock-card">
+                          <div className="clock-card-head">
+                            <strong>{offer.title}</strong>
+                            <span>{offer.status}{offer.rewardGold > 0 ? ` · ${offer.rewardGold}gp` : ''}</span>
+                          </div>
+                          {offer.terms && <p>{offer.terms}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(state.pinnedClues || []).length > 0 && (
+                    <div className="clock-list">
+                      <span className="quest-section-label">Pinned Clues ({state.pinnedClues.length})</span>
+                      {state.pinnedClues.slice(0, 8).map(clue => (
+                        <div key={clue.id} className="clock-card pinned-clue-card">
+                          <div className="clock-card-head">
+                            <small>Day {clue.day} · {clue.location}</small>
+                            <button type="button" className="btn-tiny" onClick={() => dispatch('UNPIN_CLUE', clue.id)} aria-label="Unpin clue">✕</button>
+                          </div>
+                          <p>{clue.text}</p>
+                        </div>
+                      ))}
                     </div>
                   )}
                   {(state.vows || []).length > 0 && (

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { lightConfig, textMiddleware } from '../server/text-gateway.mjs';
-import { NARRATOR, GEAR_PATH, UTILITY } from '../src/services/text-providers.js';
+import { NARRATOR, GEAR_PATH, UTILITY, AGENT_PATH } from '../src/services/text-providers.js';
 
 const tip = '/api/text/tip';
 const narrator = NARRATOR.baseUrl;
@@ -97,6 +97,14 @@ await withServer({}, async (send, calls) => {
   assert.equal(calls.length, 1);
 });
 
+await withServer({}, async (send, calls) => {
+  assert.equal((await send(narrator, { ...body, model: UTILITY.model, stream: true })).status, 200);
+  assert.equal(calls[0].url, 'https://api.commandcode.ai/provider/v1/chat/completions');
+  assert.equal(calls[0].headers.Authorization, 'Bearer mock-goat');
+  assert.equal(calls[0].body.stream, true);
+  assert.equal(calls[0].body.model, UTILITY.model);
+});
+
 await withServer({ keys: { openuncensored: 'mock-narrator' }, light: null }, async (send, calls) => {
   assert.equal((await send(tip, { topic: 'combat' })).status, 503);
   assert.equal((await send(GEAR_PATH, {items:[{}]})).status, 503);
@@ -119,4 +127,67 @@ await withServer({ light: lightConfig(lightEnv) }, async (send, calls) => {
   assert.match(calls[1].body.messages[0].content, /potion/);
 });
 
-console.log('Hosted text tests passed. Separate narration, gear and general tips, streaming, errors and access controls.');
+await withServer({}, async (send, calls) => {
+  const agentPayload = {
+    agentId: 'intent',
+    model: UTILITY.model,
+    messages: [{ role: 'user', content: 'Classify: I decline the contract.' }],
+    max_tokens: 180,
+    temperature: 0.2,
+  };
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'evil' })).status, 400);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, max_tokens: 999 })).status, 400);
+  assert.equal((await send(AGENT_PATH, agentPayload, { 'X-Arcane-Text': '' })).status, 403);
+  assert.equal(calls.length, 0);
+  const res = await send(AGENT_PATH, agentPayload);
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.agentId, 'intent');
+  assert.equal(json.provider, 'commandcode');
+  assert.equal(calls[0].url, 'https://api.commandcode.ai/provider/v1/chat/completions');
+  assert.match(calls[0].headers['CommandCode-Session-Id'], /^[a-f\d-]{36}$/);
+  assert.equal(calls[0].body.stream, false);
+  assert.equal(calls[0].body._agentId, undefined);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'relationship_detector', max_tokens: 260 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'cartographer', max_tokens: 240 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'lore_oracle', max_tokens: 550 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'npc_persona', max_tokens: 220 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'rules_adjudicator', max_tokens: 220 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'quest_detective', max_tokens: 240 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'shopkeeper_agent', max_tokens: 220 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'hint_strategist', max_tokens: 260 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'memory_curator', max_tokens: 220 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'scene_director', max_tokens: 280 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'fact_checker', max_tokens: 240 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'character_architect', max_tokens: 320 })).status, 200);
+  assert.equal((await send(AGENT_PATH, { ...agentPayload, agentId: 'duel_opponent', max_tokens: 220 })).status, 200);
+});
+
+await withServer({ keys: { openuncensored: 'mock-narrator' }, light: lightConfig(lightEnv) }, async (send, calls) => {
+  const res = await send(AGENT_PATH, {
+    agentId: 'art_director',
+    model: UTILITY.model,
+    messages: [{ role: 'user', content: 'Private hero fox scene' }],
+    max_tokens: 180,
+    temperature: 0.2,
+  });
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.provider, 'openuncensored');
+  assert.equal(calls[0].url, 'https://api.openuncensored.com/v1/chat/completions');
+  assert.doesNotMatch(calls[0].url, /example\.test/);
+});
+
+await withServer({ keys: {} }, async (send, calls) => {
+  const res = await send(AGENT_PATH, {
+    agentId: 'intent',
+    model: UTILITY.model,
+    messages: [{ role: 'user', content: 'hi' }],
+    max_tokens: 64,
+    temperature: 0.1,
+  });
+  assert.equal(res.status, 503);
+  assert.equal(calls.length, 0);
+});
+
+console.log('Hosted text tests passed. Separate narration, gear and general tips, specialist agents, streaming, errors and access controls.');

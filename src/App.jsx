@@ -49,7 +49,11 @@ export default function App() {
   }, [state, dispatch]);
 
   async function saveAndExit() {
-    if (state.loading || leaving || !state.history.length) return;
+    if (state.loading || leaving) return;
+    if (!state.history.length) {
+      window.location.reload();
+      return;
+    }
     setLeaving(true);
     try {
       await Store.saveAsync(state.username, 'auto', state);

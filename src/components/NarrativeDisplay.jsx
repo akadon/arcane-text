@@ -1,217 +1,7 @@
-import { memo, useLayoutEffect, useSyncExternalStore, useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { useGame } from '../context/GameContext';
-import { isTtsSupported } from '../services/media';
-import { speakWithLocalOrBrowserTts, stopAllTts } from '../services/tts-local';
-import { useMediaSrc } from '../hooks/useMediaSrc';
-
-// Inline clickable reference parser (first-mention only per narration entry to reduce clutter)
-function parseTextForReferences(text, inventory, codexNpcs, codexLocations, seenRefs = null) {
-  if (!text || text.length < 3) return [{ type: 'text', text }];
-  const segments = [];
-  let remaining = text;
-
-  const refs = [];
-  for (const item of (inventory || [])) {
-    if (item?.identified !== false && item?.name && item.name.length > 3) {
-      refs.push({ text: item.name, type: 'item', data: item });
-    }
-  }
-  for (const npc of (codexNpcs || [])) {
-    if (npc.name && npc.name.length > 2) refs.push({ text: npc.name, type: 'npc', data: npc });
-  }
-  for (const loc of (codexLocations || [])) {
-    if (loc.name && loc.name.length > 3) refs.push({ text: loc.name, type: 'location', data: loc });
-  }
-
-  refs.sort((a, b) => b.text.length - a.text.length);
-
-  while (remaining.length > 0) {
-    let earliestMatch = null;
-    let earliestIdx = Infinity;
-
-    for (const ref of refs) {
-      const key = `${ref.type}:${ref.text.toLowerCase()}`;
-      if (seenRefs && seenRefs.has(key)) continue;
-      const idx = remaining.toLowerCase().indexOf(ref.text.toLowerCase());
-      if (idx >= 0 && idx < earliestIdx) {
-        earliestIdx = idx;
-        earliestMatch = ref;
-      }
-    }
-
-    if (earliestMatch) {
-      if (earliestIdx > 0) {
-        segments.push({ type: 'text', text: remaining.slice(0, earliestIdx) });
-      }
-      const refText = remaining.slice(earliestIdx, earliestIdx + earliestMatch.text.length);
-      if (seenRefs) seenRefs.add(`${earliestMatch.type}:${earliestMatch.text.toLowerCase()}`);
-      segments.push({ type: earliestMatch.type, text: refText, data: earliestMatch.data });
-      remaining = remaining.slice(earliestIdx + earliestMatch.text.length);
-    } else {
-      segments.push({ type: 'text', text: remaining });
-      break;
-    }
-  }
-
-  return segments;
-}
-
-const LOADING_MESSAGES = {
-  exploration: ['The mists of fate swirl...', 'The world takes shape...', 'Shadows reveal their secrets...'],
-  combat: ['Blades are drawn...', 'The clash of steel echoes...', 'Fate hangs in the balance...'],
-  dialogue: ['Words are weighed...', 'Intrigue unfolds...', 'A voice answers from the dark...'],
-  downtime: ['The fire crackles softly...', 'Moments pass in stillness...', 'The world breathes...'],
-  default: ['The dungeon master ponders...', 'The story weaves onward...', 'Destiny awaits...'],
-};
-
-function splitDialogue(text) {
-  const parts = String(text || '').split(/([“"][^”"\n]{2,}[”"])/g);
-  return parts.filter(Boolean).map((part) => ({
-    isDialogue: /^[“"].+[”"]$/.test(part),
-    text: part,
-  }));
-}
-
-function isDayBreak(entry) {
-  return entry.type === 'day_break';
-}
-
-const NarrativeEntryRow = memo(function NarrativeEntryRow({
-  entry,
-  entryKey,
-  isLastAction,
-  speaking,
-  canFork,
-  showForkBtn,
-  isLoading,
-  inventory,
-  npcs,
-  locations,
-  onSpeak,
-  onFork,
-  onRegenerateAction,
-  onEditAction,
-}) {
-  const paragraphs = entry.type === 'narration'
-    ? String(entry.text || '').split(/\n+/).map(p => p.trim()).filter(Boolean)
-    : null;
-  const seenRefs = entry.type === 'narration' ? new Set() : null;
-
-  const renderParagraph = (paraText, pIdx) => {
-    const segments = parseTextForReferences(paraText, inventory, npcs, locations, seenRefs);
-    return (
-      <p key={pIdx} className="narrative-p">
-        {segments.map((seg, si) => {
-          if (seg.type === 'text') {
-            return splitDialogue(seg.text).map((chunk, ci) => (
-              <span key={`${si}-${ci}`} className={chunk.isDialogue ? 'narrative-dialogue' : undefined}>
-                {chunk.text}
-              </span>
-            ));
-          }
-          const openRef = () => window.dispatchEvent(new CustomEvent('arcane-panel', {
-            detail: { tab: seg.type === 'item' ? 'inventory' : 'codex' },
-          }));
-          return (
-            <span
-              key={si}
-              className={`inline-ref inline-${seg.type}`}
-              title={seg.data?.description || seg.data?.name || seg.text}
-              data-ref-type={seg.type}
-              data-ref-name={seg.text}
-              role="button"
-              tabIndex={0}
-              onClick={openRef}
-              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRef(); } }}
-            >
-              {seg.text}
-            </span>
-          );
-        })}
-      </p>
-    );
-  };
-
-  const cleanActionText = entry.type === 'action'
-    ? String(entry.text || '').replace(/\s*\[d20:\s*\d+\]\s*$/i, '').trim()
-    : entry.text;
-
-  const passiveAsideText = entry.passiveAside
-    ? (typeof entry.passiveAside === 'string'
-      ? entry.passiveAside
-      : [entry.passiveAside.skill, entry.passiveAside.text].filter(Boolean).join(': '))
-    : '';
-
-  return (
-    <div className={`narrative-entry ${entry.type}`}>
-      {entry.type === 'action' && <span className="entry-prefix">&gt; </span>}
-      {entry.type === 'system' && <span className="entry-prefix">✦ </span>}
-      <div className="entry-text">
-        {entry.sceneBlocks && (entry.sceneBlocks.place || entry.sceneBlocks.weather || entry.sceneBlocks.event) && (
-          <details className="scene-summary">
-            <summary>Scene details</summary>
-            <div className="scene-blocks">
-              {entry.sceneBlocks.place && <div className="scene-block-item"><b>Place</b><span>{entry.sceneBlocks.place}</span></div>}
-              {entry.sceneBlocks.weather && <div className="scene-block-item"><b>Weather</b><span>{entry.sceneBlocks.weather}</span></div>}
-              {entry.sceneBlocks.event && <div className="scene-block-item"><b>Event</b><span>{entry.sceneBlocks.event}</span></div>}
-            </div>
-          </details>
-        )}
-        {paragraphs ? paragraphs.map((p, pIdx) => renderParagraph(p, pIdx)) : cleanActionText}
-        {passiveAsideText && (
-          <div className="narrative-passive-aside">👁 {passiveAsideText}</div>
-        )}
-      </div>
-      {entry.type === 'narration' && isTtsSupported() && (
-        <button
-          className="narrative-tts-btn"
-          onClick={() => onSpeak(entryKey, entry.text)}
-          title={speaking ? 'Stop speaking' : 'Read aloud'}
-          aria-label={speaking ? 'Stop speaking' : 'Read aloud'}
-        >
-          {speaking ? '■' : '🔊'}
-        </button>
-      )}
-      {(canFork || showForkBtn) && (
-        <button
-          type="button"
-          className="narrative-fork-btn"
-          disabled={isLoading || !canFork}
-          onClick={() => canFork && onFork(entry.turn)}
-          title={canFork
-            ? `Branch timeline from Turn ${entry.turn}`
-            : `Fork unavailable — Turn ${entry.turn} is outside the retained reversible undo window`}
-        >
-          ⑂ Fork
-        </button>
-      )}
-      {isLastAction && (onRegenerateAction || onEditAction) && (
-        <span className="action-controls">
-          {onRegenerateAction && (
-            <button
-              className="action-ctrl-btn regen"
-              onClick={onRegenerateAction}
-              title="Regenerate response"
-              aria-label="Regenerate response"
-            >
-              ⟳
-            </button>
-          )}
-          {onEditAction && (
-            <button
-              className="action-ctrl-btn"
-              onClick={() => onEditAction(entry.text)}
-              title="Edit action"
-              aria-label="Edit action"
-            >
-              ✎
-            </button>
-          )}
-        </span>
-      )}
-    </div>
-  );
-});
+import { useReader } from '../presenters/reader/useReader.js';
+import { isDayBreak } from '../presenters/reader/sections.js';
+import { NarrativeEntryRow } from '../views/reader/NarrativeEntryRow.jsx';
+import { StreamingPreview } from '../views/reader/StreamingPreview.jsx';
 
 export default function NarrativeDisplay({
   onRegenerateAction,
@@ -220,176 +10,16 @@ export default function NarrativeDisplay({
   onViewingHistoricalChange,
   jumpToLatestSignal = 0,
 }) {
-  const { state, dispatch } = useGame();
-  const streamingText = useSyncExternalStore(stream.subscribe, stream.snapshot);
-  const latestScene = state.sceneIllustrations?.[state.sceneIllustrations.length - 1] || null;
-  const latestSceneSrc = useMediaSrc(latestScene);
-  const displayRef = useRef(null);
-  const bottomRef = useRef(null);
-  const dayRefs = useRef({});
-  const [msgIdx, setMsgIdx] = useState(0);
-  const [viewDay, setViewDay] = useState(-1);
-  const [speakingKey, setSpeakingKey] = useState(null);
-  const speakingKeyRef = useRef(null);
-  const [scrolledUp, setScrolledUp] = useState(false);
-  const [showAllEntries, setShowAllEntries] = useState(false);
-  // §3 Reading: Default to finished, paged turns while retaining continuous scroll as a saved preference.
-  const [readerMode, setReaderMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem('at_reader_mode');
-      return saved === 'scroll' ? 'scroll' : 'paged';
-    } catch {
-      return 'paged';
-    }
-  });
-  const [pageIdx, setPageIdx] = useState(-1);
-  const [seenNarrationCount, setSeenNarrationCount] = useState(0);
-
-  const days = useMemo(() => {
-    const groups = [];
-    let current = [];
-    let num = 1;
-
-    for (const entry of state.history) {
-      if (isDayBreak(entry) && current.length > 0) {
-        groups.push({ day: num, entries: current });
-        current = [];
-        num = Number(entry.day) > num ? Number(entry.day) : num + 1;
-      }
-      current.push(entry);
-    }
-    if (current.length > 0 || groups.length === 0) {
-      groups.push({ day: num, entries: current });
-    }
-    return groups;
-  }, [state.history]);
-
-  const lastDay = days.length - 1;
-  const activeDayIdx = viewDay >= 0 && viewDay < days.length ? viewDay : lastDay;
-  const activeDay = days[activeDayIdx];
-  const isFollowing = viewDay < 0 || viewDay === lastDay;
-  const activeEntries = isFollowing ? state.history : activeDay.entries;
-  const lastActionIndex = activeEntries.reduce((acc, entry, index) => (entry.type === 'action' ? index : acc), -1);
-
-  const turnBuckets = useMemo(() => {
-    const buckets = [];
-    let bucket = [];
-    for (let idx = 0; idx < activeEntries.length; idx++) {
-      const item = activeEntries[idx];
-      if (item.type === 'action' && bucket.length > 0) {
-        buckets.push(bucket);
-        bucket = [];
-      }
-      bucket.push({ entry: item, origIndex: idx });
-    }
-    if (bucket.length > 0) buckets.push(bucket);
-    return buckets;
-  }, [activeEntries]);
-
-  const activePage = pageIdx >= 0 && pageIdx < turnBuckets.length ? pageIdx : Math.max(0, turnBuckets.length - 1);
-  const viewingHistoricalPage = !isFollowing || (readerMode === 'paged' && pageIdx >= 0 && activePage < turnBuckets.length - 1);
-  const totalNarrations = useMemo(() => (state.history || []).filter(e => e?.type === 'narration').length, [state.history]);
-  const unseenNewReply = viewingHistoricalPage && totalNarrations > seenNarrationCount;
-
-  useLayoutEffect(() => {
-    onViewingHistoricalChange?.(viewingHistoricalPage);
-  }, [viewingHistoricalPage, onViewingHistoricalChange]);
-
-  useEffect(() => {
-    if (jumpToLatestSignal <= 0) return;
-    Promise.resolve().then(() => {
-      setViewDay(-1);
-      setPageIdx(-1);
-      setSeenNarrationCount(totalNarrations);
-    });
-  }, [jumpToLatestSignal, totalNarrations]);
-
-  const toggleReaderMode = () => {
-    setReaderMode(prev => {
-      const next = prev === 'paged' ? 'scroll' : 'paged';
-      try { localStorage.setItem('at_reader_mode', next); } catch { /* ignore */ }
-      return next;
-    });
-    setPageIdx(-1);
-    setSeenNarrationCount(totalNarrations);
-  };
-
-  const handleScroll = useCallback(() => {
-    const el = displayRef.current;
-    if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setScrolledUp(distance > 180);
-  }, []);
-
-  const jumpToBottom = useCallback(() => {
-    setScrolledUp(false);
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, []);
-
-  useEffect(() => {
-    if (readerMode === 'paged' && !streamingText) return;
-    if (isFollowing && !scrolledUp) {
-      const behavior = streamingText ? 'auto' : 'smooth';
-      bottomRef.current?.scrollIntoView({ behavior });
-    }
-  }, [state.history, isFollowing, streamingText, scrolledUp, readerMode]);
-
-  useEffect(() => {
-    if (readerMode === 'paged' && !state.loading) {
-      // Only move the reader. scrollIntoView also moves the mobile layout.
-      if (displayRef.current) displayRef.current.scrollTop = 0;
-    }
-  }, [readerMode, activePage, activeDayIdx, state.loading, totalNarrations]);
-
-  useEffect(() => {
-    if (!isFollowing && dayRefs.current[activeDayIdx]) {
-      dayRefs.current[activeDayIdx].scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [viewDay, activeDayIdx, isFollowing]);
-
-  useEffect(() => {
-    if (!state.loading) return;
-    const msgs = LOADING_MESSAGES[state.sceneType] || LOADING_MESSAGES.default;
-    const timer = setInterval(() => setMsgIdx(i => (i + 1) % msgs.length), 1800);
-    return () => clearInterval(timer);
-  }, [state.loading, state.sceneType]);
-
-  const loadingMsg = state.loading
-    ? (LOADING_MESSAGES[state.sceneType] || LOADING_MESSAGES.default)[msgIdx]
-    : '';
-
-  const goToDay = useCallback((idx) => {
-    if (idx >= 0 && idx < days.length) setViewDay(idx);
-  }, [days.length]);
-
-  const followCurrent = useCallback(() => setViewDay(-1), []);
-
-  useEffect(() => () => stopAllTts(), []);
-
-  const handleSpeak = useCallback((entryKey, text) => {
-    const wasSame = speakingKeyRef.current === entryKey;
-    speakingKeyRef.current = null;
-    stopAllTts();
-    if (wasSame) {
-      setSpeakingKey(null);
-      return;
-    }
-    speakingKeyRef.current = entryKey;
-    setSpeakingKey(entryKey);
-    speakWithLocalOrBrowserTts(text, {
-      onEnd: () => {
-        if (speakingKeyRef.current === entryKey) {
-          speakingKeyRef.current = null;
-        }
-        setSpeakingKey(cur => (cur === entryKey ? null : cur));
-      },
-    });
-  }, []);
-
-  const handleFork = useCallback((turn) => {
-    dispatch('FORK_TIMELINE', { turn, label: `What-If @ T${turn}` });
-    setTimeout(() => dispatch('SET_TOAST', null), 2400);
-  }, [dispatch]);
+  const {
+    state, dispatch, latestScene, latestSceneSrc,
+    displayRef, bottomRef, bindDay, setViewDay, speakingKey,
+    scrolledUp, showAllEntries, setShowAllEntries, readerMode, setPageIdx,
+    setSeenNarrationCount, days, lastDay, activeDayIdx, activeDay,
+    isFollowing, activeEntries, lastActionIndex, isGmMode, heroName,
+    turnBuckets, activePage, viewingHistoricalPage, totalNarrations, unseenNewReply, pinnedSet,
+    toggleReaderMode, handleScroll, jumpToBottom, loadingMsg, goToDay,
+    followCurrent, handleSpeak, handleFork, handleTogglePin,
+  } = useReader({ onViewingHistoricalChange, jumpToLatestSignal });
 
   return (
     <div
@@ -399,12 +29,21 @@ export default function NarrativeDisplay({
       className="narrative-display"
       role="log"
       aria-label="Story chronicle"
-      aria-live={streamingText ? 'off' : 'polite'}
+      aria-live={state.loading ? 'off' : 'polite'}
     >
       {state.history.length === 0 && (
         <div className="narrative-empty">
-          <p>Your adventure begins now.</p>
-          <p className="narrative-prompt">Type a command to begin — explore, fight, talk, or use your wits. Type / for commands, Ctrl+H for hints.</p>
+          {isGmMode ? (
+            <>
+              <p>You are the Game Master.</p>
+              <p className="narrative-prompt">Edit the Story Writer&apos;s opening draft below or write your own scene to begin.</p>
+            </>
+          ) : (
+            <>
+              <p>Your adventure begins now.</p>
+              <p className="narrative-prompt">Type a command to begin — explore, fight, talk, or use your wits. Type / for commands, Ctrl+H for hints.</p>
+            </>
+          )}
         </div>
       )}
 
@@ -467,7 +106,7 @@ export default function NarrativeDisplay({
         const pageMeta = pageNarration?.sceneMeta || null;
 
         return (
-          <div ref={el => { dayRefs.current[activeDayIdx] = el; }}>
+          <div ref={bindDay}>
             {turnBuckets.length > 0 && (
               <div className="narrative-pager-bar">
                 <span>
@@ -563,11 +202,14 @@ export default function NarrativeDisplay({
                   canFork={canFork}
                   showForkBtn={isNarr}
                   isLoading={Boolean(state.loading)}
+                  heroName={heroName}
                   inventory={state.inventory || []}
                   npcs={state.codex?.npcs || []}
                   locations={state.codex?.locations || []}
                   onSpeak={handleSpeak}
                   onFork={handleFork}
+                  isPinned={entry.type === 'narration' && pinnedSet.has(String(entry.text || '').trim().slice(0, 220))}
+                  onTogglePin={handleTogglePin}
                   onRegenerateAction={onRegenerateAction}
                   onEditAction={onEditAction}
                 />
@@ -578,38 +220,26 @@ export default function NarrativeDisplay({
       })()}
 
       {/* §3 Reading: In paged mode, keep streaming internal and show a crisp writing indicator until validated. */}
-      {state.loading && (readerMode === 'paged' || !streamingText) && (
+      {state.loading && (
         <div className="narrative-loading">
           <span className="loading-dots">{loadingMsg || 'Game Master is writing…'}</span>
         </div>
       )}
 
-      {/* Streaming live preview (Scroll view preference only) */}
-      {readerMode === 'scroll' && streamingText && (
-        <div className="narrative-entry narration streaming">
-          <div className="entry-text">
-            {(() => {
-              const segs = parseTextForReferences(streamingText, state.inventory || [], state.codex?.npcs || [], state.codex?.locations || []);
-              return segs.map((seg, si) => {
-                if (seg.type === 'text') return <span key={si}>{seg.text}</span>;
-                return (
-                  <span
-                    key={si}
-                    className={`inline-ref inline-${seg.type}`}
-                    title={seg.data?.description || seg.data?.name || seg.text}
-                  >
-                    {seg.text}
-                  </span>
-                );
-              });
-            })()}
-            <span className="stream-cursor">|</span>
-          </div>
-        </div>
-      )}
+      {/* Streaming live preview isolated in its own leaf component (Scroll view preference only) */}
+      <StreamingPreview
+        stream={stream}
+        readerMode={readerMode}
+        inventory={state.inventory}
+        npcs={state.codex?.npcs}
+        locations={state.codex?.locations}
+        bottomRef={bottomRef}
+        isFollowing={isFollowing}
+        scrolledUp={scrolledUp}
+      />
 
-      {/* Latest scene illustration preview */}
-      {isFollowing && latestScene && latestSceneSrc && (
+      {/* Scene illustration preview matched to current page/branch */}
+      {latestScene && latestSceneSrc && (
         <button
           className="narrative-scene-banner"
           onClick={() => dispatch('SET_MODAL', 'gallery')}
@@ -631,7 +261,6 @@ export default function NarrativeDisplay({
           <span className="day-marker-line" />
         </div>
       )}
-
 
       {/* Day selector dots */}
       {!isFollowing && days.length > 1 && (

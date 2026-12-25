@@ -1,23 +1,11 @@
-import { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { rollD20, rollSkillCheck } from '../services/dice-engine';
 import { effectiveCharacter, skillBonus } from '../services/equipment';
 
-function Pips({ filled, total, kind }) {
-  return (
-    <span className={`death-pips ${kind}`}>
-      {Array.from({ length: total }, (_, i) => (
-        <span key={i} className={`death-pip ${i < filled ? 'filled' : ''}`} />
-      ))}
-    </span>
-  );
-}
-
 export default function DeathSaves() {
   const { state, dispatch } = useGame();
-  const [result, setResult] = useState(null);
   const ds = state.deathSaves || { successes: 0, failures: 0, stable: false };
-  const active = (state.character?.hp || 0) <= 0 && !ds.stable;
+  const active = state.character?.hp <= 0 && !ds.stable;
   if (!active || state.activeModal === 'save') return null;
 
   const dead = ds.failures >= 3;
@@ -27,31 +15,35 @@ export default function DeathSaves() {
 
   const rollDeathSave = () => {
     const roll = rollD20();
-    let text;
-    if (roll.natural === 20) {
+    const success = roll.total >= 10;
+    const losses = roll.natural === 1 ? 2 : 1;
+    const recovered = roll.natural === 20 || (success && ds.successes >= 2);
+    const died = !success && ds.failures + losses >= 3;
+    const place = state.currentLocation || 'the road';
+    const ally = state.companions?.[0]?.name || '';
+    const foe = (state.combat?.enemies || []).find(e => !e.defeated)?.name || '';
+    const beat = died
+      ? `Your hand goes slack${foe ? ` as ${foe} steps back` : ''}. For a moment you still hear your own heartbeat, then silence. Here at ${place}, ${state.character.name} dies.`
+      : recovered
+        ? `A ragged breath catches${ally ? ` beside ${ally}` : ''}, then another. Slowly, painfully, you open your eyes.`
+        : success
+          ? [
+            `You find a shallow rhythm to breathe in${ally ? ` as ${ally} calls your name` : ''}. The world steadies for a moment.`,
+            `Your fingers curl against the ground at ${place}. A distant sound sharpens.`,
+          ][ds.successes]
+          : [
+            `Your knees give way at ${place}. You feel cold ground against your cheek.`,
+            `You try to call out${ally ? ` to ${ally}` : ''}. Only a thin whistle of air escapes.`,
+          ][ds.failures];
+    if (recovered) {
       dispatch('UPDATE_CHARACTER', { hp: 1 });
-      dispatch('RESET_DEATH_SAVES');
       dispatch('REMOVE_CONDITION', 'unconscious');
-      text = 'Natural 20! You regain 1 hit point and return to consciousness.';
-    } else if (roll.natural === 1) {
-      dispatch('ADD_DEATH_SAVE', { success: false });
-      dispatch('ADD_DEATH_SAVE', { success: false });
-      text = 'Natural 1 — two death save failures.';
     } else {
-      const success = roll.total >= 10;
-      dispatch('ADD_DEATH_SAVE', { success });
-      const successes = ds.successes + (success ? 1 : 0);
-      const failures = ds.failures + (success ? 0 : 1);
-      text = `${roll.total} — ${success ? 'success' : 'failure'}.`;
-      if (success && successes >= 3) {
-        dispatch('STABILIZE_CHARACTER');
-        text += ' Three successes: you stabilize at 1 hit point.';
-      } else if (!success && failures >= 3) {
-        text += ' Three failures: you have died.';
-      }
+      dispatch('ADD_DEATH_SAVE', { success, losses });
+      if (died) dispatch('END_COMBAT');
     }
-    dispatch('ADD_SYSTEM', { text: `Death save: ${text}` });
-    setResult({ roll, text });
+    dispatch('ADD_NARRATION', { text: beat });
+    dispatch('ADD_SYSTEM', { text: `d20 · ${roll.natural} · ${died ? 'Death recorded' : recovered ? 'Awake at 1 HP' : success ? 'Breath regained' : losses === 2 ? 'Two failures' : 'Fading'}` });
   };
 
   const stabilize = () => {
@@ -67,10 +59,8 @@ export default function DeathSaves() {
     if (roll.success) {
       dispatch('STABILIZE_CHARACTER');
       dispatch('ADD_SYSTEM', { text: `Medicine ${roll.total} vs DC 10: you stabilize the wounded body at 1 HP.` });
-      setResult({ roll, text: 'Stabilized.' });
     } else {
       dispatch('ADD_SYSTEM', { text: `Medicine ${roll.total} vs DC 10: you cannot stop the bleeding.` });
-      setResult({ roll, text: 'Stabilization failed.' });
     }
   };
 
@@ -80,54 +70,21 @@ export default function DeathSaves() {
   };
 
   return (
-    <>
-      <div className="modal-overlay death-overlay" />
-      <div className={`death-modal ${dead ? 'dead' : ''}`} role="dialog" aria-modal="true" aria-label="Death saving throws">
-        <div className="death-icon">{dead ? '💀' : '🩸'}</div>
-        <h2>{dead ? 'You Have Died' : 'Death Saving Throws'}</h2>
-        {dead ? (
-          <p className="death-text">The story of {state.character?.name || 'your adventurer'} ends here — unless a save says otherwise.</p>
-        ) : (
-          <p className="death-text">You are at 0 hit points. Roll a d20 each turn: 10 or higher succeeds, three successes stabilize you, three failures end your story.</p>
-        )}
-
-        <div className="death-trackers">
-          <div>
-            <span className="death-tracker-label">Successes</span>
-            <Pips filled={ds.successes} total={3} kind="success" />
-          </div>
-          <div>
-            <span className="death-tracker-label">Failures</span>
-            <Pips filled={ds.failures} total={3} kind="failure" />
-          </div>
-        </div>
-
-        {result && (
-          <div className={`death-result ${result.roll?.success === false || /died|failure/i.test(result.text) ? 'failure' : 'success'}`}>
-            <span className="death-result-roll">d20: {result.roll?.natural ?? result.roll?.total ?? '—'}</span>
-            <span>{result.text}</span>
-          </div>
-        )}
-
-        {!dead && (
-          <>
-            <button className="btn-primary death-roll-btn" onClick={rollDeathSave}>Roll Death Save</button>
-            <div className="death-secondary">
-              <button className="btn-ghost" onClick={stabilize} disabled={!state.character?.stats}>Stabilize (DC 10 Medicine)</button>
-              <button className="btn-ghost" onClick={usePotion} disabled={!potion}>
-                {potion ? `Use ${potion.name}` : 'No healing item'}
-              </button>
-            </div>
-          </>
-        )}
-
-        {dead && (
-          <div className="death-secondary">
-            <button className="btn-primary" onClick={() => dispatch('SET_MODAL', 'save')}>Load Save</button>
-            <button className="btn-ghost" onClick={() => window.location.reload()}>Return to Title</button>
-          </div>
-        )}
-      </div>
-    </>
+    <section className="story-fate" aria-label="Fate" aria-live="polite">
+      {dead ? <>
+        <strong>{state.character.name} has died.</strong>
+        <span>The story can end here. Write what follows to continue.</span>
+        <button className="btn-tiny" disabled={state.loading} onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'linger as a disembodied spirit watching what happens next' } }))}>Continue as spirit</button>
+        <button className="btn-tiny" disabled={state.loading} onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'shift perspective to a nearby witness in the aftermath' } }))}>Follow a witness</button>
+        <button className="btn-tiny" disabled={state.loading} onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'reflect on the aftermath and close this chapter with an epilogue' } }))}>Write epilogue</button>
+        <button className="btn-tiny" onClick={() => dispatch('SET_MODAL', 'save')}>Load save</button>
+      </> : <>
+        <strong>Clinging to life</strong>
+        <span>Breath {ds.successes}/3 · Fading {ds.failures}/3</span>
+        <button className="btn-tiny" disabled={state.loading} onClick={rollDeathSave}>Hold on · d20</button>
+        <button className="btn-tiny" disabled={state.loading} onClick={stabilize}>Medicine</button>
+        {potion && <button className="btn-tiny" disabled={state.loading} onClick={usePotion}>Use {potion.name}</button>}
+      </>}
+    </section>
   );
 }

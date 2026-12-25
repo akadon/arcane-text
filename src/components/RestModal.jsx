@@ -4,9 +4,18 @@ import { effectiveCharacter, saveBonus } from '../services/equipment';
 import { describeCheck } from '../services/dice-engine';
 import { resolveRestCurses } from '../services/curses';
 import { pickCampfireVignette } from '../services/companions';
+import { runCompanionCampfireAgent } from '../services/agents';
 import { getRestOptions } from '../services/rest-rules';
 import { createSeededRng } from '../services/prng';
 import { buildDawnEvents } from '../engine/dawn';
+import {
+  POTION_BREWING_RECIPES,
+  canBrewPotion,
+  brewPotion,
+  getScrollScribingCost,
+  canScribeScroll,
+  scribeSpellScroll,
+} from '../services/srd52';
 
 export default function RestModal({ onClose }) {
   const { state, dispatch } = useGame();
@@ -19,6 +28,36 @@ export default function RestModal({ onClose }) {
   const restOptions = getRestOptions(state);
   const restsUsed = restOptions.shortRestsUsed;
   const isSafeHaven = restOptions.safeHaven;
+  const gold = Number(state.resources?.gold) || 0;
+  const scribableSpells = (state.knownSpells || []).slice(0, 4);
+
+  const handleBrew = (recipeId) => {
+    const check = canBrewPotion(state, recipeId);
+    if (!check.ok) {
+      dispatch('ADD_SYSTEM', { text: check.reason });
+      return;
+    }
+    const result = brewPotion(recipeId);
+    dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -result.goldCost });
+    dispatch('ADD_ITEM', result.item);
+    dispatch('ADD_SYSTEM', { text: `Brewed ${result.item.name} (-${result.goldCost} gp, SRD 5.2.1).` });
+    dispatch('SET_TOAST', `Brewed ${result.item.name}`);
+    setTimeout(() => dispatch('SET_TOAST', null), 2000);
+  };
+
+  const handleScribe = (spell) => {
+    const check = canScribeScroll(state, spell);
+    if (!check.ok) {
+      dispatch('ADD_SYSTEM', { text: check.reason });
+      return;
+    }
+    const result = scribeSpellScroll(spell);
+    dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: -result.goldCost });
+    dispatch('ADD_ITEM', result.item);
+    dispatch('ADD_SYSTEM', { text: `Scribed ${result.item.name} (-${result.goldCost} gp, SRD 5.2.1).` });
+    dispatch('SET_TOAST', `Scribed ${result.item.name}`);
+    setTimeout(() => dispatch('SET_TOAST', null), 2000);
+  };
 
   const shortRest = () => {
     if (!restOptions.canShortRest) {
@@ -80,6 +119,14 @@ export default function RestModal({ onClose }) {
       const ally = (state.companions || []).find(c => c.name === vignette.companionName);
       dispatch('UPDATE_COMPANION', { name: vignette.companionName, bond: Math.min(10, (ally?.bond ?? 0) + (vignette.bondDelta || 1)) });
       dispatch('ADD_SYSTEM', { text: `Campfire Vignette: ${vignette.text}` });
+    } else if (!state.guidedMode && (state.companions || []).length > 0) {
+      runCompanionCampfireAgent(state, state.companions[0])
+        .then(res => {
+          if (res?.ok && res.data?.vignette) {
+            dispatch('ADD_SYSTEM', { text: `Campfire: ${res.data.vignette}` });
+          }
+        })
+        .catch(() => {});
     }
 
     if (cursed) {
@@ -139,6 +186,39 @@ export default function RestModal({ onClose }) {
               Long Rest <small>{isSafeHaven ? 'full HP, slots, ease Strain, tick world' : 'Requires Safe Haven'}</small>
             </button>
           </div>
+          <details className="preference-fold rest-downtime">
+            <summary>Downtime: Brew Potion &amp; Scribe Scroll (SRD 5.2.1)</summary>
+            <div className="rest-downtime-list">
+              <div className="rest-label">Gold available: {gold} gp</div>
+              <div className="rest-actions">
+                {POTION_BREWING_RECIPES.map(r => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className="btn-ghost"
+                    disabled={!isSafeHaven || gold < r.goldCost}
+                    onClick={() => handleBrew(r.id)}
+                  >
+                    Brew {r.name} <small>{r.goldCost} gp</small>
+                  </button>
+                ))}
+                {scribableSpells.map(sp => {
+                  const cost = getScrollScribingCost(sp.level ?? 1);
+                  return (
+                    <button
+                      key={sp.name}
+                      type="button"
+                      className="btn-ghost"
+                      disabled={!isSafeHaven || gold < cost.goldCost}
+                      onClick={() => handleScribe(sp)}
+                    >
+                      Scribe {sp.name} <small>{cost.goldCost} gp</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </details>
         </div>
       </div>
     </>

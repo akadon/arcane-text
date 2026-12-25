@@ -1,4 +1,4 @@
-// Deterministic Seeded Campaign Replay & Stability Diff Harness (theplan.md §6)
+// Deterministic Seeded Campaign Replay & Stability Diff Harness
 // Run: npm run replay
 // Replays a fixed-seed Dock Clerk adventure twice and verifies byte-identical stable gameplay hashes
 // across turns, excluding timestamps and transient UI keys.
@@ -81,13 +81,19 @@ try {
       const proj = stableProjection(s);
       trace.push({ step: step.command.slice(0, 42), turn: proj.turn, loc: proj.location, gold: proj.gold, form: proj.form || 'baseline', hash: stableStateHash(proj) });
     }
-    return { finalHash: stableStateHash(stableProjection(s)), trace };
+    return { finalHash: stableStateHash(stableProjection(s)), finalState: stableProjection(s), trace };
   };
 
   const runA = runCampaign(4242);
   const runB = runCampaign(4242);
   assert.equal(runA.finalHash, runB.finalHash, 'Replay drift detected between identical seeded runs!');
   assert.deepEqual(runA.trace, runB.trace, 'Per-turn replay hashes diverged!');
+  assert.equal(runA.finalState.turn, 7);
+  assert.equal(runA.finalState.location, 'Vespera Port');
+  assert.equal(runA.finalState.gold, 63);
+  assert.equal(runA.finalState.form, 'fox-eared adventurer');
+  assert.ok(runA.finalState.questsDone.includes('The Missing Dock Clerk'));
+  assert.ok(runA.finalState.claimedRewards.includes('dock_clerk_vanguard_bounty'));
   console.log(`PASS deterministic 7-turn campaign replay (seed=4242, finalHash=${runA.finalHash})`);
   console.table(runA.trace);
 } finally {

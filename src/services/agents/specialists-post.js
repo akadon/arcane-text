@@ -1,0 +1,188 @@
+import { heroIsFeral } from '../hero-continuity.js';
+import { sanitizeGmImageTags } from '../media.js';
+import { scoreSceneVisualDelta } from '../../infrastructure/media/scene.js';
+import { buildActionChoices } from '../action-choices.js';
+import { filterVisibleSecrets, isNpcVisible } from '../chronicle-memory.js';
+import { runSpecialistAgent } from './client.js';
+
+function scrubVisibleSecrets(text, state) {
+  let out = String(text || '');
+  const blocked = filterVisibleSecrets(state);
+  if (!Array.isArray(blocked) || !blocked.length) return out;
+  for (const secret of blocked) {
+    if (!secret || String(secret).length < 3) continue;
+    const escaped = String(secret).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(escaped, 'gi'), '[hidden]');
+  }
+  return out;
+}
+
+export function shouldRunChronicler(state, { locationChanged = false, dayChanged = false } = {}) {
+  const turn = Number(state?.turn) || 0;
+  return turn >= 2 && (turn % 4 === 0 || locationChanged || dayChanged);
+}
+
+export async function runContinuityAuditor(state, { command = '', prose = '', locationChanged = false } = {}, opts = {}) {
+  const fallback = () => ({
+    verifiedNpcs: [],
+    sceneryRejects: [],
+    offers: [],
+    witnessFacts: [],
+    canonRule: null,
+    formAudit: 'ok',
+  });
+
+  const existingNpcs = (state.codex?.npcs || []).slice(-12).map(n => n.name).filter(Boolean).join(', ');
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are a Continuity & Scenery-Filter Auditor for a D&D text adventure. Distinguish real speaking/acting people from scenery, statues, or props. Return ONLY JSON: {"verifiedNpcs":[{"name":"","description":""}],"sceneryRejects":["mistaken object name"],"offers":[{"id":"","title":"","status":"heard|offered|accepted|declined|paid","npc":""}],"witnessFacts":[{"npc":"","fact":"","agenda":""}],"canonRule":{"key":"","rule":""},"formAudit":"ok|mismatch"}. Never invent gold, XP, or items.',
+    },
+    {
+      role: 'user',
+      content: `Hero: ${state.character?.name || 'Wanderer'} | Form: ${state.character?.form || state.character?.race || 'Human'}\nLocation: ${state.currentLocation || 'Aurelia Crossing'} (changed: ${locationChanged})\nKnown NPCs: ${existingNpcs || 'none'}\nPlayer action: ${command}\nNew scene prose:\n${String(prose).slice(0, 2200)}`,
+    },
+  ];
+
+  return runSpecialistAgent('continuity', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
+}
+
+export async function runArtDirector(state, payload = {}, opts = {}) {
+  const {
+    prose = '',
+    locationChanged = false,
+    formChanged = false,
+    clockClimax = false,
+    narratorImageTags = '',
+    narratorImageMode = '',
+    narratorImageNegTags = '',
+    narratorImageChanged = undefined,
+  } = payload;
+
+  const isFeral = heroIsFeral(state.character);
+  const delta = scoreSceneVisualDelta({
+    isOpening: (state.turn || 0) <= 1,
+    locationChanged: Boolean(locationChanged),
+    formChanged: Boolean(formChanged),
+    clockClimax: Boolean(clockClimax),
+    combatActive: Boolean(state.combat?.active),
+    imageChanged: narratorImageChanged,
+  });
+
+  const fallback = () => ({
+    shouldIllustrate: delta.shouldPaint,
+    visualDeltaScore: delta.score ?? (delta.shouldPaint ? 1 : 0),
+    imageMode: isFeral ? 'feral' : (narratorImageMode || 'default'),
+    imageTags: narratorImageTags || '',
+    imageNegTags: narratorImageNegTags || '',
+    expression: '',
+    lighting: '',
+    reason: delta.reason || 'local_delta',
+  });
+
+  const activeCompanion = (state.companions || [])
+    .find(c => c?.name && String(prose).toLowerCase().includes(String(c.name).toLowerCase()));
+
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are a Nova Furry XL (ComfyUI) Art Director. Convert the scene into concise Danbooru booru tags (spaces not underscores). Keep quadruped feral forms strictly four-legged. Return ONLY JSON: {"shouldIllustrate":true,"visualDeltaScore":0.8,"imageMode":"default|feral|duo|scifi","imageTags":"tag1, tag2, ...","imageNegTags":"extra negative tags","expression":"","lighting":"","reason":"short visual reason"}.',
+    },
+    {
+      role: 'user',
+      content: `Hero: ${state.character?.name || 'Wanderer'} | Race: ${state.character?.race || 'Human'} | Form: ${state.character?.form || 'baseline'} | Feral: ${isFeral} | BodyPref: ${state.character?.bodyPreference || 'auto'}\nIdentity: ${String(state.character?.portraitIdentity || '').slice(0, 220)}\nCompanion present: ${activeCompanion ? activeCompanion.name : 'none'}\nLocation: ${state.currentLocation || 'Aurelia Crossing'} | Weather: ${state.weather || 'clear'} | Time: ${state.timeOfDay || 'morning'}\nLocation changed: ${Boolean(locationChanged)} | Form changed: ${Boolean(formChanged)}\nProse:\n${String(prose).slice(0, 1400)}`,
+    },
+  ];
+
+  const result = await runSpecialistAgent('art_director', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
+  if (result.ok && result.data) {
+    const rawTags = typeof result.data.imageTags === 'string' ? result.data.imageTags : narratorImageTags;
+    result.data = {
+      ...result.data,
+      shouldIllustrate: typeof result.data.shouldIllustrate === 'boolean' ? result.data.shouldIllustrate : delta.shouldPaint,
+      imageMode: isFeral ? 'feral' : (['default', 'feral', 'duo', 'scifi'].includes(result.data.imageMode) ? result.data.imageMode : (narratorImageMode || 'default')),
+      imageTags: sanitizeGmImageTags(rawTags || '').slice(0, 280),
+      imageNegTags: String(result.data.imageNegTags || narratorImageNegTags || '').slice(0, 160),
+    };
+  }
+  return result;
+}
+
+export async function runChoiceArchitect(state, { prose = '', command = '', baselineChoices = [] } = {}, opts = {}) {
+  const fallback = () => ({
+    upgrade: false,
+    reason: 'keep_baseline',
+    choices: baselineChoices,
+  });
+
+  const baseText = (baselineChoices || [])
+    .slice(0, 3)
+    .map((c, i) => `${i + 1}. ${c.label} [${c.check || 'free'}]`)
+    .join('\n');
+
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are a Choice Architect for a D&D text adventure. Evaluate the 3 suggested choices against the scene. Return ONLY JSON: {"upgrade":false,"reason":"short reason","choices":[{"label":"short action","command":"first-person player command","check":"free|perception|investigation|persuasion|insight|stealth|athletics|arcana|survival","dc":12}]}. Set upgrade:true ONLY if you clearly fix repetitive, stalling, or non-peaceful choices. Always include one peaceful option.',
+    },
+    {
+      role: 'user',
+      content: `Hero: ${state.character?.name || 'Wanderer'} (${state.character?.class || 'Adventurer'}, ${state.character?.form || state.character?.race || 'Human'})\nLocation: ${state.currentLocation || 'Aurelia Crossing'}\nLast action: ${command}\nScene:\n${String(prose).slice(0, 1200)}\nBaseline choices:\n${baseText || '(none)'}`,
+    },
+  ];
+
+  const result = await runSpecialistAgent('choice_architect', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
+  if (result.ok && result.data) {
+    if (result.data.upgrade && Array.isArray(result.data.choices) && result.data.choices.length >= 3) {
+      const sanitized = buildActionChoices(result.data.choices, state, prose);
+      if (sanitized.length >= 3) {
+        result.data = { ...result.data, upgrade: true, choices: sanitized.slice(0, 3) };
+      } else {
+        result.data = { ...result.data, upgrade: false, choices: baselineChoices };
+      }
+    } else {
+      result.data = { ...result.data, upgrade: false, choices: baselineChoices };
+    }
+  }
+  return result;
+}
+
+export async function runChroniclerAgent(state, opts = {}) {
+  const fallback = () => ({
+    recap: state.sessionRecap || '',
+    openThreads: [],
+    npcSummary: '',
+  });
+
+  const recentNarrations = (state.history || [])
+    .filter(e => e?.type === 'narration' && e.text)
+    .slice(-5)
+    .map(e => scrubVisibleSecrets(String(e.text).slice(0, 260), state))
+    .join('\n---\n');
+
+  const visibleNpcs = Object.entries(state.npcMemory || {})
+    .filter(([name]) => isNpcVisible(state, name))
+    .slice(-6)
+    .map(([name, m]) => `${name}(rel:${m.relationship || 0})`)
+    .join(', ');
+
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are a Background Chronicler for a text RPG. Distill the current story arc, unresolved threads, and NPC relationships strictly from visible facts. Return ONLY JSON: {"recap":"2-3 crisp sentences","openThreads":["short thread"],"npcSummary":"short summary"}. Never invent facts or reveal hidden curses.',
+    },
+    {
+      role: 'user',
+      content: `Day ${state.day || 1} | Location: ${state.currentLocation || 'Aurelia Crossing'}\nPrevious recap: ${String(state.sessionRecap || '').slice(0, 260)}\nVisible NPCs: ${visibleNpcs || 'none'}\nRecent scenes:\n${recentNarrations}`,
+    },
+  ];
+
+  const result = await runSpecialistAgent('chronicler', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
+  if (result.ok && result.data?.recap) {
+    result.data = {
+      ...result.data,
+      recap: scrubVisibleSecrets(String(result.data.recap).trim().slice(0, 600), state),
+    };
+  }
+  return result;
+}

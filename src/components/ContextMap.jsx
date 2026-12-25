@@ -1,213 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useGame } from '../context/GameContext';
-import { useMediaSrc } from '../hooks/useMediaSrc';
-import { generateHexMap, getTerrainColor } from '../services/hexcrawl';
-import { emptyWorldGraph, getConnectedLocations, getPointcrawlRoutes, inferEnvironment, projectGraphToViewport } from '../services/world-graph';
+import { memo } from 'react';
+import { useAtlas } from '../presenters/atlas/useAtlas.js';
+import { TIME_ICONS, WEATHER_ICONS, MAP_WIDTH, ENV_ICONS } from '../presenters/atlas/geometry.js';
+import { Realm } from '../views/atlas/Realm.jsx';
+import { getPointcrawlRoutes } from '../services/world-graph';
 
-const TIME_ICONS = { morning: '🌅', afternoon: '☀', evening: '🌆', night: '🌙' };
-const WEATHER_ICONS = { clear: '☀', rain: '🌧', storm: '⛈', fog: '🌫', snow: '❄', overcast: '☁' };
-const ENV_ICONS = { world: '🧭', town: '🏘', cave: '🕳', scifi: '⚡' };
-const MAP_WIDTH = 420;
-const WIDE_HEIGHT = 260;
-const TALL_HEIGHT = 640;
-
-function hashString(text) {
-  let hash = 2166136261;
-  for (const ch of String(text || '')) {
-    hash ^= ch.charCodeAt(0);
-    hash = Math.imul(hash, 16777619);
-  }
-  return Math.abs(hash);
-}
-
-function hexPoints(cx, cy, radius) {
-  return Array.from({ length: 6 }, (_, i) => {
-    const angle = (Math.PI / 3) * i - Math.PI / 6;
-    return `${cx + Math.cos(angle) * radius},${cy + Math.sin(angle) * radius}`;
-  }).join(' ');
-}
-
-function isWideViewport() {
-  return typeof window !== 'undefined' && window.innerWidth <= 1020;
-}
-
-export default function ContextMap({ expanded = false, onPaintWorldMap }) {
-  const { state, dispatch } = useGame();
-  const worldMapArtSrc = useMediaSrc(state.worldMapArt);
-  const [wide, setWide] = useState(isWideViewport);
-  const [mapMode, setMapMode] = useState('atlas');
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [selectedName, setSelectedName] = useState(null);
-  const svgRef = useRef(null);
-  const pinchRef = useRef({ dist: 0, startZoom: 1 });
-  const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
-  const height = wide ? WIDE_HEIGHT : TALL_HEIGHT;
-  const location = state.currentLocation || 'Aurelia Crossing';
-  const currentNodeMeta = state.worldGraph?.nodes?.[location] || null;
-  const kind = inferEnvironment(location, currentNodeMeta?.environment || state.locationEnvironment);
-
-  const terrainSeed = hashString(`${state.story?.id || 'aurelia'}:${kind}`);
-  const world = useMemo(() => generateHexMap(10, wide ? 8 : 20, terrainSeed || 1), [terrainSeed, wide]);
-
-  const graph = useMemo(() => {
-    if (state.worldGraph?.nodes && Object.keys(state.worldGraph.nodes).length > 0) {
-      return state.worldGraph;
-    }
-    return emptyWorldGraph(location, state.locationEnvironment);
-  }, [state.worldGraph, location, state.locationEnvironment]);
-
-  // Project once in unzoomed world coordinates; a single unified SVG camera transform scales & pans
-  // terrain, fog-of-war, routes, pins, and player marker together cleanly.
-  const projected = useMemo(
-    () => projectGraphToViewport(graph, MAP_WIDTH, height, { focusLocation: location, zoom: 1, panX: 0, panY: 0 }),
-    [graph, height, location],
-  );
-
-  const connectedSet = useMemo(() => new Set(getConnectedLocations(graph, location)), [graph, location]);
-  const selectedNode = useMemo(
-    () => projected.nodes.find(n => n.name === selectedName) || null,
-    [projected.nodes, selectedName],
-  );
-
-  const npcsAtSelected = useMemo(() => {
-    if (!selectedNode) return [];
-    return Object.entries(state.npcMemory || {})
-      .filter(([, mem]) => mem?.location && mem.location.toLowerCase() === selectedNode.name.toLowerCase())
-      .map(([name]) => name)
-      .slice(0, 4);
-  }, [selectedNode, state.npcMemory]);
-
-  const clocksByLocation = useMemo(() => {
-    const active = new Set();
-    for (const c of (state.worldClocks || [])) {
-      if (c.location && c.progress > 0 && c.progress < c.max) {
-        active.add(c.location.toLowerCase());
-      }
-    }
-    return active;
-  }, [state.worldClocks]);
-
-  const clocksAtSelected = useMemo(() => {
-    if (!selectedNode) return [];
-    return (state.worldClocks || []).filter(c =>
-      c.location && c.location.toLowerCase() === selectedNode.name.toLowerCase()
-    );
-  }, [selectedNode, state.worldClocks]);
-
-  const connectedFromSelected = useMemo(() => {
-    if (!selectedNode) return [];
-    return getConnectedLocations(graph, selectedNode.name)
-      .filter(name => graph.nodes?.[name] && graph.nodes[name].status !== 'unseen');
-  }, [selectedNode, graph]);
-
-  useEffect(() => {
-    const update = () => setWide(isWideViewport());
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-
-  // Cursor-anchored non-passive wheel zoom + 2-finger pinch zoom (§5).
-  useEffect(() => {
-    const el = svgRef.current;
-    if (!el) return;
-    const onWheel = (e) => {
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const relX = rect.width > 0 ? ((e.clientX - rect.left) / rect.width) * MAP_WIDTH - MAP_WIDTH / 2 : 0;
-      const relY = rect.height > 0 ? ((e.clientY - rect.top) / rect.height) * height - height / 2 : 0;
-      const delta = e.deltaY < 0 ? 0.15 : -0.15;
-      setZoom(prev => {
-        const next = Math.max(0.6, Math.min(2.25, +(prev + delta).toFixed(2)));
-        const ratio = next / prev;
-        if (Math.abs(ratio - 1) > 0.001) {
-          setPan(p => ({
-            x: Math.max(-180, Math.min(180, Math.round(relX - (relX - p.x) * ratio))),
-            y: Math.max(-180, Math.min(180, Math.round(relY - (relY - p.y) * ratio))),
-          }));
-        }
-        return next;
-      });
-    };
-    const onTouchStart = (e) => {
-      if (e.touches.length === 2) {
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        pinchRef.current = { dist: Math.hypot(dx, dy), startZoom: zoom };
-      }
-    };
-    const onTouchMove = (e) => {
-      if (e.touches.length === 2 && pinchRef.current.dist > 10) {
-        e.preventDefault();
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy);
-        const factor = dist / pinchRef.current.dist;
-        setZoom(Math.max(0.6, Math.min(2.25, +(pinchRef.current.startZoom * factor).toFixed(2))));
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchmove', onTouchMove);
-    };
-  }, [mapMode, height, zoom]);
-
-  const title = kind === 'scifi' ? 'Arcology Atlas' : kind === 'town' ? 'City & Realm Atlas' : kind === 'cave' ? 'Depths Atlas' : 'World Atlas';
-  const chartedCount = projected.nodes.filter(n => n.status !== 'rumored').length;
-  const rumoredCount = projected.nodes.filter(n => n.status === 'rumored').length;
-  const currentProjected = projected.nodes.find(n => n.name === location) || projected.nodes[0];
-  const playerX = currentProjected ? currentProjected.px : MAP_WIDTH / 2;
-  const playerY = currentProjected ? currentProjected.py : height / 2;
-
-  const resetView = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  };
-
-  const centerOnPlayer = () => {
-    setPan({
-      x: Math.max(-180, Math.min(180, Math.round((MAP_WIDTH / 2 - playerX) * zoom))),
-      y: Math.max(-180, Math.min(180, Math.round((height / 2 - playerY) * zoom))),
-    });
-  };
-
-  const camTx = MAP_WIDTH / 2 + pan.x - (MAP_WIDTH / 2) * zoom;
-  const camTy = height / 2 + pan.y - (height / 2) * zoom;
-
-  const handlePointerDown = (e) => {
-    if (e.target.closest('.map-node-pin') || e.target.closest('.context-map-player')) return;
-    dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y, moved: false };
-  };
-
-  const handlePointerMove = (e) => {
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
-    setPan({
-      x: Math.max(-180, Math.min(180, dragRef.current.origX + dx)),
-      y: Math.max(-180, Math.min(180, dragRef.current.origY + dy)),
-    });
-  };
-
-  const handlePointerUp = () => {
-    if (!dragRef.current.active) return;
-    if (!dragRef.current.moved) setSelectedName(null);
-    dragRef.current.active = false;
-  };
-
-  const travelToNode = (nodeName, routeChoice = null) => {
-    if (!nodeName || nodeName === location || state.loading) return;
-    setSelectedName(null);
-    const cmd = routeChoice?.id === 'wild_trail' || routeChoice?.id === 'under_conduit'
-      ? `travel to ${nodeName} via the backcountry trail`
-      : `travel to ${nodeName}`;
-    window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: cmd } }));
-  };
+function ContextMap({ expanded = false, onPaintWorldMap }) {
+  const {
+    state, dispatch, worldMapArtSrc, wide, mapMode,
+    setMapMode, zoom, setZoom, pan, setSelectedName,
+    svgRef, dragRef, height, location, currentNodeMeta,
+    kind, graph, projected, connectedSet, selectedNode,
+    npcsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
+    chartedCount, rumoredCount, bearing, playerX, playerY,
+    labels, neighbors, resetView, centerOnPlayer, camTx,
+    camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode,
+  } = useAtlas();
 
   return (
     <section className={`context-map ${expanded ? 'expanded' : ''}`} aria-label={title}>
@@ -216,7 +23,7 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
           <span className="context-map-kicker">
             {title} · {chartedCount} charted{rumoredCount > 0 ? ` · ${rumoredCount} rumored` : ''}
           </span>
-          <strong>{location}</strong>
+          <strong title={location}>You are here · {location}</strong>
         </div>
         <div className="context-map-controls">
           <span className="context-map-meta">
@@ -335,95 +142,8 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
 
           {/* Single unified world camera transform — terrain, fog, routes, pins, and hero stay locked in sync */}
           <g className="map-camera-layer" transform={`translate(${camTx} ${camTy}) scale(${zoom})`}>
-          {worldMapArtSrc && kind === 'world' && (
-            <image
-              href={worldMapArtSrc}
-              x="0"
-              y="0"
-              width={MAP_WIDTH}
-              height={height}
-              preserveAspectRatio="xMidYMid slice"
-              opacity="0.72"
-            />
-          )}
-
-          {kind === 'world' && (
-            <>
-              <rect width={MAP_WIDTH} height={height} fill="url(#mapGlow)" />
-              {world.hexes.map(hex => {
-                const cx = 22 + hex.q * 38 + (hex.r % 2) * 19;
-                const cy = 24 + hex.r * 32;
-                const nearCharted = projected.nodes.some(n => n.status !== 'rumored' && Math.hypot(n.px - cx, n.py - cy) < 118);
-                return (
-                  <g key={`${hex.q}-${hex.r}`} opacity={nearCharted ? 0.9 : 0.24}>
-                    <polygon
-                      points={hexPoints(cx, cy, 17)}
-                      fill={getTerrainColor(hex.terrain)}
-                      stroke="rgba(0,0,0,0.45)"
-                      strokeWidth="1"
-                    />
-                    {hex.poi && nearCharted && (
-                      <text x={cx} y={cy + 4} textAnchor="middle" className="context-map-poi">
-                        {hex.poi.icon}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            </>
-          )}
-
-          {kind === 'town' && (
-            <>
-              <g className="map-town-blocks">
-                {Array.from({ length: wide ? 24 : 54 }, (_, i) => {
-                  const rng = (terrainSeed + i * 131) % 251;
-                  const x = 24 + (i % 6) * 66 + (rng % 8);
-                  const y = 24 + Math.floor(i / 6) * (wide ? 58 : 66) + (rng % 7);
-                  const w = 38 + (rng % 13);
-                  const h = wide ? 30 + ((rng >> 2) % 15) : 34 + ((rng >> 2) % 15);
-                  return <rect key={i} x={x} y={y} width={w} height={h} rx="3" />;
-                })}
-              </g>
-              <circle cx={MAP_WIDTH / 2} cy={height / 2} r={wide ? 95 : 155} className="map-town-ring" />
-              <path d={`M0 ${height / 2} H${MAP_WIDTH} M${MAP_WIDTH / 2} 0 V${height}`} className="map-town-road" />
-              <circle cx={MAP_WIDTH / 2} cy={height / 2} r={wide ? 32 : 44} className="map-town-plaza" />
-              <text x={MAP_WIDTH / 2} y={height / 2 + 4} textAnchor="middle" className="map-town-plaza-icon">🏛</text>
-            </>
-          )}
-
-          {kind === 'scifi' && (
-            <>
-              <rect width={MAP_WIDTH} height={height} fill="url(#scifiGlow)" />
-              <g className="map-scifi-grid">
-                {Array.from({ length: 12 }, (_, i) => (
-                  <line key={`v${i}`} x1={i * 38} y1="0" x2={i * 38} y2={height} />
-                ))}
-                {Array.from({ length: wide ? 8 : 18 }, (_, i) => (
-                  <line key={`h${i}`} x1="0" y1={i * 38} x2={MAP_WIDTH} y2={i * 38} />
-                ))}
-              </g>
-              <circle cx={MAP_WIDTH / 2} cy={height / 2} r={wide ? 75 : 120} className="map-scifi-ring" />
-              <circle cx={MAP_WIDTH / 2} cy={height / 2} r={wide ? 35 : 55} className="map-scifi-ring inner" />
-            </>
-          )}
-
-          {kind === 'cave' && (
-            <>
-              <g className="map-cave-tunnels">
-                <path d={`M${MAP_WIDTH * 0.08} ${height * 0.84} C${MAP_WIDTH * 0.18} ${height * 0.64}, ${MAP_WIDTH * 0.22} ${height * 0.48}, ${MAP_WIDTH * 0.36} ${height * 0.45} S${MAP_WIDTH * 0.58} ${height * 0.55}, ${MAP_WIDTH * 0.64} ${height * 0.35} S${MAP_WIDTH * 0.78} ${height * 0.16}, ${MAP_WIDTH * 0.92} ${height * 0.25}`} />
-                <path d={`M${MAP_WIDTH * 0.2} ${height * 0.1} C${MAP_WIDTH * 0.3} ${height * 0.25}, ${MAP_WIDTH * 0.42} ${height * 0.18}, ${MAP_WIDTH * 0.5} ${height * 0.32} S${MAP_WIDTH * 0.6} ${height * 0.63}, ${MAP_WIDTH * 0.72} ${height * 0.7} S${MAP_WIDTH * 0.88} ${height * 0.78}, ${MAP_WIDTH * 0.95} ${height * 0.63}`} />
-              </g>
-              {[
-                [0.16, 0.18, 25], [0.35, 0.36, 34], [0.64, 0.3, 30], [0.84, 0.2, 24],
-                [0.5, 0.72, 27], [0.76, 0.6, 35], [0.3, 0.86, 28], [0.66, 0.88, 26],
-              ].map(([fx, fy, r], i) => (
-                <ellipse key={i} cx={MAP_WIDTH * fx} cy={height * fy} rx={r} ry={r * 0.72} className="map-cave-chamber" />
-              ))}
-            </>
-          )}
-
-          <rect width={MAP_WIDTH} height={height} fill="url(#fogReveal)" pointerEvents="none" />
+          <Realm nodes={projected.nodes} scale={projected.scale || 1} height={height} />
+          {worldMapArtSrc && <image href={worldMapArtSrc} x="0" y="0" width={MAP_WIDTH} height={height} preserveAspectRatio="xMidYMid slice" opacity="0.18" />}
 
           {/* Routes between charted and rumored places */}
           <g className="map-route-edges">
@@ -441,6 +161,8 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
 
           {/* Charted & rumored location nodes */}
           <g className="map-route-nodes">
+            {selectedNode && <line x1={playerX} y1={playerY} x2={selectedNode.px} y2={selectedNode.py}
+              stroke="#ffdc90" strokeWidth="2" strokeDasharray="3 5" pointerEvents="none" />}
             {projected.nodes.map(node => {
               const isCurrent = node.name === location;
               if (isCurrent) return null;
@@ -469,15 +191,17 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
                     }
                   }}
                 >
+                  <circle r="13" fill="transparent" />
                   <circle r={isSelected ? 11 : 8} className="map-node-circle" />
                   {isRumored ? (
                     <text y="3" textAnchor="middle" className="map-node-q">?</text>
                   ) : (
                     <circle r="3" className="map-node-core" />
                   )}
-                  <text y="-12" textAnchor="middle" className="map-node-label">
-                    {ENV_ICONS[node.environment] || '📍'} {node.name.slice(0, 24)}{hasClock ? ' ⏳' : ''}
-                  </text>
+                  <title>{node.name}</title>
+                  {labels.has(node.name) && <text style={{ pointerEvents: 'bounding-box', cursor: 'pointer' }} {...labels.get(node.name)} textAnchor="middle" className="map-node-label">
+                    {ENV_ICONS[node.environment] || '📍'} {node.name.split(' (')[0].slice(0, 22)}{hasClock ? ' ⏳' : ''}
+                  </text>}
                 </g>
               );
             })}
@@ -524,9 +248,11 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
               }
             }}
           >
-            <circle cx={playerX} cy={playerY} r="13" className="map-player-ring" />
+            <text x={playerX} y={playerY - 19} textAnchor="middle" style={{ fontSize: 12, fill:'#ffdfa0', stroke:'#112326', strokeWidth: 4, paintOrder:'stroke' }}>{location.split(' (')[0]}</text>
+            <circle cx={playerX} cy={playerY} r="13"  className="map-player-ring" />
             <circle cx={playerX} cy={playerY} r="4" className="map-player-dot" />
-            <text x={playerX} y={playerY + 29} textAnchor="middle">YOU</text>
+            <path d={`M${playerX} ${playerY + 13}l-6 7h-37v19h86v-19h-37Z`} fill="#f3cf83" stroke="#35230f" strokeWidth="1.5"/>
+            <text x={playerX} y={playerY + 33} textAnchor="middle" style={{fill:'#231d13',stroke:'none',fontSize:10,fontWeight:900}}>YOU ARE HERE</text>
           </g>
           </g>
 
@@ -547,6 +273,7 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
               </strong>
               <button type="button" className="map-pin-close" onClick={() => setSelectedName(null)} aria-label="Close location details">&times;</button>
             </div>
+            <p>{bearing(selectedNode)} of {location.split(' (')[0]} · {connectedSet.has(selectedNode.name) ? 'Direct route' : 'No direct road marked'}</p>
             <div className="map-pin-meta">
               {selectedNode.subtitle && <span>{selectedNode.subtitle}</span>}
               {selectedNode.faction && <span>⚑ {selectedNode.faction}</span>}
@@ -610,7 +337,9 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
                     onClick={() => travelToNode(selectedNode.name, rt)}
                     title={rt.note}
                   >
-                    {rIdx === 0 ? `Travel to ${selectedNode.name}` : `Free Trail (${rt.risk} risk)`}
+                    {rIdx === 0
+                      ? `Travel to ${selectedNode.name}${rt.goldCost > 0 ? ` · ${rt.goldCost} gp` : ''}`
+                      : `Free Trail (${rt.risk} risk)`}
                   </button>
                 ))}
               </div>
@@ -619,9 +348,13 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
         )}
       </div>
 
+      {mapMode === 'atlas' && <div className="atlas-key">
+        <span>⬡ City wall · ┄ Region border · ≈ Water</span>
+        {neighbors.slice(0, 4).map(n => <button key={n.name} className="btn-tiny" onClick={() => setSelectedName(n.name)}><b>{bearing(n)}</b> {n.name}{n.status === 'rumored' ? ' ?' : ''}</button>)}
+      </div>}
       <footer className="context-map-foot">
         <span><i className="map-dot current" /> Gold = you</span>
-        <span className="context-map-hint">Drag to pan · click any pin or ? rumor to travel</span>
+        <span className="context-map-hint">Select a pin to inspect · ? rumor</span>
         {!expanded && (
           <button className="map-expand-btn" onClick={() => dispatch('SET_MODAL', 'map')} title="Open full atlas">⤢</button>
         )}
@@ -629,3 +362,5 @@ export default function ContextMap({ expanded = false, onPaintWorldMap }) {
     </section>
   );
 }
+
+export default memo(ContextMap);

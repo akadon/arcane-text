@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { NARRATOR, ALLOWED_NARRATOR_MODELS, UTILITY, GEAR_PATH, TIP_PATH } from '../src/services/text-providers.js';
+import {
+  NARRATOR, ALLOWED_NARRATOR_MODELS, UTILITY, GEAR_PATH, TIP_PATH, AGENT_PATH, ALLOWED_AGENT_IDS,
+} from '../src/services/text-providers.js';
 import { gearSnapshot } from '../src/services/gear-review.js';
 import { readKeys } from './credentials.mjs';
 
@@ -68,12 +70,33 @@ async function parseRequest(req, model) {
       messages: [{ role: 'user', content: `Give one family-friendly D&D tip for ${tipTopics[input.topic]}. Use two short sentences, no specific characters or invented rules.` }],
     };
   }
+  if (req.url === AGENT_PATH) {
+    const { agentId, messages, max_tokens, temperature } = input;
+    if (typeof agentId !== 'string' || !ALLOWED_AGENT_IDS.has(agentId)) return null;
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 12 ||
+        !messages.every(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string')) return null;
+    const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
+    if (totalChars > 48000) return null;
+    if (!Number.isInteger(max_tokens) || max_tokens < 16 || max_tokens > 600) return null;
+    if (!Number.isFinite(temperature) || temperature < 0 || temperature > 0.8) return null;
+    const resolvedModel = input.model === UTILITY.model || (typeof input.model === 'string' && ALLOWED_NARRATOR_MODELS.has(input.model))
+      ? input.model
+      : UTILITY.model;
+    return {
+      _agentId: agentId,
+      model: resolvedModel,
+      messages: messages.map(({ role, content }) => ({ role, content })),
+      max_tokens,
+      temperature,
+      stream: false,
+    };
+  }
   const { messages, max_tokens, temperature, stream, top_p, frequency_penalty, presence_penalty } = input;
   if (!Array.isArray(messages) || !messages.length || messages.length > 200 ||
       !messages.every(m => m && ['system','user','assistant'].includes(m.role) && typeof m.content === 'string') ||
       !Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 4096 ||
       !Number.isFinite(temperature) || temperature < 0 || temperature > 2) return null;
-  const resolvedModel = typeof input.model === 'string' && ALLOWED_NARRATOR_MODELS.has(input.model)
+  const resolvedModel = input.model === UTILITY.model || typeof input.model === 'string' && ALLOWED_NARRATOR_MODELS.has(input.model)
     ? input.model
     : model;
   const bodyOut = {
@@ -102,44 +125,79 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(value));
     }
-    if (!sameMachine(req)) return send(403);
+    if (!sameMachine(req)) return send(403, { error: 'forbidden' });
     if (req.url === '/api/text/status' && req.method === 'GET') {
       return send(200, { openuncensored: !!keys.openuncensored, light: !!light, utility: light?.provider || null });
     }
     const utility = req.url === TIP_PATH || req.url === GEAR_PATH;
-    if ((!utility && req.url !== NARRATOR.baseUrl) || req.method !== 'POST') return send(404);
-    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(415);
-    if (Number(req.headers['content-length']) > 384 * 1024) return send(413);
-    const target = utility ? light : { url: narratorUrl, model: NARRATOR.model, key: keys.openuncensored };
-    if (!target?.key) return send(503, { error: utility ? 'missing_utility' : 'missing_key' });
-    const parsed = await parseRequest(req, target.model).catch(() => null);
-    if (!parsed) return send(400);
+    const isAgent = req.url === AGENT_PATH;
+    if ((!utility && !isAgent && req.url !== NARRATOR.baseUrl) || req.method !== 'POST') return send(404, { error: 'not_found' });
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(415, { error: 'unsupported_media_type' });
+    const maxLen = isAgent ? 64 * 1024 : 384 * 1024;
+    if (Number(req.headers['content-length']) > maxLen) return send(413, { error: 'payload_too_large' });
+    let target = utility ? light : { provider: NARRATOR.provider, url: narratorUrl, model: NARRATOR.model, key: keys.openuncensored };
+    if (utility && !target?.key) return send(503, { error: 'missing_utility' });
+    const parsed = await parseRequest(req, target?.model || UTILITY.model).catch(() => null);
+    if (!parsed) return send(400, { error: 'invalid_request' });
+    const agentId = isAgent ? parsed._agentId : null;
+    const outboundBody = isAgent ? (({ _agentId, ...rest }) => rest)(parsed) : parsed;
+    if (isAgent) {
+      // Never send agent story context to a custom equipment provider.
+      if (outboundBody.model === UTILITY.model) {
+        if (keys.commandcode) {
+          target = lightConfig({}, keys);
+        } else if (keys.openuncensored) {
+          target = { provider: NARRATOR.provider, url: narratorUrl, model: NARRATOR.model, key: keys.openuncensored };
+          outboundBody.model = NARRATOR.model;
+        } else {
+          target = null;
+        }
+      } else {
+        target = keys.openuncensored
+          ? { provider: NARRATOR.provider, url: narratorUrl, model: outboundBody.model, key: keys.openuncensored }
+          : null;
+      }
+    } else if (!utility && outboundBody.model === UTILITY.model) {
+      // Never send narrative context to a custom equipment provider.
+      target = keys.commandcode ? lightConfig({}, keys) : null;
+    }
+    if (!target?.key) return send(503, { error: 'missing_key' });
     if (res.destroyed) return;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 120000);
+    const timeout = setTimeout(() => controller.abort(), isAgent ? 25000 : 120000);
     res.once('close', () => controller.abort());
     try {
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${target.key}` };
-      // Each utility request is a standalone conversation with no previous messages.
+      // Each utility/agent request is a standalone conversation with no previous messages.
       if (new URL(target.url).hostname === 'api.commandcode.ai') headers['CommandCode-Session-Id'] = randomUUID();
       const response = await request(target.url, {
-        method: 'POST', headers, body: JSON.stringify(parsed), redirect: 'error', signal: controller.signal,
+        method: 'POST', headers, body: JSON.stringify(outboundBody), redirect: 'error', signal: controller.signal,
       });
       if (!response.ok || !response.body) {
         const payload = await response.json().catch(() => null);
         const code = payload?.error?.code || payload?.error?.type;
-        const safe = ['upgrade_required', 'model_region_unavailable', 'insufficient_credits'].includes(code);
+        const safe = ['upgrade_required', 'model_region_unavailable', 'insufficient_credits', 'invalid_api_key', 'rate_limit_exceeded'].includes(code);
         return send(response.status >= 400 ? response.status : 502, { error: safe ? code : 'provider_error' });
       }
-      if (utility) {
+      if (utility || isAgent) {
         const payload = await response.json();
         const choice = payload.choices?.[0];
         const content = choice?.message?.content;
         if (typeof content !== 'string' || !content.trim() || choice.message.refusal ||
             (choice.finish_reason && choice.finish_reason !== 'stop')) return send(502);
+        const cleaned = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        if (isAgent) {
+          return send(200, {
+            agentId,
+            provider: target.provider,
+            model: outboundBody.model,
+            content: cleaned,
+            tokens: Number(payload.usage?.total_tokens) || 0,
+          });
+        }
         return send(200, {
           provider: target.provider,
-          content: content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(),
+          content: cleaned,
           tokens: Number(payload.usage?.total_tokens) || 0,
         });
       }
@@ -151,7 +209,7 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
       res.writeHead(200, { 'Content-Type': type, 'X-Accel-Buffering': 'no' });
       await pipeline(Readable.fromWeb(response.body), res, { signal: controller.signal });
     } catch {
-      send(controller.signal.aborted ? 504 : 502);
+      send(controller.signal.aborted ? 504 : 502, { error: controller.signal.aborted ? 'provider_timeout' : 'provider_error' });
     } finally { clearTimeout(timeout); }
   };
 }

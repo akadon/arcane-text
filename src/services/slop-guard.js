@@ -7,7 +7,8 @@ export const TIER1_SLOP_PHRASES = [
   'beacon of hope', 'dance of shadows', 'obsidian depths', 'orchestra of',
   'a silent promise', 'without missing a beat', 'the air grew thick', 'sent a jolt',
   'a testament to', 'a symphony of', 'lingered in the air', 'couldn\'t help but',
-  'let out a breath', 'a flicker of',
+  'let out a breath', 'a flicker of', 'sent a shiver', 'the air was thick',
+  'couldn\'t shake the feeling', 'a wave of', 'a mix of',
 ];
 
 const NEGATIVE_PARALLELISM_RE = /\b(?:it|this|that)\s+(?:(?:was|is)\s+not|(?:was|is)n['’]t)\s+[^.!?\n]{2,35}\s*[—–-]\s*(?:it|this|that)\s+(?:was|is)\b/gi;

@@ -1,6 +1,7 @@
 import { useRef, useState, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
 import { Oracle } from '../services/ai';
+import { runLoreOracleAgent } from '../services/agents';
 
 const LIKELIHOODS = [
   { id: 'certain', label: 'Certain', desc: 'Nearly guaranteed' },
@@ -17,6 +18,8 @@ export default function OraclePanel({ onClose }) {
   const [question, setQuestion] = useState('');
   const [likelihood, setLikelihood] = useState('even');
   const [result, setResult] = useState(null);
+  const [interpretation, setInterpretation] = useState('');
+  const [interpreting, setInterpreting] = useState(false);
   const lastAskRef = useRef({ question: '', at: 0 });
 
   const askOracle = useCallback(() => {
@@ -27,6 +30,7 @@ export default function OraclePanel({ onClose }) {
     lastAskRef.current = { question: cleanQuestion, at: now };
     const res = Oracle.ask(likelihood);
     setResult({ ...res, question: cleanQuestion });
+    setInterpretation('');
     dispatch('ADD_ORACLE_ENTRY', {
       question: cleanQuestion,
       answer: res.answer,
@@ -109,6 +113,27 @@ export default function OraclePanel({ onClose }) {
               <div className="oracle-result-roll">
                 d20: {result.naturalRoll} + {result.roll - result.naturalRoll} = {result.roll}
               </div>
+              {!state.guidedMode && (
+                <button
+                  type="button"
+                  className="btn-tiny"
+                  style={{ marginTop: 6 }}
+                  disabled={interpreting}
+                  onClick={async () => {
+                    setInterpreting(true);
+                    const res = await runLoreOracleAgent(state, {
+                      question: result.question,
+                      oracleRoll: { answer: result.answer, twist: result.twist },
+                      mode: 'oracle_interpret',
+                    });
+                    setInterpretation(res?.data?.answer || '');
+                    setInterpreting(false);
+                  }}
+                >
+                  {interpreting ? 'Reading omen…' : 'Interpret for this scene'}
+                </button>
+              )}
+              {interpretation && <p className="oracle-interp" style={{ marginTop: 6, fontSize: 12, opacity: 0.9 }}>{interpretation}</p>}
             </div>
           )}
 

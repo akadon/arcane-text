@@ -1,4 +1,4 @@
-// Reusable Proof & Offline-Guided Adventure: "The Missing Dock Clerk's Cylinder" (theplan.md §4)
+// Reusable Proof & Offline-Guided Adventure: "The Missing Dock Clerk's Cylinder"
 // Set in Aurelia Crossing; players can leave or switch to free AI play at any time with full state preserved.
 
 import { createCombatEnemy, getEnemyNextIntent, resolveNonLethalDefeat } from '../services/tactical-open';
@@ -7,6 +7,7 @@ import { scene, option, home, crypt, port, camp } from './guided-scenes';
 import { createSocialDuel } from '../services/social-duel';
 
 export const DOCK_CLERK_BOUNTY_ID = 'dock_clerk_vanguard_bounty';
+const DOCK_OFFER = { id: 'dock_clerk_ledger', title: 'The Missing Dock Clerk', payer: 'Vanguard Guild', terms: '35 gp on ledger proof, nothing up front', rewardGold: 35 };
 
 export function getClassCylinderClue(charClass = 'Warrior') {
   const cls = String(charClass || '').toLowerCase();
@@ -54,9 +55,75 @@ export function getClassCylinderClue(charClass = 'Warrior') {
   };
 }
 
-export function buildDockClerkOpeningReply(character = {}) {
+const jobs = option('Read the wage board', 'look for paid jobs at the wage board');
+const rates = option('Ask about day wages', 'ask the porters what a shift pays');
+const sign = option('Take the 35 gp contract', 'sign the ledger recovery contract');
+const why = option('Ask why it pays so well', 'ask the guild clerk about the high fee');
+const leave = option('Walk away', 'walk away to the market');
+const posting = [why, sign, leave];
+
+export function beginAtMarket(character = {}, gold = 0) {
+  return scene(`The innkeeper turns the slate around. Six gold a night, breakfast extra. You count the ${gold} gold in your purse again. A week here would cost forty-two before you bought a single meal. Outside, a cart rattles over the stones and the next guest reaches past you for the chalk. You give up your place in line. “Any work for a ${character.class || 'traveler'}?” would be an easy enough question to ask. Who to ask is another matter.
+
+Under the awning opposite, a dozen people are waiting for the guild porter to finish pinning up the morning wages. Two stevedores have already brought their own hooks. A scribe in ink-stained cuffs keeps glancing at the sky, shielding her papers from the drizzle.
+
+A bell rings inside the guild. The queue begins to move. Beyond it, the road east runs past the last of the stalls and out through the city gate.`, [jobs, rates, option('Explore the market', 'walk around the market')], {
+    location: 'Aurelia Crossing', timeOfDay: 'morning', weather: 'rain',
+    flags: [flag('dock_work', 'market')],
+  });
+}
+
+function findWork(step, cmd, state, success) {
+  const phase = value => ({ flags: [flag('dock_work', value)] });
+  if (step === 'road') {
+    if (/turn back|retreat/.test(cmd)) return scene('You double back beneath the arches. The hired lookout stays by the gate. There is still a way round through the drying sheds.', crossing);
+    if (!/fight|duck|slip|evade|push|dodge|attack|sneak/.test(cmd)) return scene('The man keeps one hand on the chain. Behind him the drying sheds stand open at both ends. He cannot watch both routes.', crossing);
+    const line = /fight|attack|push/.test(cmd)
+      ? success ? 'You catch the haft of his hook and wrench it sideways. He stumbles into the empty handcart. You are through the gate before he can climb out.' : 'The hook catches your sleeve. You wrench free, leaving a strip of cloth and any hope of surprise behind.'
+      : success ? 'You slip between curtains of drying sailcloth. The lookout keeps watching the empty road.' : 'A loose pulley shrieks overhead. The lookout shouts for help as you sprint the last few yards.';
+    return buildDockClerkOpeningReply(state.character, line);
+  }
+  if (/unload|salt|day[- ]?work|take a shift/.test(cmd) && !state.flags?.quay_shift_paid) {
+    return scene('The foreman slides a pair of cracked gloves along the bench. “Stack against the dry wall. I pay at the bell.” By dusk your shoulders ache, the salt stack sits square beneath the tarpaulin, and three honest gold pieces cross your palm.\n\nNear the steps a ferryman scrapes red wax from his oar. “Boat came back light,” he mutters to the rope. “Sat two fingers higher than when I sent her out.”', [
+      option('Ask the ferryman about the wax', 'ask the ferryman about the red wax'),
+      crypt,
+      home,
+    ], {
+      gold: 3,
+      timeOfDay: 'evening',
+      flags: [flag('quay_shift_paid'), flag('dock_work', 'market')],
+    });
+  }
+  if (/walk away|market|decline|refuse/.test(cmd)) return scene('You follow the smell of hot bread past the stalls. The baker has a full crew. A pair of porters sit on the curb splitting a loaf. Across the square the wage board is still drawing a crowd.', [jobs, option('Unload salt · 3 gp', 'unload salt at the quay for day wages'), crypt], { ...phase('market'), offer: { ...DOCK_OFFER, status: 'declined' } });
+  if (step === 'offer' && /sign|accept|take the (job|contract)|agree/.test(cmd)) {
+    return scene(`The clerk waits for your signature before he turns the map your way. “Copy the last entry in Maren’s ledger. Bring it here. Leave the cargo alone.” He draws a line from the plaza to the old bonded warehouse at Berth Four.
+
+Halfway down the wharf road, an iron chain snaps taut across your path. A man with a cargo hook steps out from behind a cart. He checks the guild stamp on your sleeve before he looks at your face.
+
+“Office is closed.” Behind him, a door slams. The drying sheds to your left run the length of the warehouse.`, crossing, {
+      ...phase('road'), offer: { ...DOCK_OFFER, status: 'accepted' }, quests: [{ title: 'The Missing Dock Clerk', status: 'active', detail: 'Recover the final ledger entry at Berth 4 for 35 gold.' }],
+    });
+  }
+  if (step === 'offer') return scene('“The porters won’t cross the picket,” the clerk says, tapping two crossed-out signatures. “And someone wired a ward to the records case. Last man who touched it could hear mice under the floor from three streets away.”\n\nHe points to the small print. The guild pays on proof, with nothing up front. The missing clerk’s runner, Vix, was last seen near the loading yard.', [sign, leave, rates]);
+  const asked = /ask|wage[s]$/.test(cmd);
+  return scene(asked ? 'One porter holds up two fingers. “Two gold till sundown. Three if you bring a hook.” He goes back to his breakfast. At the board, a fresh notice offers thirty-five for one ledger entry.' : 'Two gold to unload grain. Three to scrape barnacles. Then, on an otherwise empty strip of cork, thirty-five gold to recover a single entry from the shipping ledger of Maren Voss, dock clerk.\n\nTwo names have been struck through beneath the offer. The guild clerk has laid a pen beside the contract, but he keeps the brass key on his side of the counter.', posting, { ...phase('offer'), offer: { ...DOCK_OFFER, status: 'offered' } });
+}
+
+const crossing = [
+  option('Slip through the sheds', 'slip through the drying sheds', 'stealth', 12),
+  option('Fight past the lookout', 'fight past the lookout with the hook', 'athletics', 12),
+  option('Turn back', 'turn back from the chain'),
+];
+
+export function buildDockClerkOpeningReply(character = {}, approach = '') {
   const clue = getClassCylinderClue(character.class);
-  const prose = `A courier brushes past you in the rain. A brass cylinder rolls to your feet. On its lid is the seal of Maren Voss, the missing dock clerk. ${clue.observation}\n\nAcross the wharf, Guard Halden locks the manifest office. The loading yard is still open.`;
+  const prose = `${approach || 'You reach the bonded warehouse beside the wharf.'}
+
+The warehouse door swings shut behind you. A spring bolt drops into place. There is a second exit through the loading yard, but a watchman stands between you and the manifest office.
+
+Under the desk marked M. VOSS, a sealed brass cylinder rests in a copper cradle. ${clue.observation} A wire leads from its lid to the bolt. Someone wanted a thief to pull it.
+
+A runner crouches behind a stack of sacks, a guild badge stamped VIX at her collar. She puts a finger to her lips and points to Guard Halden’s boots on the other side of the partition.`;
   const delta = {
     location: 'Aurelia Crossing',
     weather: 'rain',
@@ -65,20 +132,18 @@ export function buildDockClerkOpeningReply(character = {}) {
     sceneBlocks: {
       place: 'Aurelia Crossing · Bronze Guild Plaza',
       weather: 'Steady evening drizzle under brass lanterns',
-      event: 'A fox-eared courier drops missing dock clerk Maren Voss’s sealed cylinder.',
+      event: 'A wired records case lies under Maren’s desk.',
     },
     npcs: [
-      { name: 'Vix the Courier', description: 'Fox-eared guild runner carrying Maren Voss’s cylinder' },
+      { name: 'Vix the Courier', description: 'Guild runner hiding in the warehouse' },
       { name: 'Guard Halden', description: 'Stubborn Aurelia wharf watchman guarding the shipping manifest' },
     ],
-    quests: [
-      { title: 'The Missing Dock Clerk', status: 'active', detail: 'Trace Maren Voss’s sealed cylinder and uncover the dock manifest.' },
-    ],
+    flags: [flag('dock_work', 'evidence')],
     choices: [
       clue.choice,
       {
         icon: '💬',
-        label: 'Question the fox-eared courier',
+        label: 'Question Vix quietly',
         command: 'question Vix the Courier about Maren Voss and where the cylinder came from',
         check: 'persuasion',
       },
@@ -148,7 +213,7 @@ function openCylinder(cmd, success) {
   if (!change && !retreating && !/\b(resist|disrupt|dispel)\b/.test(cmd)) {
     return scene('Amber fire coils round your wrists. A fox-shaped shadow rises on the warehouse wall. The lid is still hot in your hand.', resolveWard);
   }
-  const result = change ? 'The fire settles into russet ears and a white-tipped tail. You can hear footsteps on the far side of the wharf.'
+  const result = change ? 'A nail drops on the far side of the wharf. The sound is so sharp you clap your hands over your ears. Your palms meet bare skin. Higher up, two russet points swivel toward the scrape of boots. You touch one and flinch at the answering jolt in your fingertips.\n\nSomething tugs against your belt. A white-tipped tail brushes the copper cradle and you catch it just before it rattles the wire. The footsteps are getting closer.'
     : retreating ? 'You set the lid on wet stone. A last lick of fire gutters out.'
     : success ? 'You trace the ward backwards. The fire breaks into sparks.'
     : 'The spell slips through your fingers. You smother it in your cloak, leaving a scorch mark in the wool.';
@@ -197,6 +262,7 @@ export function resolveDockClerkGuidedTurn(draft) {
   const paid = flags.dock_clerk_paid || state.claimedRewards?.[DOCK_CLERK_BOUNTY_ID];
 
   if (place !== 'Aurelia Crossing') return awayFromHome(draft, place, flags, cmd);
+  if (['market', 'offer', 'road'].includes(flags.dock_work)) return findWork(flags.dock_work, cmd, state, success);
   if (paid) {
     const ending = flags.maren_safe ? 'Maren is safe. Vix is waiting with a fresh chart of Hollowbone Crypts.'
       : 'The clerk points to the stamp beside your name. “Already paid in full. If you want to find Maren, try the Tide Gate at Vespera Port.”';
@@ -207,13 +273,13 @@ export function resolveDockClerkGuidedTurn(draft) {
   if (/\b(bounty|guild board|turn in|vanguard clerk|collect reward|claim reward)\b/.test(cmd)) {
     if (!proof) return scene('The clerk closes the strongbox. “Bring me Maren’s signed ledger or a copy of the Berth 4 manifest.”', [leverage ? halden : inspect, yard, open]);
     return scene('The clerk compares the shipping records. One passenger sailed under a false name. “Maren made it to Vespera Port.” He stamps your contract closed and counts out 35 gold pieces.', nextRoads, {
-      gold: 35, flags: [flag('dock_clerk_paid')],
+      gold: 35, flags: [flag('dock_clerk_paid')], offer: { ...DOCK_OFFER, status: 'paid' },
       quests: [{ title: 'The Missing Dock Clerk', status: 'completed', detail: 'Recovered the ledger and traced Maren to Vespera Port.' }],
     });
   }
   if (/\b(open|unseal|crack|pry)\b/.test(cmd) && /\b(cylinder|seal)\b/.test(cmd)) {
     if (flags.cylinder_opened) return scene('The ward has burned out. You already have Maren’s signed ledger.', [bounty, yard, vix]);
-    return scene('The lid springs loose. Amber fox-fire coils around your wrists. A second shadow joins yours on the wall, its ears pricked.', resolveWard, {
+    return scene('The wire slides through a hole in the desk. A spring strikes flint inside the lid. Before you can pull away, a thread of amber fire has wound itself around each wrist.\n\nYou jerk your hands apart. The fire stretches with them, thin enough to see the tiny running foxes worked into the strand. On the wall your shadow sprouts two pointed ears. You reach up. Nothing there. Not yet.\n\nThe lid is getting hotter. There is still time to drop it.', resolveWard, {
       flags: [flag('cylinder_hex_exposed')],
     });
   }
@@ -232,7 +298,7 @@ export function resolveDockClerkGuidedTurn(draft) {
   if (/\b(courier|vix)\b/.test(cmd)) {
     if (proof) return scene(flags.rusk_spared ? '“You let Rusk go?” Vix smiles. “Then he can testify. Take that ledger to the guild.”'
       : 'Vix checks the seals and nods. “This is enough to get the guild moving.”', [bounty, yard, crypt]);
-    const line = success ? 'Vix presses her badge into your palm. “Show this to Halden. Maren’s barge left from Berth 4.”'
+    const line = success ? 'Vix checks the stamp on your sleeve against her own. “Good. They finally sent someone.” She unpins her badge and holds it out by the rim. “Show this to Halden. Maren’s barge left from Berth 4.”'
       : 'Vix clutches her badge. “I can’t give you that. But the yard gate at Berth 4 is broken.”';
     return scene(line, [success || leverage ? halden : inspect, yard, open], {
       flags: [flag('courier_questioned'), ...(success ? [flag('cylinder_clue_found', 'courier_badge')] : [])],

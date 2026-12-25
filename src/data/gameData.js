@@ -85,6 +85,7 @@ export const RACES = [
   { id: 'half_elf', name: 'Half-Elf', desc: 'Best of both worlds. +2 CHA, +1 DEX/INT.', stats: { str: 0, dex: 1, con: 0, int: 1, wis: 1, cha: 2 }, bonus: 'Diplomat' },
   { id: 'tiefling', name: 'Tiefling', desc: 'Infernal heritage. +2 INT/CHA, fire resistance.', stats: { str: 0, dex: 1, con: 0, int: 2, wis: 0, cha: 2 }, bonus: 'Fire Resist' },
   { id: 'orc', name: 'Orc', desc: 'Brutal strength. +4 STR, +1 DEX. +2 melee dmg.', stats: { str: 4, dex: 1, con: 1, int: -1, wis: 0, cha: -1 }, bonus: 'Brutal Strikes' },
+  { id: 'goliath', name: 'Goliath', desc: 'Giant-ancestry wanderers built for harsh frontiers (SRD 5.2.1). +3 STR, +2 CON, +1 WIS.', stats: { str: 3, dex: 0, con: 2, int: 0, wis: 1, cha: 0 }, bonus: 'Giant Ancestry' },
 ];
 
 export const CLASSES = [
@@ -201,6 +202,7 @@ export const BACKGROUNDS = [
     id: 'soldier',
     name: 'Soldier',
     desc: 'Bloodied in battle. Disciplined. Unflinching.',
+    originFeat: 'Savage Attacker',
     stats: { str: 1 },
     items: [
       { name: 'Whetstone', type: 'misc', slot: 'none', stats: {}, description: 'A fine-grit stone that keeps any blade razor-sharp.', rarity: 'common' },
@@ -211,6 +213,7 @@ export const BACKGROUNDS = [
     id: 'acolyte',
     name: 'Acolyte',
     desc: 'Trained in temple rites and the mysteries of the divine.',
+    originFeat: 'Magic Initiate',
     stats: { wis: 1 },
     items: [
       { name: 'Prayer Beads', type: 'misc', slot: 'none', stats: {}, description: 'Polished obsidian beads worn smooth by devotion.', rarity: 'common' },
@@ -225,6 +228,28 @@ export const BACKGROUNDS = [
     items: [
       { name: 'Merchant Scales', type: 'misc', slot: 'none', stats: {}, description: 'Brass scales that weigh true. Good for trade and alchemy.', rarity: 'common' },
       { name: 'Trade Ledger', type: 'misc', slot: 'none', stats: {}, description: 'A worn journal filled with contacts, debts, and secrets.', rarity: 'common' },
+    ],
+  },
+  {
+    id: 'criminal',
+    name: 'Criminal',
+    desc: 'Lives by sharp instincts, quiet doors, and unpaid favors (SRD 5.2.1).',
+    originFeat: 'Alert',
+    stats: { dex: 1, int: 1 },
+    items: [
+      { name: 'Crowbar', type: 'misc', slot: 'none', stats: {}, description: 'A flat iron lever useful for stubborn crates and latches.', rarity: 'common' },
+      { name: 'Dark Cloak', type: 'misc', slot: 'none', stats: {}, description: 'A weathered wool cloak that blends easily into evening streets.', rarity: 'common' },
+    ],
+  },
+  {
+    id: 'sage',
+    name: 'Sage',
+    desc: 'Trained among archives, maps, and arcane glossaries (SRD 5.2.1).',
+    originFeat: 'Magic Initiate',
+    stats: { int: 1, wis: 1 },
+    items: [
+      { name: 'Field Ink & Quill', type: 'misc', slot: 'none', stats: {}, description: 'Waterproof ink and a trimmed quill for notes and scrolls.', rarity: 'common' },
+      { name: 'Pocket Lexicon', type: 'misc', slot: 'none', stats: {}, description: 'A dog-eared reference book of runes and regional dialects.', rarity: 'common' },
     ],
   },
   {

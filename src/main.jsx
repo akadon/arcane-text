@@ -5,6 +5,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import App from './App';
 import './index.css';
 import './adventure.css';
+import './styles/reading-room.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

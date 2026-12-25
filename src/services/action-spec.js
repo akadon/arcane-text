@@ -1,4 +1,4 @@
-// Unified Action Description & Intent Interpreter (theplan.md §2B)
+// Unified Action Description & Intent Interpreter
 // Calculates skill/attack, DC, modifier, advantage, position/effect and costs ONCE
 // so ActionChoices display, 1-3 hotkeys, execution, and GM narration always agree 100%.
 

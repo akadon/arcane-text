@@ -1,4 +1,3 @@
-import { getConfig } from '../services/ai-config';
 import { useState } from 'react';
 import { useGame } from '../context/GameContext';
 
@@ -13,6 +12,8 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
     ? 'Terminal' : /vespera/i.test(place) ? 'Ledger' : 'Board';
   const subject = state.quests?.active?.[0]?.title || state.playerGoals?.find(g => g.status === 'active')?.title;
   const guided = state.guidedMode;
+  const isGmMode = state.roleMode === 'gm';
+  const modeLabel = isGmMode ? 'Gamemaster' : guided ? 'Guided' : 'Player';
   const canResume = Boolean(state.flags?.rift_step || state.flags?.dock_clerk_paid || state.flags?.cylinder_clue_found ||
     state.quests?.active?.some(quest => quest.title === 'The Missing Dock Clerk'));
   const lastNarration = [...(state.history || [])].reverse().find(e => e?.type === 'narration') || null;
@@ -36,7 +37,7 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
   return (
     <header className="mmo-story-bar">
       <div className="chapter">
-        <span className="kicker">{guided ? 'Guided' : 'Free play'} · Day {state.day || 1} · Turn {state.turn || 0}</span>
+        <span className="kicker">{modeLabel} · Day {state.day || 1} · Turn {state.turn || 0}</span>
         <h2>{place}</h2>
       </div>
       <div className="reading-buttons">
@@ -48,6 +49,7 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
       </div>
       <div className={`mmo-story-bar-actions ${expanded ? 'is-open' : ''} ${guided ? 'guided' : ''}`}>
         {subject && <button className="current-quest" onClick={onJournal} title={subject}>{subject}</button>}
+        <button className="mmo-story-btn" onClick={() => window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: {} }))} title="Ask without taking a turn">Info</button>
         <button className="mmo-story-btn" onClick={onBoard} title="Guild contracts and trade">{hub}</button>
         <button className="mmo-story-btn" onClick={onOracle} title="Oracle of Fate (Ctrl+O)">Oracle</button>
         <button className="mmo-story-btn" onClick={() => onPaint()} disabled={state.loading || !state.history.length}
@@ -67,12 +69,12 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
         {state.sceneIllustrations?.length > 0 && (
           <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'gallery')}>Gallery</button>
         )}
-        {(guided || canResume) && <button className="mmo-story-btn" disabled={state.loading} onClick={() => {
+        {!isGmMode && (guided || canResume) && <button className="mmo-story-btn" disabled={state.loading} onClick={() => {
           dispatch('SET_GUIDED_MODE', !guided);
           setExpanded(false);
           setTagsOpen(false);
           setLayout('auto');
-        }}>{guided ? `Switch to AI · ${getConfig().label}` : 'Resume guided story'}</button>}
+        }}>{guided ? `Switch to AI · Auto narrator` : 'Resume guided story'}</button>}
       </div>
       {tagsOpen && (
         <form className="paint-tags-popover" onSubmit={handlePaintWithTags}>

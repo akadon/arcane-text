@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useGame } from '../context/GameContext';
+import { runShopkeeperAgent } from '../services/agents';
 import {
   buildPurchasedItem,
   generateShop,
@@ -21,6 +22,9 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   const [activeTab, setActiveTab] = useState('buy');
   const [selectedItem, setSelectedItem] = useState(null);
   const [transactionLog, setTransactionLog] = useState([]);
+  const [shopPitch, setShopPitch] = useState('');
+  const [shopBusy, setShopBusy] = useState(false);
+  const [shopBonusMod, setShopBonusMod] = useState(0);
   const gold = state.resources?.gold || 0;
   const inventory = state.inventory || [];
   const chaMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2);
@@ -79,9 +83,11 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   const handleHaggle = useCallback((item) => {
     const currentPrice = getBuyPrice(item.key, shop, chaMod);
     const persuasionMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2)
-      + ((state.skillProficiencies || []).includes('persuasion') ? (state.proficiencyBonus || 2) : 0);
+      + ((state.skillProficiencies || []).includes('persuasion') ? (state.proficiencyBonus || 2) : 0)
+      + shopBonusMod;
     const haggleRand = createSeededRng((state.rngSeed || 1337) + (state.turn || 0) * 59 + transactionLog.length + String(item.key || '').length);
     const result = hagglePrice(currentPrice, persuasionMod, haggleRand);
+    setShopBonusMod(0);
     if (result.success) {
       const floorPrice = item.basePrice ? Math.round(item.basePrice * 0.7 * 100) / 100 : result.finalPrice;
       const clampedPrice = Math.max(floorPrice, result.finalPrice);
@@ -93,7 +99,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     } else {
       addLog(result.message);
     }
-  }, [shop, chaMod, state.character.stats?.cha, state.skillProficiencies, state.proficiencyBonus, state.rngSeed, state.turn, transactionLog.length, addLog]);
+  }, [shop, chaMod, state.character.stats?.cha, state.skillProficiencies, state.proficiencyBonus, state.rngSeed, state.turn, transactionLog.length, shopBonusMod, addLog]);
 
   const handleCloseShop = () => {
     setShop(null);
@@ -174,6 +180,41 @@ export default function ShopPanel({ onClose, initialShop = null }) {
             </span>
           )}
         </div>
+        {!state.guidedMode && (
+          <form
+            className="shop-pitch-row"
+            style={{ display: 'flex', gap: 6, padding: '4px 12px' }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const msg = shopPitch.trim();
+              if (!msg || shopBusy) return;
+              setShopBusy(true);
+              const res = await runShopkeeperAgent(state, { shop, playerMessage: msg, selectedItem });
+              if (res?.data?.reply) {
+                addLog(`${shop.shopkeeper.name}: "${res.data.reply}"`);
+                if (res.data.haggleBonusMod) {
+                  setShopBonusMod(res.data.haggleBonusMod);
+                }
+              }
+              setShopPitch('');
+              setShopBusy(false);
+            }}
+          >
+            <input
+              type="text"
+              className="setup-input"
+              style={{ flex: 1, padding: '4px 8px', fontSize: 12 }}
+              value={shopPitch}
+              onChange={e => setShopPitch(e.target.value)}
+              placeholder={`Talk or pitch a deal to ${shop.shopkeeper.name}…`}
+              disabled={shopBusy}
+              maxLength={180}
+            />
+            <button type="submit" className="btn-tiny" disabled={shopBusy || !shopPitch.trim()}>
+              {shopBusy ? '…' : 'Pitch'}
+            </button>
+          </form>
+        )}
 
         {/* Gold Display */}
         <div className="shop-gold-bar">

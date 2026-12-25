@@ -50,7 +50,7 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
       <div className="topbar-right">
         {screen === 'game' && (
           <button type="button" className="home-link" onClick={onHome}
-            disabled={leaving || state.loading || !state.history.length} title="Save and return home"
+            disabled={leaving || state.loading} title="Save and return home"
             aria-label="Save and return home">Home</button>
         )}
         {diagnostics && <div className="topbar-health-wrap">
@@ -66,8 +66,8 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
           </button>
           {showHealth && (
             <div className="topbar-health-popover" role="dialog" aria-label="Engine diagnostics">
-              <div><strong>{getConfig().label}</strong> · {health?.configured ? 'Key saved' : 'Unavailable'}</div>
-              <div style={{ fontSize: 11, opacity: 0.85 }}>{getConfig().model} · {getConfig().samplingPreset || 'balanced'}</div>
+              <div><strong>Command Code → OpenUncensored</strong> · {health?.configured ? 'Key saved' : 'Unavailable'}</div>
+              <div style={{ fontSize: 11, opacity: 0.85 }}>DeepSeek → 1214 → GLM → 1017 → 0910 · {getConfig().samplingPreset || 'balanced'}</div>
               <div>Gear and rules · {health?.light ? (health.utility === 'custom' ? 'Custom' : 'Command Code') : 'Unavailable'}</div>
               <div>ComfyUI · {health?.comfyOnline ? `Local queue (${health.comfyQueue})` : 'Offline'}</div>
               {(() => {
@@ -84,14 +84,16 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
           )}
         </div>}
 
-        <button
-          className="topbar-btn"
-          onClick={() => dispatch('SET_THEME', theme === 'dark' ? 'light' : 'dark')}
-          title="Toggle theme"
-          aria-label="Toggle light or dark theme"
-        >
-          {theme === 'dark' ? '☀' : '🌙'}
-        </button>
+        {screen === 'game' && (
+          <button
+            className="topbar-btn"
+            onClick={() => dispatch('SET_THEME', theme === 'dark' ? 'light' : 'dark')}
+            title="Toggle theme"
+            aria-label="Toggle light or dark theme"
+          >
+            {theme === 'dark' ? '☀' : '🌙'}
+          </button>
+        )}
 
         {screen === 'game' && (
           <button

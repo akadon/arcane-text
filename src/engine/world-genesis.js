@@ -4,6 +4,7 @@ import { generateName } from '../services/names';
 import { createSeededRng } from '../services/prng';
 import { applyActiveModPacks } from '../services/mod-loader';
 import { hydrateTemplate } from './story-deck';
+import { pickSeasonalArc } from './seasonal-arcs';
 import { randomSpeciesCoat } from '../services/media';
 
 function seededRng(seedInput = 1337) {
@@ -298,8 +299,8 @@ export function buildOpenWorld(seed = Date.now()) {
 THE LIVING WORLD:
 - Starting Hub: Aurelia Crossing — a lively isekai-MMORPG adventurer city with a grand Guild Hall, glowing bounty boards, cobblestone Market Plaza, Hearthstone Inn, apothecaries, blacksmiths, and four frontier gates.
 - Surrounding Realm (all connected in ONE consistent world): Whispering Timberline (beast-cursed woods & fox-shrines), Hollowbone Crypts (ancient dungeons), Vespera Port (smuggler harbor), Drowned Bellmire (gothic marsh), Moonthorn Glade (fey bargains), Crystal Rift Caverns, and across the eastern Rift lies Helios-9 Arcology—a gleaming futuristic sci-fi/magitek spire-city of neon rails, cybernetic clinics, and chrome towers.
-- Open-Ended Play: There is NO fixed linear plot. Let the player roam freely, take bounties, get entangled in chance events, visit distant cities (including Helios-9), strike deals, or get caught in creative hexes and transformations.
-- Creative Encounters & Combat: Enemies and hazards don't just trade raw HP blows—be creative! Use progressive transformations (e.g., hexes that shift the player further into a fox, wolf, dryad, or synth with each strike), binding collars, illusions, wagers, rival schemes, and weird relics, and ALWAYS let the player respond creatively (fight, trick, bargain, lean into a transformation, surrender, or flip the situation).`,
+- Open-Ended, Player-Led Play: There is NO fixed linear plot and NO rush. Quiet scenes (waking up, resting, eating, talking, shopping, strolling through town) stay calm and slice-of-life. Let the player roam freely, explore towns (including Helios-9), chat with locals, or take bounties at their own pace.
+- No Forced Trouble: Never ambush, attack, kidnap, curse, or spring unsolicited crises out of nowhere. Only introduce danger, combat, or creative hexes when the player knowingly seeks trouble, enters a hazardous frontier/dungeon, or chooses a risky hook — always telegraphing warning signs first with a clear way to talk, avoid, or walk away.`,
     seed: {
       faction: "Adventurer's Vanguard",
       artifact: 'Unmarked Rift Relic',
@@ -350,6 +351,7 @@ THE LIVING WORLD:
     worldClocks,
     simAdventurers,
     zoneStates,
+    seasonalArc: pickSeasonalArc(seed),
     startLocation: DEFAULT_HUB_LOCATION,
     locationEnvironment: 'town',
   };

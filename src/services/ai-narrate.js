@@ -1,10 +1,16 @@
-import { getConfig, getNarratorPrefs, SAMPLING_PRESETS, apiCall, requestChat, checkCompletion, recordReply } from './ai-config';
+import { heroIsFeral } from './hero-continuity.js';
+import { isCalmAction } from '../engine/director';
+import {
+  getConfig, getNarratorPrefs, SAMPLING_PRESETS, requestChat, checkCompletion, recordReply,
+  ProviderError, recordRouteAttempt,
+} from './ai-config';
 import { getProviderCapabilities } from './ai-adapters';
 import { buildFrozenSystemPrefix, buildVolatileTurnState } from './ai-prompt';
-import { analyzeStoryMomentum } from './action-choices';
+import { isPlaceFragment } from './narrative-parser.js';
 import { stripNarrativeArtifacts } from './ai-parser';
+import { detectBeatLoop, buildWitnessBoundaries } from '../model/narration/beats.js';
 
-// A retry is always a player decision. Never resubmit a billable request in the background.
+import { STORY_ROUTES } from './text-providers.js';
 export const narrateWithRetry = narrate;
 export const narrateStreamWithRetry = narrateStream;
 
@@ -18,17 +24,87 @@ function spellPrompt(spellCast) {
   return `\n[SPELL CAST - FINAL]\n${spellCast.summary}\n`;
 }
 
+// Bring one relevant older exchange back into view without an extra model call.
+function sceneFocus(state, action, messages) {
+  const cmd = String(action || '').trim();
+  const notes = [];
+  if (/^(?:(?:ok(?:ay|i)?|yeah|sure|fine)[,!. ]+)?let['’]?s\s+go\b/i.test(cmd)) {
+    notes.push('Intent: set off together along the route just discussed. Keep hold of carried objects. If the route is unclear, begin moving and pause at the fork.');
+  } else if (/^(?:yes|sure|ok(?:ay|i)?|no|nah|go on|continue|do it|tell me)[.!, ]*$/i.test(cmd)) {
+    notes.push('Resolve this short reply against the last direct question, offer or unfinished action. Do not invent an agreement if several things were offered.');
+  }
+  const last = messages.at(-1)?.content || '';
+  if (/\?\s*["”]?\s*$/.test(last)) {
+    const lastQ = last.match(/[^.!\n]*\?\s*["”]?$/)?.[0]?.trim();
+    notes.push(lastQ
+      ? `Respond to the answer given to "${lastQ.slice(0, 140)}". Do not ask the same question again.`
+      : 'Respond to the answer given. Do not ask the same question again.');
+  }
+  const words = s => new Set((s.toLowerCase().match(/[\p{L}]{4,}/gu) || [])
+    .filter(w => !/^(?:that|this|then|they|there|from|what|with|where|your|have|them|about|their|into|look|some|would|could|when|again|take|tell|want|back|just|does|know|were|more|before|other|after|said|which|shall|make|been|only|like|over|down|around|through|something|thing|really|follow|travel|forward|concrete|bargain)$/.test(w)));
+  const terms = words(cmd);
+  terms.delete(state.character?.name?.toLowerCase());
+  const recent = messages.filter(m => m.role === 'assistant').length;
+  const scenes = (state.history || []).slice(-400).filter(m => m.type === 'narration' && m.text);
+  const repeated = new Map();
+  for (const scene of scenes.slice(-3)) {
+    for (const word of words(scene.text)) repeated.set(word, (repeated.get(word) || 0) + 1);
+  }
+  const motifs = [...repeated].filter(([w, count]) => count === 3 && !terms.has(w) && w !== state.character?.name?.toLowerCase())
+    .map(([w]) => w).slice(0, 5);
+  if (motifs.length) notes.push(`Already established: ${motifs.join(', ')}. Skip their reintroduction. Show a result, a changed relationship or a useful answer before another clue.`);
+  // Subject-first retrieval: match mentioned NPC names before generic word overlap.
+  const cmdLower = cmd.toLowerCase();
+  const matchedNpc = (state.codex?.npcs || []).find(n => n?.name && n.name.length >= 3 && cmdLower.includes(n.name.toLowerCase()));
+  let best = 0;
+  let memory = '';
+  let memoryLabel = 'Earlier recollection, possibly outdated. Preserve who knew what';
+  if (matchedNpc) {
+    for (let i = scenes.length - recent - 1; i >= 0; i--) {
+      const idx = scenes[i].text.toLowerCase().indexOf(matchedNpc.name.toLowerCase());
+      if (idx >= 0) {
+        const sentence = scenes[i].text.match(/[^.!?\n]+[.!?]?/g)?.find(s => s.toLowerCase().includes(matchedNpc.name.toLowerCase()));
+        if (sentence) {
+          memory = sentence.trim().slice(0, 240);
+          memoryLabel = `Earlier witnessed scene involving ${matchedNpc.name} (preserve who was present)`;
+          break;
+        }
+      }
+    }
+  }
+  for (let i = scenes.length - recent - 1; !memory && i >= 0 && terms.size; i--) {
+    const scene = scenes[i];
+    for (const sentence of scene.text.match(/[^.!?\n]+[.!?]?/g) || []) {
+      const match = [...words(sentence)].filter(w => terms.has(w));
+      const score = match.length;
+      if (score <= best || (score === 1 && match[0].length < 5)) continue;
+      best = score;
+      memory = sentence.trim().slice(0, 240);
+    }
+  }
+  if (memory) notes.push(`${memoryLabel}: ${memory}`);
+  const beatLoop = detectBeatLoop(state.history);
+  if (beatLoop) notes.push(beatLoop);
+  const witnessNote = buildWitnessBoundaries(state, action);
+  if (witnessNote) notes.push(witnessNote);
+  if (isPlaceFragment(state.currentLocation)) notes.push('The current map label is a parsing error. Use the actual setting in the last scene and supply its place name in location.');
+  return notes.join('\n');
+}
+
 function buildHistoryMessages(history, maxChars = 6000) {
   const rawTurns = [];
   let used = 0;
   let omitted = false;
   for (let i = (history || []).length - 1; i >= 0; i--) {
     const entry = history[i];
-    if (!entry || entry.type === 'day_break') continue;
+    // The draft already contains this action. Never spend the history budget on
+    // pending input, roll notices or UI logs as if they were player dialogue.
+    if (!entry || !['action', 'narration'].includes(entry.type)) continue;
+    if (!rawTurns.length && entry.type === 'action') continue;
     const role = entry.type === 'narration' ? 'assistant' : 'user';
     const rawText = role === 'assistant'
       ? stripNarrativeArtifacts(entry.text || '')
-      : `${entry.type === 'system' ? '[Note] ' : ''}${String(entry.text || '').trim()}`;
+      : String(entry.text || '').replace(/\s*\[d20: \d+\]$/i, '').trim();
     if (!rawText) continue;
     if (used + rawText.length > maxChars && rawTurns.length > 0) {
       omitted = true;
@@ -52,19 +128,14 @@ function buildHistoryMessages(history, maxChars = 6000) {
       merged.push({ ...msg });
     }
   }
-  // Drop any trailing user message that duplicates the current turn or leaves consecutive users before final prompt.
-  if (merged.length > 0 && merged[merged.length - 1].role === 'user') {
-    const last = merged[merged.length - 1];
-    if (last.content.length < 220) merged.pop();
-  }
   // Ensure chat templates requiring user-first after system always start cleanly.
   if (merged.length > 0 && merged[0].role === 'assistant') {
-    merged.unshift({ role: 'user', content: 'Begin the chronicle in Aurelia Crossing.' });
+    merged.unshift({ role: 'user', content: 'Earlier scene for continuity. Continue from its consequences.' });
   }
   return { messages: merged, omitted };
 }
 
-const VERBOSITY_MAX_TOKENS = { classic: 900, enhanced: 1300, literary: 1900 };
+const VERBOSITY_MAX_TOKENS = { classic: 1100, enhanced: 1900, literary: 2600 };
 const SCENE_BASE_TEMPS = { combat: 0.72, social_duel: 0.76, exploration: 0.8, dialogue: 0.85, downtime: 0.86 };
 const DIFFICULTY_TEMP_SHIFT = { Easy: 0.04, Medium: 0, Hard: -0.04 };
 
@@ -83,7 +154,7 @@ export function resolveTurnSampling({ difficulty = 'Medium', sceneType = 'explor
   };
 }
 
-export function buildTurnPrompt(state, action, { check, spellCast, directorEvent, actionSpec, preResolvedPlayerHit, resolvedEnemyTurn } = {}) {
+export function buildTurnPrompt(state, action, { check, spellCast, directorEvent, actionSpec, preResolvedPlayerHit, resolvedEnemyTurn, agentBriefs } = {}) {
   const {
     story, character, history, turn, day = 1, currentLocation,
     sceneType, difficulty, narrativeVerbosity, act, quests,
@@ -100,7 +171,7 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
   const caps = getProviderCapabilities(getConfig().provider);
   const historyBudget = Math.max(2400, Math.min(7200, Math.round((caps.maxContextBudget || 5200) * 1.1)));
   const { messages: historyMessages, omitted } = buildHistoryMessages(history, historyBudget);
-  const momentum = analyzeStoryMomentum(state);
+
 
   const activeCombat = combat?.active ? combat : combatState;
   const goalsLine = (playerGoals || []).filter(g => g.status === 'active').map(g => g.title).join('; ');
@@ -131,7 +202,7 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
   });
 
   const sceneFrame = flags?.scene_frame ? `\nScene frame requested by player: "${flags.scene_frame}". Honor this tone.` : '';
-  const leadLine = momentum.activeLead ? `Active story lead: ${momentum.activeLead}.` : '';
+  const focus = sceneFocus(state, action, historyMessages);
   const combatLastLine = activeCombat?.lastEnemyAction
     ? `\nLast enemy turn (already applied): ${activeCombat.lastEnemyAction}.`
     : '';
@@ -148,13 +219,37 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
   const followUpLine = (actionSpec?.followUpIntents?.length || 0) > 0
     ? `\n[DEFERRED FOLLOW-UP STEPS]\nResolve ONLY the primary step this turn; carry these remaining steps forward as suggested next choices: ${actionSpec.followUpIntents.join('; ')}.\n`
     : '';
+  const agentBriefLine = agentBriefs?.briefsText
+    ? `\n${agentBriefs.briefsText}\n`
+    : '';
+  const infoQuestionLine = agentBriefs?.results?.intent?.pureInfoQuestion && agentBriefs?.results?.intent?.shouldAdvanceTime === false
+    ? '\n[INFO QUESTION — Answer directly without advancing time, inventing threats, or spending resources.]\n'
+    : '';
+
+  const recent = (history || []).filter(entry => entry.type === 'narration').slice(-2);
+  const openingEchoes = recent.map(e => e.text?.split(/\s+/).slice(0, 6).join(' ')).filter(Boolean);
+  const continuity = [
+    `Current name: ${character.name}.${character.formerNames?.length ? ` Formerly ${character.formerNames.join(', ')}. Use the current name in dialogue and memory.` : ''}`,
+    heroIsFeral(character) ? 'Four-legged animal body. Use paws, muzzle, gait and scale consistently. No hands, upright pose or human gear. Use feral imageMode.' : '',
+    /disembodied|spirit|ghost/i.test(character.form || '') ? 'Keep the spirit distinct from the physical body. Track who controls each, who can see or touch it, and what the spirit can actually affect.' : '',
+    state.combatStyle === 'story' ? 'Story combat: no rounds, HP deductions, initiative or forced attacks. Let the player negotiate, withdraw or ignore a challenge. Resolve a fight in one decisive exchange where possible. Show a changed situation and an exit, never an endless trade of blows.' : '',
+    state.combatStyle === 'story' ? 'Chill, player-led pacing: never force an unprovoked attack, ambush, or sudden crisis. Let waking up, resting, talking, and exploring stay calm unless the player actively chooses danger.' : '',
+    isCalmAction(action) ? '[CALM BEAT] The player is taking a quiet, non-hostile moment (waking up, resting, chatting, or taking things easy). Keep the scene relaxed and grounded—NO sudden attacks, ambushes, burglars, threats, or forced crises.' : '',
+    openingEchoes.length ? `Change the opening and image from these recent beats: ${openingEchoes.join(' / ')}.` : '',
+    /^\s*[([]/.test(action) ? 'The parenthetical is direction from the player, not spoken dialogue. Apply it through behavior. Do not quote it back or make NPCs know it.' : '',
+  ].filter(Boolean).join('\n');
 
   const userContent = `${volatileLedger}
+${continuity}
 
 [TURN ${turn + 1} · DAY ${day}]${goalsLine ? `\nPlayer goals: ${goalsLine}` : ''}${omitted && sessionRecap ? `\nEarlier chronicle recap: ${sessionRecap}` : ''}${combatLastLine}${readyAction ? `\nReady: ${readyAction.action} when ${readyAction.trigger}.` : ''}${socialCombat ? `\nIn social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}].` : ''}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}${hitLine}${enemyTurnLine}${followUpLine}${directorLine}
-${leadLine ? `${leadLine}\n` : ''}Player action: ${action}
+${focus}${agentBriefLine}${infoQuestionLine}
+Player action: ${action}
 
-Respond as Game Master following all rules. Advance the story with a concrete consequence and provide 3 new forward-moving choices with distinct checks in the JSON block.`;
+${state.deathSaves?.failures >= 3 ? 'The hero officially died earlier. Continue from their latest perspective. Do not replay the death, silently revive them or resume the old fight.' : character.hp <= 0 ? 'The hero has collapsed. Describe what they perceive and honor their action without assuming a recovery.' : ''}
+Start with the immediate effect of the action. Keep the last scene's viewpoint, speaker, distances, possessions and injuries straight. Distinguish an invitation from acceptance and a thought from speech.
+Answer questions in the speaker's own voice. If a fact is withheld, give a specific reason. Let small successes finish something. End on a consequence the player can use, not another approaching sound or recycled warning.
+Give three distinct options tied to visible people, objects or routes in JSON. Include a peaceful option. Write commands from the player's perspective. Only name actual people as NPCs. Change location only on arrival, using a place name.`;
 
   const sampling = resolveTurnSampling({
     difficulty,
@@ -219,36 +314,65 @@ export async function readNarration(response, onChunk) {
   return { text, usage };
 }
 
-export function narrateStream(state, action, options = {}) {
-  const { onChunk, onDone, onError } = options;
-  const config = getConfig();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 120000);
-  let stopped = false;
-  const promise = (async () => {
+export async function requestStory(body, signal, onChunk, options = {}) {
+  const perRouteTimeoutMs = Math.max(1000, Number(options.perRouteTimeoutMs) || 35000);
+  const totalBudgetMs = Math.max(perRouteTimeoutMs, Number(options.totalBudgetMs) || 75000);
+  const startedAt = Date.now();
+  const skippedProviders = new Set();
+  let failure;
+  for (const route of STORY_ROUTES) {
+    signal?.throwIfAborted();
+    if (route.provider && skippedProviders.has(route.provider)) continue;
+    const remainingMs = totalBudgetMs - (Date.now() - startedAt);
+    if (remainingMs <= 0) {
+      failure = new ProviderError('Narration timed out.', { code: 'timeout', retryable: true });
+      break;
+    }
+    const timeout = AbortSignal.timeout(Math.min(perRouteTimeoutMs, remainingMs));
+    const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const attemptStart = Date.now();
     try {
-      const response = await requestChat(config, {
-        ...buildTurnPrompt(state, action, options), stream: true,
-      }, controller.signal);
+      const response = await requestChat(route, body, attempt);
       const { text, usage } = await readNarration(response, onChunk);
-      controller.signal.throwIfAborted();
-      recordReply(config.provider, usage);
-      onDone?.(text);
+      attempt.throwIfAborted();
+      if (/^(?:i(?:'m| am) sorry[, ]+)?\s*i (?:can(?:not|'t)|am unable to) (?:assist|help|continue|write|provide|fulfill|generate|comply)/i.test(text.trim())) {
+        throw new ProviderError('The narrator declined this scene.', { code: 'refusal', provider: route.provider, model: route.model, retryable: true });
+      }
+      recordRouteAttempt({ provider: route.provider, model: route.model, durationMs: Date.now() - attemptStart, outcome: 'ok' });
+      recordReply('story', usage);
+      return text;
     } catch (error) {
-      if (stopped) onError?.(new Error('Generation was stopped by the player.'));
-      else if (controller.signal.aborted) onError?.(new Error('Narration timed out.'));
-      else onError?.(error instanceof SyntaxError ? new Error('Invalid response from the narrator.') : error);
-      controller.abort();
-    } finally { clearTimeout(timeout); }
-  })();
-  return { abort: () => { stopped = true; controller.abort(); }, promise };
+      signal?.throwIfAborted();
+      const timedOut = timeout.aborted;
+      failure = timedOut
+        ? new ProviderError('Narration timed out.', { code: 'timeout', provider: route.provider, model: route.model, retryable: true })
+        : error;
+      recordRouteAttempt({
+        provider: route.provider,
+        model: route.model,
+        durationMs: Date.now() - attemptStart,
+        outcome: 'error',
+        code: failure?.code || 'provider_error',
+      });
+      if (failure?.retryable === false) throw failure;
+      if (failure?.skipProvider && route.provider) skippedProviders.add(route.provider);
+      onChunk?.('', '');
+    }
+  }
+  const msg = `All ${STORY_ROUTES.length} narrators failed. ${failure?.message || 'Try again later.'}`;
+  throw new ProviderError(msg, { code: failure?.code || 'provider_error', retryable: failure?.retryable !== false });
+}
+
+export function narrateStream(state, action, options = {}) {
+  const controller = new AbortController();
+  const promise = requestStory({ ...buildTurnPrompt(state, action, options), stream: true }, controller.signal, options.onChunk)
+    .then(text => { if (!controller.signal.aborted) options.onDone?.(text); },
+      error => options.onError?.(controller.signal.aborted
+        ? new ProviderError('Generation was stopped by the player.', { code: 'aborted', retryable: false })
+        : error));
+  return { abort: () => controller.abort(), promise };
 }
 
 export async function narrate(state, action, options = {}) {
-  const { messages, temperature, max_tokens, top_p, frequency_penalty, presence_penalty } = buildTurnPrompt(state, action, options);
-  const text = await apiCall(messages, {
-    temperature, max_tokens, top_p, frequency_penalty, presence_penalty, signal: options.signal,
-  });
-  if (!stripNarrativeArtifacts(text)) throw new Error('The reply contained no narration.');
-  return text;
+  return requestStory({ ...buildTurnPrompt(state, action, options), stream: false }, options.signal);
 }

@@ -1,4 +1,4 @@
-// Unified Dawn Procedure (theplan.md §2D)
+// Unified Dawn Procedure
 // Shared by explicit DAY_BREAK, implicit night->morning wrap, and RestModal Long Rest.
 // Processes day advance, calendar, day_break marker, supplies, conditions, dawn curses,
 // 4-in-6 faction agendas, and roaming SimAdventurers ONCE per dawn.

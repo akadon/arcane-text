@@ -1,0 +1,243 @@
+/* === Resources (Character Sheet) === */
+.resources-mini {
+  display: flex; gap: 6px; padding: 8px 0;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.resource-item {
+  display: flex; align-items: center; gap: 3px;
+  font-size: var(--font-sm); color: var(--text2);
+  padding: 3px 8px; background: var(--bg3); border-radius: 4px;
+}
+
+/* === Death Saves === */
+.death-saves-mini {
+  padding: 8px 12px; background: rgba(224,85,85,0.08);
+  border: 1px solid rgba(224,85,85,0.2); border-radius: var(--radius);
+  margin-bottom: 8px;
+}
+.ds-label { font-size: 10px; color: var(--danger); text-transform: uppercase; font-weight: 600; display: block; margin-bottom: 4px; }
+.ds-pips { display: flex; align-items: center; gap: 4px; }
+.ds-pip-label { font-size: 10px; color: var(--text2); margin-right: 4px; }
+.ds-pip { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border); }
+.pip-empty { background: transparent; }
+.pip-success { background: var(--accent2); border-color: var(--accent2); }
+.pip-fail { background: var(--danger); border-color: var(--danger); }
+.ds-stable { font-size: 10px; color: var(--accent2); font-weight: 600; margin-left: 8px; }
+
+/* === Conditions === */
+.char-conditions, .char-achievements {
+  padding: 8px 0; border-top: 1px solid var(--border);
+}
+.char-section-label {
+  font-size: 10px; color: var(--text2); text-transform: uppercase;
+  letter-spacing: 0.8px; font-weight: 600; display: block; margin-bottom: 6px;
+}
+.condition-tag {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 8px; background: var(--bg3); border-radius: 4px;
+  margin-bottom: 4px; font-size: var(--font-sm);
+}
+.condition-name { font-weight: 600; color: var(--warn); text-transform: capitalize; }
+.condition-dur { font-size: 10px; color: var(--text2); font-family: var(--mono-font); }
+.condition-src { font-size: 10px; color: var(--text2); margin-left: auto; }
+.ach-mini {
+  display: flex; align-items: center; gap: 6px;
+  font-size: var(--font-sm); color: var(--gold); padding: 2px 0;
+}
+
+/* === Inventory Resources === */
+.inv-resources {
+  display: flex; gap: 4px; padding-bottom: 8px;
+  margin-bottom: 8px; border-bottom: 1px solid var(--border);
+}
+.inv-res-item {
+  display: flex; align-items: center; gap: 2px;
+  font-size: 11px; color: var(--text2);
+  padding: 2px 6px; background: var(--bg3); border-radius: 3px;
+}
+.inv-materials { margin-bottom: 8px; }
+.inv-craft-toggle {
+  width: 100%; padding: 6px 10px; background: var(--bg3);
+  border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text2); font-size: 11px; cursor: pointer; text-align: left;
+  transition: all var(--transition);
+}
+.inv-craft-toggle:hover { border-color: var(--gold); color: var(--gold); }
+.crafting-section { padding: 8px 0; }
+.craft-mats { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.craft-label { font-size: 10px; color: var(--text2); font-weight: 600; text-transform: uppercase; }
+.craft-mat-chip {
+  font-size: 10px; padding: 2px 6px; background: rgba(122,106,160,0.12);
+  color: var(--purple); border-radius: 3px;
+}
+.craft-recipes { display: flex; flex-direction: column; gap: 4px; }
+.craft-recipe-item {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 6px 8px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 4px; font-size: 11px;
+}
+.craft-recipe-name { font-weight: 600; color: var(--gold); }
+.craft-recipe-mats { color: var(--text2); }
+.craft-recipe-result { color: var(--accent2); }
+
+/* === Progress Tracks === */
+.progress-tracks-section {
+  padding-bottom: 8px; margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.quest-section-label {
+  font-size: 10px; color: var(--text2); text-transform: uppercase;
+  letter-spacing: 0.8px; font-weight: 600; display: block; margin-bottom: 6px;
+}
+.progress-track-item { padding: 4px 0; margin-bottom: 6px; }
+.progress-track-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+.progress-track-name { font-size: var(--font-sm); font-weight: 600; color: var(--text); }
+.progress-track-type {
+  font-size: 9px; color: var(--text2); text-transform: uppercase;
+  background: var(--bg3); padding: 1px 5px; border-radius: 3px;
+}
+.progress-track-bar-bg {
+  height: 6px; background: var(--bg3); border-radius: 3px; overflow: hidden; margin-bottom: 2px;
+}
+.progress-track-bar-fill {
+  height: 100%; background: var(--accent2); border-radius: 3px;
+  transition: width 0.3s ease;
+}
+.progress-track-text { font-size: 10px; color: var(--text2); }
+
+/* === Hint Panel === */
+.hint-panel {
+  position: fixed; top: var(--topbar-h); right: 0; bottom: 0;
+  width: 360px; z-index: 60;
+  background: var(--bg2); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  animation: slideInRight 0.2s ease;
+  box-shadow: -4px 0 24px rgba(43,36,30,0.3);
+}
+.hint-header, .oracle-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.hint-title, .oracle-title {
+  font-size: var(--font-sm); font-weight: 600; color: var(--gold);
+  text-transform: uppercase; letter-spacing: 0.5px;
+}
+.hint-close, .oracle-close {
+  background: none; border: none; color: var(--text2); font-size: 18px;
+  cursor: pointer; padding: 2px 6px; border-radius: 4px;
+}
+.hint-close:hover, .oracle-close:hover { color: var(--text); background: var(--bg3); }
+.hint-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.hint-intro { font-size: var(--font-sm); color: var(--text2); margin-bottom: 4px; }
+.hint-tier {
+  padding: 10px 12px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.hint-tier-1 { border-left: 3px solid var(--accent2); }
+.hint-tier-2 { border-left: 3px solid var(--gold); }
+.hint-tier-3 { border-left: 3px solid var(--purple); }
+.hint-tier-label {
+  font-size: 9px; color: var(--text2); text-transform: uppercase;
+  letter-spacing: 0.5px; font-weight: 600;
+}
+.hint-tier-text { font-size: var(--font-sm); color: var(--text); margin-top: 4px; line-height: 1.5; }
+.hint-divider { height: 1px; background: var(--border); }
+.hint-ai-btn { width: 100%; }
+.hint-ai {
+  padding: 10px 12px; background: var(--bg3); border: 1px solid var(--gold);
+  border-radius: var(--radius);
+}
+.hint-ai p { font-size: var(--font-sm); color: var(--text); line-height: 1.5; }
+
+/* === Oracle Panel === */
+.oracle-panel {
+  position: fixed; top: var(--topbar-h); right: 0; bottom: 0;
+  width: 360px; z-index: 60;
+  background: var(--bg2); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  animation: slideInRight 0.2s ease;
+  box-shadow: -4px 0 24px rgba(43,36,30,0.3);
+}
+.oracle-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.oracle-intro { font-size: var(--font-sm); color: var(--text2); }
+.oracle-input-group { display: flex; flex-direction: column; gap: 4px; }
+.oracle-likelihood { display: flex; flex-direction: column; gap: 4px; }
+.likelihood-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.likelihood-btn {
+  padding: 6px 8px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text2); cursor: pointer;
+  font-size: 11px; text-align: center; transition: all var(--transition);
+}
+.likelihood-btn:hover { border-color: var(--text2); color: var(--text); }
+.likelihood-btn.active { border-color: var(--gold); color: var(--gold); background: rgba(158,118,44,0.06); }
+.oracle-ask-btn { width: 100%; }
+.oracle-result {
+  padding: 12px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); text-align: center;
+}
+.oracle-result-q { font-size: var(--font-sm); color: var(--text2); font-style: italic; margin-bottom: 6px; }
+.oracle-result-a {
+  font-size: var(--font-lg); font-weight: 700; margin-bottom: 4px;
+}
+.oracle-result-a.yes_and, .oracle-result-a.yes { color: var(--accent2); }
+.oracle-result-a.yes_but { color: var(--gold); }
+.oracle-result-a.no_but { color: var(--warn); }
+.oracle-result-a.no_and { color: var(--danger); }
+.oracle-result-roll { font-size: 11px; color: var(--text2); font-family: var(--mono-font); }
+.oracle-divider { height: 1px; background: var(--border); }
+.oracle-history { display: flex; flex-direction: column; gap: 4px; }
+.oracle-history-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 4px 8px; background: var(--bg3); border-radius: 4px;
+  font-size: 11px;
+}
+.oracle-hist-q { color: var(--text2); font-style: italic; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oracle-hist-a { font-weight: 600; }
+.oracle-hist-a.yes_and, .oracle-hist-a.yes { color: var(--accent2); }
+.oracle-hist-a.yes_but { color: var(--gold); }
+.oracle-hist-a.no_but { color: var(--warn); }
+.oracle-hist-a.no_and { color: var(--danger); }
+
+/* Roll outcomes in the action bar */
+.roll-check-label { color: var(--gold); font-weight: 600; text-transform: capitalize; }
+.roll-math { color: var(--text2); font-family: var(--mono-font); }
+.roll-outcome { margin-left: auto; font-weight: 700; }
+.roll-outcome.success { color: var(--accent2); }
+.roll-outcome.failure { color: var(--danger); }
+
+/* === Achievements Modal === */
+.achievements-list {
+  padding: 16px; display: flex; flex-direction: column; gap: 4px;
+  max-height: 50vh; overflow-y: auto;
+}
+.achievement-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); transition: border-color var(--transition);
+}
+.achievement-item.earned { border-color: var(--gold); }
+.achievement-item.locked { opacity: 0.5; }
+.achievement-icon { font-size: 18px; color: var(--gold); flex-shrink: 0; }
+.achievement-item.locked .achievement-icon { color: var(--text2); }
+.achievement-info { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.achievement-name { font-size: var(--font-sm); font-weight: 600; }
+.achievement-item.earned .achievement-name { color: var(--gold); }
+.achievement-desc { font-size: 11px; color: var(--text2); }
+.achievement-turn { font-size: 10px; color: var(--text2); font-family: var(--mono-font); }
+
+/* === Footer extras === */
+.footer-conditions { color: var(--warn); }
+.footer-death-saves { color: var(--danger); font-weight: 600; }
+
+/* === ARIA / Accessibility === */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+:focus-visible {
+  outline: 2px solid var(--gold); outline-offset: 2px;
+}

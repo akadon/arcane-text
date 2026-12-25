@@ -2,6 +2,7 @@ import { requestRuleTip } from '../services/ai-config';
 import { useState, useMemo } from 'react';
 import { generateHints } from '../services/systems';
 import { generateHint } from '../services/ai';
+import { runHintStrategistAgent } from '../services/agents';
 
 export default function HintPanel({ state, onClose }) {
   const [aiHint, setAiHint] = useState(null);
@@ -19,8 +20,23 @@ export default function HintPanel({ state, onClose }) {
   const requestAiHint = async (topic) => {
     setLoadingAi(true);
     try {
-      const hint = topic ? await requestRuleTip(topic) : await generateHint(state);
-      setAiHint(hint || 'No hint available right now.');
+      if (topic) {
+        const hint = await requestRuleTip(topic);
+        setAiHint(hint || 'No hint available right now.');
+      } else {
+        const strat = await runHintStrategistAgent(state);
+        if (strat?.ok && strat.data && (strat.data.gentle || strat.data.clearer || strat.data.bold)) {
+          setAiHint([
+            strat.data.gentle && `Gentle: ${strat.data.gentle}`,
+            strat.data.clearer && `Clearer: ${strat.data.clearer}`,
+            strat.data.bold && `Bold: ${strat.data.bold}`,
+            strat.data.peacefulAlternative && `Peaceful: ${strat.data.peacefulAlternative}`,
+          ].filter(Boolean).join('\n'));
+        } else {
+          const hint = await generateHint(state);
+          setAiHint(hint || 'No hint available right now.');
+        }
+      }
     } catch (error) { setAiHint(error.name === 'TimeoutError' ? 'The request timed out.' : error.message); }
     setLoadingAi(false);
   };

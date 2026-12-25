@@ -117,6 +117,28 @@ export function buildMemoryDocuments(state = {}, { visibleSecretCheck } = {}) {
     });
   }
 
+  for (const offer of (state.worldOffers || []).filter(o => o && ['offered', 'accepted', 'declined'].includes(o.status)).slice(-8)) {
+    docs.push({
+      id: `offer:${offer.id}`,
+      kind: 'offer',
+      subject: offer.title,
+      text: `Offer ${offer.title} [${offer.status}]${offer.payer ? ` from ${offer.payer}` : ''}${offer.terms ? `: ${offer.terms}` : ''}`,
+      turn: offer.updatedTurn ?? currentTurn,
+      importance: offer.status === 'accepted' ? 3.7 : 3.1,
+    });
+  }
+
+  for (const clue of (state.pinnedClues || []).slice(0, 12)) {
+    docs.push({
+      id: `clue:${clue.id}`,
+      kind: 'clue',
+      subject: clue.location || 'Clue',
+      text: `Pinned clue (D${clue.day || 1} @ ${clue.location || 'realm'}): ${clue.text}`,
+      turn: clue.turn ?? currentTurn,
+      importance: 3.8,
+    });
+  }
+
   return docs;
 }
 

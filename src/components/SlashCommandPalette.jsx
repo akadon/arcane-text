@@ -6,6 +6,8 @@ const QUICK_COMMANDS = [
   { cmd: '/cast', desc: 'Cast a prepared spell (e.g. /cast Fire Bolt)', hint: '' },
   { cmd: '/spells', desc: 'Open inline quick Spell Picker', hint: '' },
   { cmd: '/duel', desc: 'Open a formal Social Duel vs an NPC', hint: '' },
+  { cmd: '/name', desc: 'Change your name without spending a turn', hint: 'New name' },
+  { cmd: '/info', desc: 'Ask about the scene without taking a turn', hint: '' },
   { cmd: '/vow', desc: 'Swear a 10-box Ironsworn Vow (or /vow progress)', hint: '' },
   { cmd: '/goal', desc: 'Pin a personal wanderer goal', hint: '' },
   { cmd: '/mood [type]', desc: 'Shift tone: epic, grim, lighthearted, tense, mysterious', hint: '' },

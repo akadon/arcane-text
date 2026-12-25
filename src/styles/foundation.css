@@ -1,0 +1,66 @@
+/* === Reset & Base === */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --radius: 6px;
+  --radius-lg: 10px;
+  --font-sm: 13px;
+  --font-md: 14px;
+  --font-lg: 16px;
+  --font-xl: 18px;
+  --narrative-font: 'Georgia', 'Palatino Linotype', 'Book Antiqua', serif;
+  --ui-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font: var(--ui-font);
+  --mono-font: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  --transition: 0.2s ease;
+  --topbar-h: 42px;
+  --drawer-w: 340px;
+  --settings-w: 280px;
+}
+
+[data-font="small"] { --font-sm: 12px; --font-md: 13px; --font-lg: 15px; --font-xl: 17px; }
+[data-font="medium"] { --font-sm: 13px; --font-md: 14px; --font-lg: 16px; --font-xl: 18px; }
+[data-font="large"] { --font-sm: 15px; --font-md: 16px; --font-lg: 18px; --font-xl: 20px; }
+
+html, body, #root {
+  height: 100%;
+  font-family: var(--ui-font);
+  font-size: var(--font-md);
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* === App Layout === */
+.app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+/* === TopBar === */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  height: var(--topbar-h); padding: 0 12px;
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; z-index: 20;
+}
+.topbar-left { display: flex; align-items: center; gap: 8px; }
+.topbar-hamburger {
+  background: none; border: none; color: var(--text2); cursor: pointer;
+  font-size: 18px; padding: 4px 6px; border-radius: 4px; line-height: 1;
+  transition: all var(--transition);
+}
+.topbar-hamburger:hover { color: var(--gold); background: var(--bg3); }
+.topbar-title {
+  font-size: 13px; font-weight: 700; color: var(--gold); letter-spacing: 0.5px;
+  text-transform: uppercase; font-family: var(--ui-font);
+}
+.topbar-right { display: flex; align-items: center; gap: 2px; }
+.topbar-btn {
+  background: none; border: 1px solid transparent; color: var(--text2);
+  border-radius: var(--radius); padding: 5px 7px; cursor: pointer; font-size: 15px;
+  transition: all var(--transition); line-height: 1;
+}
+.topbar-btn:hover { background: var(--bg3); color: var(--text); border-color: var(--border); }
+
+/* === Game Screen === */
+.game-screen {
+  flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  position: relative;
+}

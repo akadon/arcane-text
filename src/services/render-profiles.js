@@ -1,4 +1,12 @@
 import { CANONICAL_RESOLUTIONS, DEFAULT_NOVA_CHECKPOINT } from './comfyui';
+import { DEFAULT_UPSCALE_MODEL, ANIME_UPSCALE_MODEL } from '../infrastructure/comfy/presets.js';
+
+export function resolveUpscalerForStyle(styleId = '', configured = undefined) {
+  if (configured === null || configured === 'none') return null;
+  if (configured && configured !== DEFAULT_UPSCALE_MODEL) return configured;
+  if (styleId === 'anime' || styleId === 'comic') return ANIME_UPSCALE_MODEL;
+  return configured !== undefined ? configured : DEFAULT_UPSCALE_MODEL;
+}
 
 const MODE_PROFILES_KEY = 'at_comfy_mode_profiles';
 
@@ -267,6 +275,13 @@ export function resolveRenderProfile(intent = {}, baseSettings = {}, overridesIn
     : (modeOv.pagScale !== undefined
       ? Number(modeOv.pagScale)
       : (isCustomCheckpoint ? famSpec.defaultPag : Number(baseSettings.pagScale ?? famSpec.defaultPag)));
+  const cfgZeroStar = diagnosticBaseline || worldMap
+    ? false
+    : (modeOv.cfgZeroStar !== undefined ? Boolean(modeOv.cfgZeroStar) : Boolean(baseSettings.cfgZeroStar));
+  const baseUpscale = modeOv.upscaleModel !== undefined
+    ? modeOv.upscaleModel
+    : baseSettings.upscaleModel;
+  const upscaleModel = resolveUpscalerForStyle(intent.style || '', baseUpscale);
 
   const resolutionLock = baseSettings.resolutionLock || 'by_slot';
   const fixedDims = resolveFixedDimensions({
@@ -290,6 +305,8 @@ export function resolveRenderProfile(intent = {}, baseSettings = {}, overridesIn
     cfg,
     steps,
     pagScale,
+    cfgZeroStar,
+    upscaleModel,
     hiresFix,
     hiresMode: modeOv.hiresMode || baseSettings.hiresMode || 'pixel',
     hiresScale: Number(baseSettings.hiresScale ?? 1.25),

@@ -1,280 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import {
-  IMAGE_ASPECTS,
-  IMAGE_STYLES,
-  buildDuoSubjectConditioning,
-  characterPortraitSignature,
-  generateCharacterPortraitPrompt,
-  generateSceneImagePrompt,
-  getComfySettings,
-  getImageCooldown,
-  getImageSettings,
-  isLocalImageProvider,
-  requestImage,
+  characterPortraitSignature, getComfySettings, getImageSettings, IMAGE_STYLES, IMAGE_ASPECTS,
+  buildDuoSubjectConditioning, generateSceneImagePrompt, generateCharacterPortraitPrompt,
 } from '../services/media';
-import { interruptComfy, isComfyReachable, uploadComfyImageBlob } from '../services/comfyui';
-import {
-  adaptPromptForFamily,
-  pickNextBatchedJob,
-  resolveRenderProfile,
-} from '../services/render-profiles';
-import { getMediaBlobRecord, storeMediaBlob } from '../services/db';
+import { useRenderQueue } from '../presenters/art/useRenderQueue.js';
+import { resolveRenderProfile } from '../services/render-profiles';
+import { interruptComfy } from '../services/comfyui';
+import { heroIsFeral } from '../services/hero-continuity.js';
 import { findTransformationStage } from '../services/transformations';
-import { Store } from '../services/storage';
+import { buildDynamicWorldMapPrompt } from '../infrastructure/media/composition.js';
+import { scoreSceneVisualDelta } from '../infrastructure/media/scene.js';
 
-/**
- * Coordinates automatic portrait & scene illustration rendering independently of hosted text.
- * Extracted from GameScreen to keep component lifecycles clean and ESLint-compliant.
- */
 export function useImageOrchestrator({ state, dispatch, stateRef, turnGenerationRef, saveGenerationRef }) {
   const queueRef = useRef([]);
   const timerRef = useRef(null);
   const busyRef = useRef(false);
   const portraitSigRef = useRef('');
   const activeCheckpointRef = useRef('');
+  const activeAbortRef = useRef(null);
   const processFnRef = useRef(null);
   const [artStatus, setArtStatus] = useState(null);
 
   const portraitSignature = characterPortraitSignature(state.character || {}, state.bodyAnatomy || null);
 
-  const prepareImageGpu = useCallback(async () => {
-    if (!isLocalImageProvider()) return { ok: true };
-    if (!(await isComfyReachable())) {
-      return { ok: false, retryAfter: 20, error: 'Nova Furry XL (ComfyUI) is offline. Start ComfyUI with "npm run comfy".' };
-    }
-    return { ok: true };
-  }, []);
-
-  const scheduleNext = useCallback((delayMs) => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => { processFnRef.current?.(); }, delayMs);
-  }, []);
-
-  const processQueue = useCallback(() => {
-    if (busyRef.current) return;
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (queueRef.current.length === 0) return;
-
-    const wait = getImageCooldown();
-    if (wait > 0) {
-      scheduleNext((wait + 1) * 1000);
-      return;
-    }
-
-    const job = pickNextBatchedJob(queueRef.current, activeCheckpointRef.current);
-    if (!job) return;
-    if ((job.generation && job.generation !== turnGenerationRef.current)
-      || (job.saveGeneration !== saveGenerationRef.current)) {
-      queueRef.current = queueRef.current.filter(item => item.id !== job.id);
-      scheduleNext(0);
-      return;
-    }
-
-    busyRef.current = true;
-    const profile = resolveRenderProfile(job.intent || { kind: job.kind }, getComfySettings());
-    const jobLabel = job.kind === 'portrait'
-      ? (profile.feralMode ? 'feral form' : 'portrait')
-      : job.kind === 'world_map'
-        ? 'realm map'
-        : profile.mode === 'duo'
-          ? 'duo scene'
-          : 'scene';
-    setArtStatus({ active: true, kind: jobLabel, pass: 'Queued…', step: 0, max: 1, pct: 4 });
-    (async () => {
-      const gpu = await prepareImageGpu();
-      if (job.saveGeneration !== saveGenerationRef.current) {
-        busyRef.current = false;
-        setArtStatus(null);
-        scheduleNext(0);
-        return null;
-      }
-      if (!gpu.ok) {
-        busyRef.current = false;
-        setArtStatus(null);
-        if (!job.background && !job.warned && gpu.error) {
-          job.warned = true;
-          dispatch('SET_TOAST', gpu.error);
-          setTimeout(() => dispatch('SET_TOAST', null), 5000);
-        }
-        scheduleNext((gpu.retryAfter || 3) * 1000);
-        return null;
-      }
-      const { duoSubjects: rawDuo, baseMediaHash: rawBaseHash, ...restJobOpts } = job.options || {};
-      let finalOpts = {
-        ...restJobOpts,
-        checkpoint: profile.checkpoint,
-        loraName: profile.loraName,
-        loraStrength: profile.loraStrength,
-        sampler: profile.sampler,
-        scheduler: profile.scheduler,
-        cfg: profile.cfg,
-        steps: profile.steps,
-        clipSkip: profile.clipSkip,
-        predictionType: profile.predictionType,
-        pagScale: profile.pagScale,
-        hiresFix: profile.hiresFix,
-        hiresMode: profile.hiresMode,
-        hiresScale: profile.hiresScale,
-        hiresDenoise: profile.hiresDenoise,
-        lockOutputResolution: profile.lockOutputResolution,
-        keepWarm: profile.keepWarm,
-        worldMap: profile.worldMap,
-        width: profile.width,
-        height: profile.height,
-        ...(profile.useDuoMasks && rawDuo ? { duoSubjects: rawDuo } : {}),
-        onProgress: (prog) => {
-          setArtStatus({
-            active: true,
-            kind: jobLabel,
-            pass: prog.pass || 'Rendering',
-            step: prog.step || 0,
-            max: prog.max || 1,
-            pct: prog.pct || 0,
-          });
-        },
-      };
-      if (job.kind === 'portrait' && profile.useImg2Img && rawBaseHash && isLocalImageProvider()) {
-        const rec = await getMediaBlobRecord(rawBaseHash).catch(() => null);
-        if (rec?.bytes) {
-          const uploadedName = await uploadComfyImageBlob(
-            new Blob([rec.bytes], { type: rec.mime || 'image/webp' }),
-            `base_${rawBaseHash.slice(0, 8)}.webp`,
-          );
-          if (uploadedName) finalOpts.sourceImageFilename = uploadedName;
-        }
-      }
-      const adaptedPrompt = adaptPromptForFamily(job.prompt, profile.promptFamily);
-      return requestImage(adaptedPrompt, finalOpts);
-    })().then(async result => {
-      if (!result) return;
-      busyRef.current = false;
-      setArtStatus(null);
-      if (result.ok) activeCheckpointRef.current = profile.checkpoint;
-      // A completed painting belongs to the page that requested it, even
-      // when the player has already started another turn in the same save.
-      if (job.saveGeneration !== saveGenerationRef.current) {
-        queueRef.current = queueRef.current.filter(item => item.id !== job.id);
-        scheduleNext(0);
-        return;
-      }
-      if (result.ok) {
-        const mediaHash = result.blob
-          ? await storeMediaBlob(result.blob, {
-            kind: job.kind,
-            maxEdge: 1216,
-            quality: 0.9,
-          }).catch(() => null)
-          : null;
-        if (job.saveGeneration !== saveGenerationRef.current) return;
-        const displayUrl = result.localUrl || result.url;
-        const secLabel = result.elapsedMs ? ` (${(result.elapsedMs / 1000).toFixed(1)}s)` : '';
-        if (job.kind === 'portrait') {
-          if (job.signature && job.signature !== portraitSigRef.current) {
-            queueRef.current = queueRef.current.filter(item => item.id !== job.id);
-            scheduleNext(0);
-            return;
-          }
-          dispatch('SET_CHARACTER_PORTRAIT', {
-            url: displayUrl,
-            remoteUrl: result.url,
-            mediaHash,
-            form: stateRef.current?.character?.form || 'Baseline',
-            stage: findTransformationStage(stateRef.current?.character?.form || '')?.stage || stateRef.current?.combat?.threatStage || 0,
-            prompt: job.prompt,
-            promptSignature: job.signature,
-            width: profile.width,
-            height: profile.height,
-            seed: job.options?.seed,
-            mode: profile.mode,
-            checkpoint: profile.checkpoint,
-            elapsedMs: result.elapsedMs || null,
-            createdAt: new Date().toISOString(),
-          });
-          dispatch('SET_TOAST', `Character portrait updated${secLabel}`);
-        } else if (job.kind === 'world_map') {
-          dispatch('SET_WORLD_MAP_ART', {
-            url: displayUrl,
-            remoteUrl: result.url,
-            mediaHash,
-            prompt: job.prompt,
-            width: profile.width,
-            height: profile.height,
-            seed: job.options?.seed,
-            elapsedMs: result.elapsedMs || null,
-            createdAt: new Date().toISOString(),
-          });
-          dispatch('SET_TOAST', `Painted realm map ready${secLabel}`);
-        } else {
-          const entry = {
-            id: `image_${Date.now().toString(36)}`,
-            url: displayUrl,
-            remoteUrl: result.url,
-            mediaHash,
-            prompt: job.prompt,
-            description: `Scene at ${job.baseState?.currentLocation || 'Aurelia'}`,
-            style: job.style,
-            aspect: job.aspect,
-            kind: 'scene',
-            mode: profile.mode,
-            width: profile.width,
-            height: profile.height,
-            seed: job.options?.seed,
-            checkpoint: profile.checkpoint,
-            elapsedMs: result.elapsedMs || null,
-            location: job.baseState?.currentLocation,
-            turn: job.baseState?.turn || 0,
-            createdAt: new Date().toISOString(),
-          };
-          dispatch('ADD_SCENE_ILLUSTRATION', entry);
-          try {
-            const current = stateRef.current;
-            const images = [...(current.sceneIllustrations || []).filter(s => s.id !== entry.id).slice(-29), entry];
-            Store.save(current.username, 'auto', { ...current, sceneIllustrations: images });
-          } catch (err) {
-            console.warn('[image] gallery save failed:', err?.message || err);
-          }
-          dispatch('SET_TOAST', `Scene illustration painted${secLabel}`);
-        }
-        setTimeout(() => dispatch('SET_TOAST', null), 2400);
-        queueRef.current = queueRef.current.filter(item => item.id !== job.id);
-        scheduleNext((getImageCooldown() + 1) * 1000);
-      } else if (result.retryAfter) {
-        if (!job.background && !job.warned) {
-          job.warned = true;
-          dispatch('SET_TOAST', result.error || 'Image service unavailable.');
-          setTimeout(() => dispatch('SET_TOAST', null), 5000);
-        }
-        scheduleNext((result.retryAfter + 1) * 1000);
-      } else {
-        job.attempts = (job.attempts || 0) + 1;
-        if (job.attempts < 2) {
-          scheduleNext(12000);
-        } else {
-          queueRef.current = queueRef.current.filter(item => item.id !== job.id);
-          // Let a later state change retry the portrait instead of leaving a stale image forever.
-          if (job.kind === 'portrait' && job.signature === portraitSigRef.current) portraitSigRef.current = '';
-          scheduleNext(0);
-        }
-      }
-    }).catch(() => {
-      busyRef.current = false;
-      setArtStatus(null);
-      if (job.kind === 'portrait' && job.signature === portraitSigRef.current) portraitSigRef.current = '';
-      scheduleNext(15000);
-    });
-  }, [dispatch, prepareImageGpu, saveGenerationRef, scheduleNext, stateRef, turnGenerationRef]);
-
-  useEffect(() => {
-    processFnRef.current = processQueue;
-  }, [processQueue]);
+  const { scheduleNext } = useRenderQueue({
+    dispatch, stateRef, turnGenerationRef, saveGenerationRef, queueRef,
+    timerRef, busyRef, portraitSigRef, activeCheckpointRef, activeAbortRef, processFnRef,
+    setArtStatus,
+  });
 
   const enqueueImage = useCallback((job) => {
     const profile = resolveRenderProfile(job.intent || { kind: job.kind }, getComfySettings());
     const queued = {
       saveGeneration: saveGenerationRef.current,
+      branchId: job.baseState?.activeBranchId || stateRef.current?.activeBranchId || 'main',
+      campaignId: job.baseState?.campaignId || stateRef.current?.campaignId || '',
       ...job,
       checkpoint: profile.checkpoint,
       mode: profile.mode,
@@ -289,12 +49,13 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       queueRef.current.push(queued);
     }
     scheduleNext(0);
-  }, [scheduleNext, saveGenerationRef]);
+  }, [scheduleNext, saveGenerationRef, stateRef]);
 
   const resetForLoad = useCallback(() => {
     portraitSigRef.current = '';
     queueRef.current = [];
     if (timerRef.current) clearTimeout(timerRef.current);
+    if (activeAbortRef.current) { activeAbortRef.current.abort(); activeAbortRef.current = null; }
     if (busyRef.current) {
       busyRef.current = false;
       setArtStatus(null);
@@ -305,6 +66,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
   const cancelArt = useCallback(async () => {
     queueRef.current = [];
     if (timerRef.current) clearTimeout(timerRef.current);
+    if (activeAbortRef.current) { activeAbortRef.current.abort(); activeAbortRef.current = null; }
     busyRef.current = false;
     setArtStatus(null);
     await interruptComfy();
@@ -318,11 +80,16 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     if (settings.sceneCadence === 'manual' && !milestoneMeta.force) return;
     const isOpening = (baseState.turn || 0) <= 1;
     const isMilestone = Boolean(milestoneMeta.locationChanged || milestoneMeta.clockClimax || milestoneMeta.formChanged);
-    // Respect GM's imageChanged: false on pure dialogue turns so we preserve visual continuity without redundant renders
+    const delta = scoreSceneVisualDelta({
+      isOpening,
+      locationChanged: Boolean(milestoneMeta.locationChanged),
+      formChanged: Boolean(milestoneMeta.formChanged),
+      clockClimax: Boolean(milestoneMeta.clockClimax),
+      combatActive: Boolean(baseState.combat?.active),
+      imageChanged: milestoneMeta.imageChanged,
+    });
     if (milestoneMeta.imageChanged === false && !milestoneMeta.force && !isOpening && !isMilestone) return;
-    if (settings.sceneCadence === 'milestones' && !milestoneMeta.force) {
-      if (!isOpening && !isMilestone) return;
-    }
+    if (settings.sceneCadence === 'milestones' && !milestoneMeta.force && !delta.shouldPaint) return;
     const style = IMAGE_STYLES.find(s => s.id === settings.style) || IMAGE_STYLES[0];
     const aspect = IMAGE_ASPECTS.find(a => a.id === settings.aspect) || IMAGE_ASPECTS[0];
     const formOrRace = formOverride || baseState.character?.form || baseState.character?.race;
@@ -331,6 +98,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     const duoSubjects = activeCompanion
       ? buildDuoSubjectConditioning({ ...(baseState.character || {}), form: formOverride || baseState.character?.form }, activeCompanion, style.prompt)
       : null;
+    const sceneMode = heroIsFeral(baseState.character) ? 'feral' : milestoneMeta.imageMode;
     const prompt = generateSceneImagePrompt(
       prose,
       baseState.character?.name,
@@ -345,10 +113,11 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         sex: baseState.character?.sex,
         characterClass: baseState.character?.class,
         timeOfDay: baseState.timeOfDay,
+        formDescription: baseState.character?.formDescription || '',
         bodyAnatomy: baseState.bodyAnatomy,
         combat: baseState.combat,
         zoneChemistry: baseState.zoneChemistry,
-        imageMode: milestoneMeta.imageMode || '',
+        imageMode: sceneMode || '',
       },
     );
     const deterministicSeed = Math.abs(((baseState.rngSeed || 1337) + (baseState.turn || 0) * 7919) >>> 0);
@@ -362,7 +131,8 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       aspect: settings.aspect,
       intent: {
         kind: 'scene',
-        ...(milestoneMeta.imageMode ? { mode: milestoneMeta.imageMode } : {}),
+        style: settings.style,
+        ...(sceneMode ? { mode: sceneMode } : {}),
         form: formOrRace,
         location: baseState.currentLocation,
         hasDuo: Boolean(duoSubjects),
@@ -400,6 +170,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       saveGeneration: saveGenerationRef.current,
       intent: {
         kind: 'portrait',
+        ...(heroIsFeral(state.character) ? { mode: 'feral' } : {}),
         form: state.character?.form || state.character?.race || '',
         location: state.currentLocation || '',
       },
@@ -435,6 +206,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       saveGeneration: saveGenerationRef.current,
       intent: {
         kind: 'portrait',
+        ...(heroIsFeral(char) ? { mode: 'feral' } : {}),
         form: char.form || char.race || '',
         location: stateRef.current?.currentLocation || '',
       },
@@ -447,7 +219,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
   const paintWorldMap = useCallback(() => {
     const current = stateRef.current;
     const seed = Math.abs(((current?.rngSeed || 1337) * 1664525) % 1_000_000_000);
-    const prompt = 'no humans, empty map, (parchment map:1.4), (fantasy world map:1.3), overhead cartography, aged sepia parchment paper, inked coastlines, central walled guild town icon, western pine forests, northern mountain ridge, southern coastal bay, eastern glowing crystal canyon, watercolor terrain illustration, tabletop RPG atlas';
+    const prompt = buildDynamicWorldMapPrompt(current?.worldGraph);
     enqueueImage({
       kind: 'world_map',
       prompt,
@@ -472,7 +244,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       && !('target' in overrideArgs)
     ) ? overrideArgs : null;
     const customTags = safeOverride?.imageTags !== undefined ? safeOverride.imageTags : (lastEntry?.imageTags || '');
-    const customMode = safeOverride?.imageMode !== undefined ? safeOverride.imageMode : (lastEntry?.imageMode || '');
+    const customMode = safeOverride?.imageMode !== undefined ? safeOverride.imageMode : (heroIsFeral(current.character) ? 'feral' : lastEntry?.imageMode || '');
     const customNeg = safeOverride?.imageNegTags !== undefined ? safeOverride.imageNegTags : (lastEntry?.imageNegTags || '');
     const settings = getImageSettings();
     const style = IMAGE_STYLES.find(s => s.id === settings.style) || IMAGE_STYLES[0];
@@ -497,6 +269,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         sex: current.character?.sex,
         characterClass: current.character?.class,
         timeOfDay: current.timeOfDay,
+        formDescription: current.character?.formDescription || '',
         bodyAnatomy: current.bodyAnatomy,
         combat: current.combat,
         zoneChemistry: current.zoneChemistry,
@@ -511,6 +284,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       aspect: settings.aspect,
       intent: {
         kind: 'scene',
+        style: settings.style,
         ...(customMode ? { mode: customMode } : {}),
         form: formOrRace,
         location: current.currentLocation,

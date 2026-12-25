@@ -26,11 +26,22 @@ const USAGE_PATTERNS = [
 
 // Patterns for NPC mention detection
 const NPC_PATTERNS = [
-  /(?:meet|encounter|approach|see|find)\s+(?:a|an|the)\s+(.+?)\s+(?:named|called|who|standing|walking|sitting|waiting|guarding)/i,
-  /(?:man|woman|figure|stranger|person|creature)\s+named\s+(.+?)(?:\.|,|;|\s+who|\s+and)/i,
-  /(?:the)\s+(.+?)\s+(?:says|replies|asks|tells|speaks|whispers|shouts|mutters)/i,
-  /\[NPC\]\s*(.+?):\s*(.+)/i,
+  /\[NPC\]\s*([^:\n]+):\s*([^\n]+)/gi,
+  /\b(?:man|woman|figure|stranger|person|creature|guard|clerk|merchant|sailor|ranger|innkeeper|scholar|fox|wolf|elf|dwarf|traveler|traveller|someone)\s+(?:named|called)\s+(\p{Lu}[\p{L}'-]+(?: \p{Lu}[\p{L}'-]+){0,2})(?=[,.;!?\s]|$)/gu,
+  /(?:^|[.!?"\n]\s*)(\p{Lu}[\p{L}'-]+) (?:says|said|replies|asks|asked|whispers|mutters|calls)\b/gu,
 ];
+
+export function speakerName(name) {
+  return typeof name === 'string' && name.length >= 2 && name.length < 50 &&
+    /^\p{Lu}/u.test(name) && !/^(?:You|She|He|They|It|We|Then|Someone|Something|Nobody|Nothing|The|There|That|What|Who|One|This|His|Her|Their|Your)$/i.test(name);
+}
+
+// A generic noun can be someone's name. Require its proper spelling and whole words.
+export function mentionsName(text, name) {
+  if (!speakerName(name)) return false;
+  const escaped = escapeRegExp(name);
+  return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'u').test(text);
+}
 
 // Common item words to filter out false positives
 const NON_ITEM_PHRASES = [
@@ -169,29 +180,24 @@ export function detectUsedItems(text, inventory = []) {
  */
 export function detectNpcMentions(text, knownNpcs = []) {
   const mentions = [];
-  const npcNames = new Set(knownNpcs.map(n => n.name.toLowerCase()));
-
+  const seen = new Set();
+  function add(name, context = '') {
+    if (!speakerName(name) || seen.has(name.toLowerCase())) return;
+    seen.add(name.toLowerCase());
+    mentions.push({ name, context });
+  }
   for (const pattern of NPC_PATTERNS) {
-    const match = text.match(pattern);
-    if (match) {
-      const name = match[1]?.trim();
-      if (name && name.length > 1 && name.length < 50) {
-        mentions.push({ name, context: match[2] || '' });
-      }
-    }
+    for (const match of String(text || '').matchAll(pattern)) add(match[1].trim(), match[2]);
   }
-
-  // Also check known NPC names appearing in the text
-  const textLower = text.toLowerCase();
-  for (const npcName of npcNames) {
-    if (textLower.includes(npcName)) {
-      if (!mentions.some(m => m.name.toLowerCase() === npcName)) {
-        mentions.push({ name: knownNpcs.find(n => n.name.toLowerCase() === npcName)?.name || npcName, context: '' });
-      }
-    }
+  for (const npc of knownNpcs) {
+    if (mentionsName(text, npc?.name)) add(npc.name);
   }
-
   return mentions;
+}
+
+// Legacy prose matching could see "enter" inside "center sits a ...".
+export function isPlaceFragment(name) {
+  return /^(?:sits?|stands?|lies?|hangs?|rests?|was|were|is|are|waits?|holds?|contains?)\s+(?:a|an|the|your|his|her|their|its|my)\s+/i.test(String(name || '').trim());
 }
 
 const NON_LOCATION_RE = /\b(shadows?|darkness|silence|light|crowd|night|room|air|way|middle|center|front|back|side|edge|doorway|corner|distance|moment|danger|trouble|motion|view|sight|range|reach|silence|presence|mind|heart|thoughts?|dreams?|arms|hands)\b/i;
@@ -205,26 +211,53 @@ export function detectLocationChange(text) {
   const tagMatch = String(text || '').match(/\[LOCATION\]\s*(.+?):/i);
   if (tagMatch?.[1]) {
     const loc = tagMatch[1].trim();
-    if (loc.length > 2 && loc.length < 60 && !isNonItemPhrase(loc)) {
+    if (loc.length > 2 && loc.length < 60 && !isPlaceFragment(loc) && !isNonItemPhrase(loc)) {
       return loc.charAt(0).toUpperCase() + loc.slice(1);
     }
   }
 
   const patterns = [
-    /(?:you\s+)?(?:arrive\s+at|reach|travel\s+to|step\s+into|walk\s+into|enter)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
-    /(?:find\s+yourself)\s+(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
+    /\byou\s+(?:arrive\s+at|reach|travel\s+to|step\s+into|walk\s+into|enter)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
+    /\byou\s+find\s+yourself\s+(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
   ];
 
   for (const pattern of patterns) {
     const match = String(text || '').match(pattern);
     if (!match) continue;
     const loc = match[1]?.trim();
-    if (!loc || loc.length <= 2 || loc.length >= 50) continue;
+    if (!loc || isPlaceFragment(loc) || !/^\p{Lu}/u.test(loc) || loc.length <= 2 || loc.length >= 50) continue;
     if (isNonItemPhrase(loc) || NON_LOCATION_RE.test(loc) || CLAUSE_NOISE_RE.test(loc)) continue;
     if (loc.split(/\s+/).length > 5) continue;
     return loc.charAt(0).toUpperCase() + loc.slice(1);
   }
   return null;
+}
+
+// Recover from old false movement events without editing any story text.
+export function recoverPlace(save) {
+  const graph = save.worldGraph;
+  const invalid = Object.keys(graph?.nodes || {}).filter(isPlaceFragment);
+  if (!invalid.length && !isPlaceFragment(save.currentLocation)) return save;
+  const last = [...(save.history || [])].reverse().find(entry => {
+    const place = entry?.sceneMeta?.location;
+    return place && !isPlaceFragment(place) && (!graph?.nodes || graph.nodes[place]);
+  })?.sceneMeta.location;
+  const currentLocation = isPlaceFragment(save.currentLocation)
+    ? last || Object.values(graph?.nodes || {}).filter(node => node.status === 'charted' && !isPlaceFragment(node.name))
+      .sort((a, b) => b.lastTurn - a.lastTurn)[0]?.name || 'Unknown'
+    : save.currentLocation;
+  const nodes = { ...graph?.nodes };
+  for (const name of invalid) delete nodes[name];
+  return {
+    ...save, currentLocation,
+    locationEnvironment: nodes[currentLocation]?.environment || save.locationEnvironment,
+    worldGraph: graph?.nodes ? { ...graph, current: currentLocation, nodes,
+      edges: (graph.edges || []).filter(edge => !isPlaceFragment(edge.from) && !isPlaceFragment(edge.to)) } : graph,
+    codex: save.codex && { ...save.codex, locations: (save.codex.locations || []).filter(loc => !isPlaceFragment(loc.name)) },
+    actionChoices: (save.actionChoices || []).filter(choice =>
+      ![...invalid, save.currentLocation].some(name => isPlaceFragment(name) && `${choice?.label} ${choice?.command}`.toLowerCase().includes(name.toLowerCase())))
+      .map(choice => isPlaceFragment(choice?.location) ? { ...choice, location: currentLocation } : choice),
+  };
 }
 
 const FORM_STOPWORDS = new Set([

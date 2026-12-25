@@ -17,6 +17,7 @@ function validPlace(name) {
 }
 
 export function inferEnvironment(location = '', fallback = null) {
+  if (/^(quarry|ridge|forest|valley|marsh|prairie|meadow|woods|hills)\b/i.test(location)) return 'world';
   if (fallback) return fallback;
   const text = String(location || '').toLowerCase();
   if (/helios|arcology|cyber|neon|spire|sector|synth|magitek|station|orbital|reactor|chrome/.test(text)) return 'scifi';
@@ -48,9 +49,24 @@ export function emptyWorldGraph(startLocation = '', environment = null) {
   };
 }
 
+function namedPosition(existing, newName) {
+  // Generated names sometimes include an explicit bearing relative to a known city.
+  const bearing = newName.match(/\b(north|south|east|west) of ([^,)]+)/i);
+  if (bearing) {
+    const origin = existing.find(n => n.name.toLowerCase() === bearing[2].trim().toLowerCase());
+    if (origin) {
+      const [dx,dy] = { north:[0,-1], south:[0,1], west:[-1,0], east:[1,0] }[bearing[1].toLowerCase()];
+      return { x: origin.x + 98 * dx, y: origin.y + 98 * dy };
+    }
+  }
+  return null;
+}
+
 function nextNodeCoords(nodes, anchorNode, newName) {
   const existing = Object.values(nodes);
   if (!anchorNode || existing.length === 0) return { x: 0, y: 0 };
+  const position = namedPosition(existing, newName);
+  if (position) return position;
   const baseHash = hashText(newName);
   const step = existing.length;
   const angle = ((baseHash % 360) * (Math.PI / 180)) + step * 2.39996;
@@ -244,7 +260,9 @@ export function projectGraphToViewport(graph, width, height, { focusLocation = '
   const scale = Math.max(0.32, fitScale * zoom);
 
   const projectedMap = {};
-  const projectedNodes = visibleNodes.map(node => {
+  const projectedNodes = visibleNodes.map(original => {
+    // Relocate legacy pins whose written directions predate bearing-aware placement.
+    const node = { ...original, ...namedPosition(allNodes, original.name) };
     const px = width / 2 + (node.x - focus.x) * scale + panX;
     const py = height / 2 + (node.y - focus.y) * scale + panY;
     const entry = { ...node, px, py };
@@ -261,5 +279,5 @@ export function projectGraphToViewport(graph, width, height, { focusLocation = '
     })
     .filter(Boolean);
 
-  return { nodes: projectedNodes, edges: projectedEdges };
+  return { nodes: projectedNodes, edges: projectedEdges, scale };
 }
