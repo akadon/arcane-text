@@ -50,6 +50,8 @@ export {
   shouldRunArcanaDirector, runArcanaDirectorAgent, formatArcanaBrief,
   runSceneDirectorSynthesizer, formatUnifiedDirectorBrief,
   runFactCheckerAgent, shouldRunFactionDiplomat, runFactionDiplomatAgent,
+  shouldRunMysteryWeaver, runMysteryWeaverAgent, formatMysteryBrief,
+  shouldRunExtractionVerifier, runExtractionVerifierAgent,
 } from './specialists-deep.js';
 
 export {
@@ -62,5 +64,5 @@ export {
   buildContinuityPatch, buildRelationshipPatch, buildBodyIdentityPatch,
   buildCartographerPatch, buildLootAuditPatch, buildFactionDiplomatPatch,
   buildQuestDetectivePatch, buildAtmospherePatch, buildCompanionPatch,
-  buildPersonaAgendaPatch,
+  buildPersonaAgendaPatch, buildExtractionVerifierPatch,
 } from './orchestrator.js';

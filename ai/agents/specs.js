@@ -1,4 +1,4 @@
-// Metadata specs and preset definitions for all 25 specialist micro-chat agents.
+// Metadata specs and preset definitions for all 35 specialist micro-chat agents.
 
 export const AGENT_SPECS = {
   intent: {

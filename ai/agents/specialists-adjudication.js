@@ -1,6 +1,8 @@
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { isNpcVisible } from '../../engine/memory/chronicle-memory.js';
 import { getNpcVisibleFacts } from '../../engine/world/society/witness.js';
+import { getWitnessScopedEvents } from '../../engine/world/society/witness-network.js';
+import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 import { runSpecialistAgent } from './client.js';
 
 function getLastNarrationText(history, maxLen = 500) {
@@ -49,7 +51,11 @@ export async function runNpcPersonaAgents(state, command, opts = {}) {
   const tasks = names.map((npcName) => {
     const mem = state.npcMemory?.[npcName] || {};
     const codexEntry = (state.codex?.npcs || []).find(n => String(n?.name || '').toLowerCase() === npcName.toLowerCase()) || {};
-    const ownFacts = [...new Set([...(mem.knowledgeAbout || []), ...getNpcVisibleFacts(state, npcName)])].slice(-5);
+    const scopedEvents = getWitnessScopedEvents(state, npcName)
+      .slice(-3)
+      .map(ev => ev.summary || ev.text || ev.description)
+      .filter(Boolean);
+    const ownFacts = [...new Set([...(mem.knowledgeAbout || []), ...getNpcVisibleFacts(state, npcName), ...scopedEvents])].slice(-6);
     const voice = state.npcVoices?.[npcName] || null;
     const ownRefusals = Object.values(state.npcRefusals || {})
       .filter(r => String(r?.npc || '').toLowerCase() === npcName.toLowerCase())
@@ -104,14 +110,15 @@ export async function runRulesAdjudicator(state, command, opts = {}) {
   const hero = state.character || {};
   const isFeral = heroIsFeral(hero);
   const isSpirit = /disembodied|spirit|ghost|ethereal/i.test(hero.form || '');
+  const affordances = evaluateEnvironmentAffordances(state);
 
   const fallback = () => ({
     rollNeeded: false,
     suggestedSkill: '',
-    fairnessNote: '',
-    formLeverage: isFeral ? 'quadruped scent/agility' : isSpirit ? 'intangible spirit form' : '',
+    fairnessNote: affordances.needsLight ? 'Darkness without light source imposes visibility pressure.' : '',
+    formLeverage: affordances.formPerks[0] || (isFeral ? 'quadruped scent/agility' : isSpirit ? 'intangible spirit form' : ''),
     proportionateFailure: '',
-    brief: '',
+    brief: affordances.needsLight ? 'Dark environment without a torch.' : '',
   });
 
   const messages = [
@@ -121,7 +128,7 @@ export async function runRulesAdjudicator(state, command, opts = {}) {
     },
     {
       role: 'user',
-      content: `Hero: ${hero.name || 'Wanderer'} (${hero.class || 'Adventurer'}, form: ${hero.form || 'baseline'}, feral: ${isFeral}, spirit: ${isSpirit})\nCombat style: ${state.combatStyle || 'story'} | Difficulty: ${state.difficulty || 'Medium'}\nAction: ${command}`,
+      content: `Hero: ${hero.name || 'Wanderer'} (${hero.class || 'Adventurer'}, form: ${hero.form || 'baseline'}, feral: ${isFeral}, spirit: ${isSpirit})\nCombat style: ${state.combatStyle || 'story'} | Difficulty: ${state.difficulty || 'Medium'} | NeedsLight: ${affordances.needsLight} | Perks: ${affordances.formPerks.join('; ') || 'none'}\nAction: ${command}`,
     },
   ];
   return runSpecialistAgent('rules_adjudicator', messages, { ...opts, turn: state.turn || 0, phase: 'pre', fallback });

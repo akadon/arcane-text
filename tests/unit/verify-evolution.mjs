@@ -53,7 +53,13 @@ const { rollDirectorEvent } = await server.ssrLoadModule('/engine/core/director.
 const { requestStory, narrateStreamWithRetry, narrateStream, buildTurnPrompt, readNarration, resolveTurnSampling } = await server.ssrLoadModule('/ai/narrator/ai-narrate.js');
 const { buildChatBody, getConfig, setNarratorPrefs, requestRuleTip, reviewInventory } = await server.ssrLoadModule('/ai/routing/ai-config.js');
 const { buildNovaFurryWorkflow, buildNovaFurryNegativePrompt, buildWorldMapWorkflow, COMFY_QUALITY_PRESETS } = await server.ssrLoadModule('/media/comfy/comfyui.js');
-const { detectCharacterForm, detectAcquiredGold } = await server.ssrLoadModule('/engine/extraction/narrative-parser.js');
+const { detectCharacterForm, detectAcquiredGold, detectAcquiredItems, detectLocationChange } = await server.ssrLoadModule('/engine/extraction/narrative-parser.js');
+const { parseLooseJson } = await server.ssrLoadModule('/engine/extraction/legacy-narration/artifacts.js');
+const { advanceWeatherMarkov, getLocationAtmosphere } = await server.ssrLoadModule('/engine/world/ecology/ecology.js');
+const { computeMarketSnapshot } = await server.ssrLoadModule('/engine/world/economy/market-sim.js');
+const { queryEvidenceForSubject, findUnlinkedClueCluster } = await server.ssrLoadModule('/engine/memory/evidence-graph.js');
+const { getWitnessScopedEvents } = await server.ssrLoadModule('/engine/world/society/witness-network.js');
+const { evaluateEnvironmentAffordances } = await server.ssrLoadModule('/engine/rules/survival.js');
 const { generateShopMagic } = await server.ssrLoadModule('/engine/world/item-generator.js');
 const { getMonster } = await server.ssrLoadModule('/engine/world/systems.js');
 const { createZoneChemistryState, applyZoneChemistry, tickZoneChemistry, summarizeZoneChemistry } = await server.ssrLoadModule('/engine/rules/zone-chemistry.js');
@@ -94,6 +100,9 @@ const {
   buildAtmospherePatch,
   buildCompanionPatch,
   buildPersonaAgendaPatch,
+  buildExtractionVerifierPatch,
+  shouldRunMysteryWeaver,
+  shouldRunExtractionVerifier,
   runPooledTasks,
   markProviderCooldown,
   isProviderCoolingDown,
@@ -265,7 +274,12 @@ await runAgents({
   runCharacterArchitectAgent, runDuelOpponentAgent,
   runNpcPersonaAgents, runFactCheckerAgent, buildFactionDiplomatPatch,
   buildQuestDetectivePatch, buildAtmospherePatch, buildCompanionPatch,
-  buildPersonaAgendaPatch, runPooledTasks, markProviderCooldown, isProviderCoolingDown, resetProviderCooldowns,
+  buildPersonaAgendaPatch, buildExtractionVerifierPatch,
+  shouldRunMysteryWeaver, shouldRunExtractionVerifier,
+  detectAcquiredItems, detectLocationChange, detectCharacterForm, detectAcquiredGold, parseLooseJson,
+  advanceWeatherMarkov, getLocationAtmosphere, computeMarketSnapshot,
+  queryEvidenceForSubject, findUnlinkedClueCluster, getWitnessScopedEvents, evaluateEnvironmentAffordances,
+  runPooledTasks, markProviderCooldown, isProviderCoolingDown, resetProviderCooldowns,
   runGmCoachAgent,
   runArtDirector, runChroniclerAgent,
   clearAgentTraces, getAgentTraces, getAgentMetrics, setAgentCouncilPrefs,

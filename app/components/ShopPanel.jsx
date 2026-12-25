@@ -13,6 +13,7 @@ import {
   SHOP_TYPES,
 } from '../../engine/world/economy';
 import { getCrossRealmTradeBonus, getZoneMarketMultiplier } from '../../engine/world/salvage-forge';
+import { computeMarketSnapshot } from '../../engine/world/economy/market-sim';
 import { itemDisplayName } from '../../engine/world/item-generator';
 import { createSeededRng } from '../../engine/rules/prng';
 
@@ -29,6 +30,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   const inventory = state.inventory || [];
   const chaMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2);
   const chaPriceDeltaPct = getChaPricePct(chaMod);
+  const market = computeMarketSnapshot(state, state.currentLocation);
 
   const addLog = useCallback((msg) => {
     setTransactionLog(prev => [...prev.slice(-9), { id: Date.now(), text: msg }]);
@@ -38,14 +40,16 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     const shopRand = createSeededRng((state.rngSeed || 1337) + (state.turn || 0) * 43 + String(type || '').length);
     const newShop = generateShop(state.currentLocation, type, shopRand);
     const zoneMult = getZoneMarketMultiplier(state.zoneStates?.[state.currentLocation]);
-    if (zoneMult !== 1.0) {
-      newShop.regionalMultiplier = Math.round((newShop.regionalMultiplier * zoneMult) * 100) / 100;
+    const marketMult = market.scarcityTags.length > 0 ? market.priceMultiplier : 1.0;
+    const combinedMult = zoneMult !== 1.0 ? zoneMult : marketMult;
+    if (combinedMult !== 1.0) {
+      newShop.regionalMultiplier = Math.round((newShop.regionalMultiplier * combinedMult) * 100) / 100;
     }
     setShop(newShop);
     setActiveTab('buy');
     setSelectedItem(null);
     addLog(`You enter ${newShop.typeName}. ${newShop.shopkeeper.name}: "${newShop.shopkeeper.opener}"`);
-  }, [state.currentLocation, state.zoneStates, state.rngSeed, state.turn, addLog]);
+  }, [state.currentLocation, state.zoneStates, state.rngSeed, state.turn, market.priceMultiplier, market.scarcityTags.length, addLog]);
 
   const handleBuy = useCallback((item) => {
     const price = item.haggleDone && item.hagglePrice != null
@@ -176,8 +180,11 @@ export default function ShopPanel({ onClose, initialShop = null }) {
           <span className="shop-keeper-desc">the {shop.shopkeeper.personality}</span>
           {shop.regionalMultiplier !== 1.0 && (
             <span className="shop-regional-note">
-              Prices {(shop.regionalMultiplier - 1) * 100 > 0 ? '+' : ''}{Math.round((shop.regionalMultiplier - 1) * 100)}% (remote location)
+              Prices {(shop.regionalMultiplier - 1) * 100 > 0 ? '+' : ''}{Math.round((shop.regionalMultiplier - 1) * 100)}% ({market.scarcityTags[0] || 'remote location'})
             </span>
+          )}
+          {market.notes[0] && (
+            <span className="shop-regional-note">{market.notes[0]}</span>
           )}
         </div>
         {!state.guidedMode && (

@@ -11,6 +11,7 @@ import { stripNarrativeArtifacts } from './ai-parser';
 import { detectBeatLoop, buildWitnessBoundaries } from '../../engine/extraction/legacy-narration/beats.js';
 
 import { STORY_ROUTES } from '../routing/text-providers.js';
+import { inspectModelOutput, recordModelOutcome, rankRoutesForTask } from '../harness/index.js';
 export const narrateWithRetry = narrate;
 export const narrateStreamWithRetry = narrateStream;
 
@@ -319,8 +320,9 @@ export async function requestStory(body, signal, onChunk, options = {}) {
   const totalBudgetMs = Math.max(perRouteTimeoutMs, Number(options.totalBudgetMs) || 75000);
   const startedAt = Date.now();
   const skippedProviders = new Set();
+  const routes = rankRoutesForTask(STORY_ROUTES);
   let failure;
-  for (const route of STORY_ROUTES) {
+  for (const route of routes) {
     signal?.throwIfAborted();
     if (route.provider && skippedProviders.has(route.provider)) continue;
     const remainingMs = totalBudgetMs - (Date.now() - startedAt);
@@ -335,24 +337,35 @@ export async function requestStory(body, signal, onChunk, options = {}) {
       const response = await requestChat(route, body, attempt);
       const { text, usage } = await readNarration(response, onChunk);
       attempt.throwIfAborted();
-      if (/^(?:i(?:'m| am) sorry[, ]+)?\s*i (?:can(?:not|'t)|am unable to) (?:assist|help|continue|write|provide|fulfill|generate|comply)/i.test(text.trim())) {
+      const guard = inspectModelOutput(text, { expectJson: false });
+      if (guard.refusal) {
         throw new ProviderError('The narrator declined this scene.', { code: 'refusal', provider: route.provider, model: route.model, retryable: true });
       }
-      recordRouteAttempt({ provider: route.provider, model: route.model, durationMs: Date.now() - attemptStart, outcome: 'ok' });
+      const elapsed = Date.now() - attemptStart;
+      recordRouteAttempt({ provider: route.provider, model: route.model, durationMs: elapsed, outcome: 'ok' });
+      recordModelOutcome({ model: route.model, provider: route.provider, ok: true, jsonValid: true, durationMs: elapsed });
       recordReply('story', usage);
       return text;
     } catch (error) {
       signal?.throwIfAborted();
       const timedOut = timeout.aborted;
+      const elapsed = Date.now() - attemptStart;
       failure = timedOut
         ? new ProviderError('Narration timed out.', { code: 'timeout', provider: route.provider, model: route.model, retryable: true })
         : error;
       recordRouteAttempt({
         provider: route.provider,
         model: route.model,
-        durationMs: Date.now() - attemptStart,
+        durationMs: elapsed,
         outcome: 'error',
         code: failure?.code || 'provider_error',
+      });
+      recordModelOutcome({
+        model: route.model,
+        provider: route.provider,
+        ok: false,
+        refusal: failure?.code === 'refusal',
+        durationMs: elapsed,
       });
       if (failure?.retryable === false) throw failure;
       if (failure?.skipProvider && route.provider) skippedProviders.add(route.provider);

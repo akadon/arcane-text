@@ -2,6 +2,7 @@
 // Detects natural language references to items, NPCs, locations, and transformation forms
 
 import { TRANSFORMATION_TREES } from '../world/transformations';
+import { maskNonNarration } from './quote-masker.js';
 
 // Patterns for detecting item acquisition in natural language
 const ACQUISITION_PATTERNS = [
@@ -114,9 +115,11 @@ function generateItemFromText(cleanName) {
 export function detectAcquiredItems(text, existingItems = [], declared = []) {
   const found = [];
   const existingNames = new Set(existingItems.filter(i => i?.identified !== false).map(i => i.name?.toLowerCase()).filter(Boolean));
+  const masked = maskNonNarration(text);
 
   for (const pattern of ACQUISITION_PATTERNS) {
-    const match = text.match(pattern);
+    const sourceText = /\\\[(?:ITEM|ACQUIRE)\\\]/.test(pattern.source) ? String(text || '') : masked;
+    const match = sourceText.match(pattern);
     if (match) {
       const rawItem = match[1]?.trim();
       if (rawItem && !isNonItemPhrase(rawItem)) {
@@ -157,9 +160,10 @@ export function detectAcquiredItems(text, existingItems = [], declared = []) {
 export function detectUsedItems(text, inventory = []) {
   const used = [];
   const invLower = inventory.filter(i => i?.identified !== false && i?.name).map(i => i.name.toLowerCase());
+  const masked = maskNonNarration(text);
 
   for (const pattern of USAGE_PATTERNS) {
-    const match = text.match(pattern);
+    const match = masked.match(pattern);
     if (match) {
       const rawItem = match[1]?.trim();
       if (rawItem && !isNonItemPhrase(rawItem)) {
@@ -221,8 +225,9 @@ export function detectLocationChange(text) {
     /\byou\s+find\s+yourself\s+(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
   ];
 
+  const masked = maskNonNarration(text);
   for (const pattern of patterns) {
-    const match = String(text || '').match(pattern);
+    const match = masked.match(pattern);
     if (!match) continue;
     const loc = match[1]?.trim();
     if (!loc || isPlaceFragment(loc) || !/^\p{Lu}/u.test(loc) || loc.length <= 2 || loc.length >= 50) continue;
@@ -304,8 +309,8 @@ function cleanCharacterForm(raw) {
  * Returns the new form (for example "red fox") or null.
  */
 export function detectCharacterForm(text, currentForm = '') {
-  const source = String(text || '');
-  if (!source) return null;
+  const source = maskNonNarration(text);
+  if (!source.trim()) return null;
 
   const current = String(currentForm || '').trim().toLowerCase();
   const restored = /(?:you|your body|your shape)\s+(?:return|returns|shift|shifts|change|changes|turn|turns)\s+(?:back\s+)?(?:to|into)\s+(?:your\s+)?(?:original|human|true|normal|old)\s+(?:form|body|self)/i.test(source)
@@ -360,9 +365,7 @@ const GOLD_NON_GAIN_GUARD_RE = /\b(?:costs?|price|charge[sd]?|demands?|asks?\s+f
  * debts, promises, hypotheticals, NPC-to-NPC payments, and shop prices.
  */
 export function detectAcquiredGold(text) {
-  const source = String(text || '')
-    // Dialogue quotes ("I'll pay you 20 gold") cannot mint coins.
-    .replace(/["“][^"”\n]{1,280}["”]/g, ' ');
+  const source = maskNonNarration(text);
   if (!source.trim()) return 0;
   const sentences = source.split(/(?<=[.!?])\s+/);
   let total = 0;

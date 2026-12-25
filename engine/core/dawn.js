@@ -8,6 +8,7 @@ import { resolveDawnCurses } from '../rules/curses';
 import { runFourInSixFactionTurns } from '../world/factions';
 import { advanceSimAdventurers } from '../world/companions';
 import { createSeededRng } from '../rules/prng';
+import { advanceWeatherMarkov } from '../world/ecology/ecology.js';
 
 export function buildDawnEvents(state = {}, { random = null, includeWorldTick = true } = {}) {
   const currentDay = Number(state.day) || 1;
@@ -51,6 +52,16 @@ export function buildDawnEvents(state = {}, { random = null, includeWorldTick = 
         type: 'SET_SIM_ADVENTURERS',
         payload: advanceSimAdventurers(state.simAdventurers, state.worldGraph, rand),
       });
+    }
+    const weatherRand = createSeededRng((state.rngSeed || 1337) + nextDay * 97);
+    const nextWeather = advanceWeatherMarkov(
+      state.weather || 'clear',
+      state.locationEnvironment || 'town',
+      state.calendar?.season || 'autumn',
+      weatherRand,
+    );
+    if (nextWeather && nextWeather !== state.weather) {
+      events.push({ type: 'SET_WEATHER', payload: nextWeather });
     }
   }
 

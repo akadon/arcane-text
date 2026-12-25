@@ -4,6 +4,7 @@ import {
 } from './registry.js';
 import { runPooledTasks } from './pool.js';
 import { combineSignals } from './shared.js';
+import { compilePrioritySections } from '../harness/index.js';
 import {
   formatIntentBrief, formatNpcBrief, formatPacingBrief,
   runIntentAgent, runNpcDirectorAgent, runWorldPacingAgent,
@@ -25,6 +26,8 @@ import {
   shouldRunArcanaDirector, runArcanaDirectorAgent, formatArcanaBrief,
   runSceneDirectorSynthesizer, formatUnifiedDirectorBrief,
   runFactCheckerAgent, shouldRunFactionDiplomat, runFactionDiplomatAgent,
+  shouldRunMysteryWeaver, runMysteryWeaverAgent, formatMysteryBrief,
+  shouldRunExtractionVerifier, runExtractionVerifierAgent,
 } from './specialists-deep.js';
 import {
   runArtDirector, runChoiceArchitect, runChroniclerAgent,
@@ -45,7 +48,7 @@ export {
   buildContinuityPatch, buildRelationshipPatch, buildBodyIdentityPatch,
   buildCartographerPatch, buildLootAuditPatch, buildFactionDiplomatPatch,
   buildQuestDetectivePatch, buildAtmospherePatch, buildCompanionPatch,
-  buildPersonaAgendaPatch,
+  buildPersonaAgendaPatch, buildExtractionVerifierPatch,
 } from './patches.js';
 
 export async function runPreTurnCouncil(state, command, {
@@ -60,6 +63,7 @@ export async function runPreTurnCouncil(state, command, {
   const runMemory = isAgentEnabled('memory_curator', prefs) && shouldRunMemoryCurator(state);
   const runMorph = isAgentEnabled('morph_director', prefs) && shouldRunMorphDirector(state);
   const runArcana = isAgentEnabled('arcana_director', prefs) && shouldRunArcanaDirector(state, command, { spellCast });
+  const runMystery = isAgentEnabled('mystery_weaver', prefs) && shouldRunMysteryWeaver(state);
 
   const active = [
     isAgentEnabled('intent', prefs) ? 'intent' : null,
@@ -73,6 +77,7 @@ export async function runPreTurnCouncil(state, command, {
     runAfterlife ? 'afterlife_spirit_director' : null,
     runMorph ? 'morph_director' : null,
     runArcana ? 'arcana_director' : null,
+    runMystery ? 'mystery_weaver' : null,
   ].filter(Boolean);
   if (!active.length) return { enabled: false, briefsText: '', results: {} };
 
@@ -82,7 +87,7 @@ export async function runPreTurnCouncil(state, command, {
   try {
     const [
       intentRes, npcRes, personaRes, rulesRes, memRes, pacingRes,
-      combatRes, compRes, spiritRes, morphRes, arcanaRes,
+      combatRes, compRes, spiritRes, morphRes, arcanaRes, mysteryRes,
     ] = await runPooledTasks([
       () => (isAgentEnabled('intent', prefs) ? runIntentAgent(state, command, { signal: stage1Signal, prefs }) : null),
       () => (isAgentEnabled('npc_minds', prefs) ? runNpcDirectorAgent(state, command, { signal: stage1Signal, prefs }) : null),
@@ -95,6 +100,7 @@ export async function runPreTurnCouncil(state, command, {
       () => (runAfterlife ? runAfterlifeSpiritDirector(state, command, { signal: stage1Signal, prefs }) : null),
       () => (runMorph ? runMorphDirectorAgent(state, command, { signal: stage1Signal, prefs }) : null),
       () => (runArcana ? runArcanaDirectorAgent(state, command, { spellCast }, { signal: stage1Signal, prefs }) : null),
+      () => (runMystery ? runMysteryWeaverAgent(state, command, { signal: stage1Signal, prefs }) : null),
     ], { concurrency, signal: stage1Signal });
 
     const val = (r) => (r?.status === 'fulfilled' ? r.value?.data || null : null);
@@ -109,6 +115,7 @@ export async function runPreTurnCouncil(state, command, {
     const afterlife = val(spiritRes);
     const morph = val(morphRes);
     const arcana = val(arcanaRes);
+    const mystery = val(mysteryRes);
 
     const pulse = getWorldPulse();
     const qualityCue = getLastQualityCue();
@@ -125,6 +132,7 @@ export async function runPreTurnCouncil(state, command, {
       formatAfterlifeBrief(afterlife),
       formatMorphBrief(morph),
       formatArcanaBrief(arcana),
+      formatMysteryBrief(mystery),
       pulse?.brief ? `[WORLD PULSE] ${pulse.brief.slice(0, 140)}` : '',
       qualityCue?.note ? `[QUALITY GUARD] ${qualityCue.note.slice(0, 140)}` : '',
       atmosphere?.sensoryAnchor ? `[SENSORY CONTINUITY] ${atmosphere.sensoryAnchor.slice(0, 120)}` : '',
@@ -141,16 +149,35 @@ export async function runPreTurnCouncil(state, command, {
     }
 
     const unifiedBlock = formatUnifiedDirectorBrief(sceneDirector);
-    const combined = unifiedBlock
-      ? [unifiedBlock, personaBlock].filter(Boolean).join('\n')
-      : [...stage1Briefs, personaBlock].filter(Boolean).join('\n');
+    const compiled = unifiedBlock
+      ? compilePrioritySections([
+        { id: 'scene_director', priority: 1, content: unifiedBlock },
+        { id: 'npc_personas', priority: 2, content: personaBlock },
+      ], 480)
+      : compilePrioritySections([
+        { id: 'intent', priority: 1, content: formatIntentBrief(intent) },
+        { id: 'rules', priority: 1, content: formatAdjudicationBrief(rules) },
+        { id: 'afterlife', priority: 1, content: formatAfterlifeBrief(afterlife) },
+        { id: 'morph', priority: 1, content: formatMorphBrief(morph) },
+        { id: 'npc_personas', priority: 2, content: personaBlock },
+        { id: 'npc_minds', priority: 2, content: formatNpcBrief(npcMinds) },
+        { id: 'memory', priority: 3, content: formatMemoryCuratorBrief(memory) },
+        { id: 'combat', priority: 3, content: formatCombatBrief(combat) },
+        { id: 'companion', priority: 3, content: formatCompanionBrief(companion) },
+        { id: 'arcana', priority: 3, content: formatArcanaBrief(arcana) },
+        { id: 'mystery', priority: 3, content: formatMysteryBrief(mystery) },
+        { id: 'pacing', priority: 4, content: formatPacingBrief(pacing) },
+        { id: 'world_pulse', priority: 4, content: pulse?.brief ? `[WORLD PULSE] ${pulse.brief.slice(0, 140)}` : '' },
+        { id: 'quality_guard', priority: 4, content: qualityCue?.note ? `[QUALITY GUARD] ${qualityCue.note.slice(0, 140)}` : '' },
+        { id: 'atmosphere', priority: 4, content: atmosphere?.sensoryAnchor ? `[SENSORY CONTINUITY] ${atmosphere.sensoryAnchor.slice(0, 120)}` : '' },
+      ], 480);
 
     return {
       enabled: true,
-      briefsText: combined.slice(0, 1800),
+      briefsText: compiled.text.slice(0, 1800),
       results: {
         intent, npcMinds, personas, memory, pacing, rules,
-        combat, companion, afterlife, morph, arcana, sceneDirector,
+        combat, companion, afterlife, morph, arcana, mystery, sceneDirector,
         pulse, qualityCue, atmosphere,
       },
     };
@@ -177,6 +204,7 @@ export async function runPostTurnCouncil(state, turnPayload = {}, callbacks = {}
     callbacks.onArtReady?.(null);
   }
   schedule('continuity', true, () => runContinuityAuditor(state, turnPayload, { signal, prefs }), callbacks.onContinuityReady);
+  schedule('extraction_verifier', shouldRunExtractionVerifier(turnPayload), () => runExtractionVerifierAgent(state, turnPayload, { signal, prefs }), callbacks.onExtractionVerifyReady);
   schedule('fact_checker', true, () => runFactCheckerAgent(state, turnPayload, { signal, prefs }), callbacks.onFactCheckReady);
   // Priority 2: Social, Body, Clues, Atlas, Loot, Voices
   schedule('relationship_detector', shouldRunRelationshipDetector(state, turnPayload), () => runRelationshipDetector(state, turnPayload, { signal, prefs }), callbacks.onRelationshipReady);

@@ -230,7 +230,7 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
 
     # IndexedDB WebP media round-trip
     media_check = page.evaluate("""async () => {
-      const db = await import('/src/services/db.js');
+      const db = await import('/media/saves/db.js');
       const canvas = new OffscreenCanvas(32, 32);
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#cc6622';
@@ -280,7 +280,7 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
 
     # This isolated test profile starts one roll from death. Exercise a real save + reload.
     page.evaluate('''async () => {
-      const { Store } = await import('/src/services/storage.js');
+      const { Store } = await import('/media/saves/storage.js');
       const s = window.__arcaneState;
       s.character.hp = 0;
       s.deathSaves = { successes: 1, failures: 2, stable: false };

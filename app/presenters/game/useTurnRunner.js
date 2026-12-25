@@ -18,6 +18,7 @@ import {
   buildAtmospherePatch,
   buildCompanionPatch,
   buildPersonaAgendaPatch,
+  buildExtractionVerifierPatch,
 } from '../../../ai/agents/index';
 
 function useTurnRunner({
@@ -143,6 +144,7 @@ function useTurnRunner({
           formChanged: result.formChanged,
           clockClimax: result.clockClimax,
           turnItemsAdded,
+          lowConfidenceSpans: result.extractionReport?.lowConfidenceSpans || [],
           narratorImageTags: result.imageTags,
           narratorImageMode: result.imageMode,
           narratorImageNegTags: result.imageNegTags,
@@ -153,6 +155,11 @@ function useTurnRunner({
           onContinuityReady(audit) {
             if (!isStillCurrent()) return;
             const patch = buildContinuityPatch(stateRef.current, audit, { turnNpcNamesAdded });
+            if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
+          },
+          onExtractionVerifyReady(verified) {
+            if (!isStillCurrent()) return;
+            const patch = buildExtractionVerifierPatch(stateRef.current, verified, { turnNpcNamesAdded });
             if (patch) dispatch('APPLY_AGENT_ENRICHMENT', patch);
           },
           onRelationshipReady(rel) {

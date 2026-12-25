@@ -1,4 +1,5 @@
 import { STATE_DELIMITER } from '../../../ai/routing/ai-adapters';
+import { parseHealedJson } from '../json-healer.js';
 
 const TAG_NAMES = [
   'NPC', 'VNPC', 'VENDOR', 'LOCATION', 'ITEM', 'QUEST', 'QUEST_UPDATE', 'BEAT', 'REPUTATION',
@@ -40,12 +41,13 @@ function parseLooseJson(raw) {
   const start = raw.indexOf('{');
   if (start < 0) return null;
   const end = raw.lastIndexOf('}');
-  if (end <= start) return null;
-  try {
-    return JSON.parse(raw.slice(start, end + 1));
-  } catch {
-    return null;
+  if (end > start) {
+    try {
+      return JSON.parse(raw.slice(start, end + 1));
+    } catch { /* fall through to balanced self-healer */ }
   }
+  const healed = parseHealedJson(raw);
+  return healed.ok ? healed.data : null;
 }
 
 export { parseLooseJson, TAG_RE };

@@ -166,3 +166,25 @@ export function buildPersonaAgendaPatch(personas = []) {
   if (!list.length) return null;
   return { personaAgendas: list };
 }
+
+export function buildExtractionVerifierPatch(state, data, { turnNpcNamesAdded = [] } = {}) {
+  if (!data || typeof data !== 'object') return null;
+  const heroLower = String(state?.character?.name || '').trim().toLowerCase();
+  const addedSet = new Set((turnNpcNamesAdded || []).map(n => String(n).trim().toLowerCase()).filter(Boolean));
+  const existingNpcs = new Set((state?.codex?.npcs || []).map(n => String(n?.name || '').trim().toLowerCase()).filter(Boolean));
+
+  const verifiedNpcs = (Array.isArray(data.verifiedNpcs) ? data.verifiedNpcs.slice(0, 4) : [])
+    .filter(n => {
+      const name = String(n?.name || '').trim();
+      const key = name.toLowerCase();
+      return name.length >= 3 && key !== heroLower && !existingNpcs.has(key) && !isPlaceFragment(name);
+    })
+    .map(n => ({ name: String(n.name).trim().slice(0, 60), description: String(n.description || `Met near ${state?.currentLocation || 'here'}`).trim().slice(0, 180) }));
+
+  const sceneryRejects = (Array.isArray(data.rejectNames) ? data.rejectNames.slice(0, 6) : [])
+    .map(n => String(n || '').trim())
+    .filter(clean => clean && addedSet.has(clean.toLowerCase()));
+
+  if (!verifiedNpcs.length && !sceneryRejects.length) return null;
+  return { verifiedNpcs, sceneryRejects };
+}

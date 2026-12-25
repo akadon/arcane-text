@@ -9,7 +9,12 @@ export async function runAgents({
   runCharacterArchitectAgent, runDuelOpponentAgent,
   runNpcPersonaAgents, runFactCheckerAgent, buildFactionDiplomatPatch,
   buildQuestDetectivePatch, buildAtmospherePatch, buildCompanionPatch,
-  buildPersonaAgendaPatch, runPooledTasks, markProviderCooldown, isProviderCoolingDown, resetProviderCooldowns,
+  buildPersonaAgendaPatch, buildExtractionVerifierPatch,
+  shouldRunMysteryWeaver, shouldRunExtractionVerifier,
+  detectAcquiredItems, detectLocationChange, detectCharacterForm, detectAcquiredGold, parseLooseJson,
+  advanceWeatherMarkov, getLocationAtmosphere, computeMarketSnapshot,
+  queryEvidenceForSubject, findUnlinkedClueCluster, getWitnessScopedEvents, evaluateEnvironmentAffordances,
+  runPooledTasks, markProviderCooldown, isProviderCoolingDown, resetProviderCooldowns,
   runGmCoachAgent,
   runArtDirector, runChroniclerAgent,
   clearAgentTraces, getAgentTraces, getAgentMetrics, setAgentCouncilPrefs,
@@ -377,6 +382,93 @@ export async function runAgents({
     } finally {
       globalThis.fetch = origFetch;
       resetAgentCircuitBreaker();
+    }
+  });
+
+  test('v2 deterministic world systems, quote-masked live parser, healed JSON & conditional agents', async () => {
+    // 1. Quote-masked live narrative-parser + self-healing JSON
+    assert.deepEqual(detectAcquiredItems('Ottilie laughs, "You find a ruby dagger in the vault!"'), []);
+    assert.equal(detectLocationChange('Hask warns, "Tomorrow you arrive at Silverkeep."'), null);
+    assert.equal(detectCharacterForm('"A curse could turn you into a red fox," she jokes.', 'human'), null);
+    assert.equal(detectAcquiredGold('"I will pay you 50 gold tomorrow!"'), 0);
+    assert.deepEqual(parseLooseJson('```json\n{“location”: “Helios-9”, “xp”: 10,\n```'), { location: 'Helios-9', xp: 10 });
+
+    // 2. Five deterministic world systems (zero LLM)
+    assert.equal(advanceWeatherMarkov('rain', 'scifi', 'winter', () => 0.1), 'clear');
+    const eco = getLocationAtmosphere({ locationEnvironment: 'cave', timeOfDay: 'night', weather: 'clear' });
+    assert.equal(eco.lightLevel, 'dark');
+    assert.equal(eco.visibilityPenalty, -3);
+
+    const state = base();
+    state.zoneStates = { 'Aurelia Crossing': 'besieged' };
+    const mkt = computeMarketSnapshot(state, 'Aurelia Crossing');
+    assert.ok(mkt.priceMultiplier > 1.0 && mkt.scarcityTags.includes('besieged'));
+
+    state.pinnedClues = [
+      { id: 'c1', text: 'Cracked obsidian seal by east quay' },
+      { id: 'c2', text: 'Missing bronze lantern oil shipment' },
+      { id: 'c3', text: 'Silver ink ledger stamped third bell' },
+    ];
+    assert.equal(findUnlinkedClueCluster(state).needsPayoff, true);
+    assert.equal(shouldRunMysteryWeaver(state), true);
+    assert.ok(queryEvidenceForSubject(state, 'obsidian').length >= 1);
+
+    state.day = 2;
+    state.worldGraph = { edges: [{ from: 'Aurelia Crossing', to: 'Rust Quay' }] };
+    state.npcMemory = { Ottilie: { location: 'Aurelia Crossing' } };
+    state.causalEvents = [
+      { id: 'e1', location: 'Aurelia Crossing', day: 2, summary: 'local bell' },
+      { id: 'e2', location: 'Rust Quay', day: 1, summary: 'adjacent yesterday' },
+      { id: 'e3', location: 'Rust Quay', day: 2, summary: 'adjacent today too soon' },
+      { id: 'e4', location: 'Helios-9', day: 1, summary: 'distant secret' },
+    ];
+    const scoped = getWitnessScopedEvents(state, 'Ottilie').map(e => e.id);
+    assert.deepEqual(scoped, ['e1', 'e2']);
+
+    const surv = evaluateEnvironmentAffordances({
+      locationEnvironment: 'cave', timeOfDay: 'night', resources: { torches: 0, rations: 1 },
+      character: { form: 'red fox', bodyPreference: 'feral' },
+    });
+    assert.equal(surv.needsLight, true);
+    assert.ok(surv.formPerks.length > 0);
+
+    // 3. Conditional extraction_verifier & mystery_weaver gating
+    assert.equal(shouldRunExtractionVerifier({ lowConfidenceSpans: [] }), false);
+    assert.equal(shouldRunExtractionVerifier({ lowConfidenceSpans: [{ kind: 'npc', text: 'Ash Pillar' }] }), true);
+    const vPatch = buildExtractionVerifierPatch(state, {
+      verifiedNpcs: [{ name: 'Maren Voss', description: 'Dock clerk' }],
+      rejectNames: ['Ash Pillar'],
+    }, { turnNpcNamesAdded: ['Ash Pillar'] });
+    assert.equal(vPatch.verifiedNpcs[0].name, 'Maren Voss');
+    assert.deepEqual(vPatch.sceneryRejects, ['Ash Pillar']);
+
+    resetAgentCircuitBreaker();
+    setAgentCouncilPrefs({ preset: 'full' });
+    const fired = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      fired.push(body.agentId);
+      const map = {
+        mystery_weaver: { brief: 'Connect the obsidian seal to the bronze lantern ledger.' },
+        extraction_verifier: { verifiedNpcs: [{ name: 'Vela', description: 'Archivist' }], rejectNames: [] },
+      };
+      return Response.json({ agentId: body.agentId, provider: 'commandcode', content: JSON.stringify(map[body.agentId] || {}), tokens: 18 });
+    };
+    try {
+      const pre = await runPreTurnCouncil(state, 'I compare my notes quietly.');
+      assert.ok(fired.includes('mystery_weaver'));
+      assert.match(pre.briefsText, /MYSTERY PAYOFF|UNIFIED SCENE DIRECTION/);
+
+      let verifiedResult = null;
+      await runPostTurnCouncil(state, {
+        prose: 'Vela checks the register.',
+        lowConfidenceSpans: [{ kind: 'npc', text: 'Vela', reason: 'ambiguous' }],
+      }, { onExtractionVerifyReady: (v) => { verifiedResult = v; } });
+      assert.ok(fired.includes('extraction_verifier'));
+      assert.equal(verifiedResult?.verifiedNpcs?.[0]?.name, 'Vela');
+    } finally {
+      globalThis.fetch = origFetch;
     }
   });
 }

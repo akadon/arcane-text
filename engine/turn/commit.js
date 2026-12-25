@@ -3,6 +3,7 @@ import {
   isPlaceFragment, detectAcquiredItems, detectUsedItems, detectNpcMentions, detectLocationChange,
   detectAcquiredGold, detectCharacterForm,
 } from '../extraction/narrative-parser';
+import { reconcileTurnExtraction } from '../extraction/reconciler.js';
 import { applyEvent } from './events.js';
 import { computePassivePerception, getRandomVoice } from '../world/systems';
 import { effectiveStats, skillBonus } from '../rules/equipment';
@@ -309,6 +310,12 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
     }
     : null;
 
+  const extraction = reconcileTurnExtraction({
+    rawReply,
+    state: nextState,
+    declaredUpdates: updates,
+  });
+
   return {
     committedState: nextState,
     cleanProse,
@@ -318,6 +325,7 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
     locationChanged,
     formChanged,
     clockClimax,
+    extractionReport: extraction.report,
     imageTags: imageTagsUpdate?.value || '',
     imageMode: imageMetaUpdate?.mode || '',
     imageChanged: imageMetaUpdate?.changed,

@@ -2,6 +2,8 @@ import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { buildMemoryDocuments } from '../../engine/memory/rag-index.js';
 import { getActiveTransformationSummary } from '../../engine/world/transformations.js';
 import { summarizeZoneChemistry } from '../../engine/rules/zone-chemistry.js';
+import { findUnlinkedClueCluster } from '../../engine/memory/evidence-graph.js';
+import { getWitnessScopedEvents } from '../../engine/world/society/witness-network.js';
 import { runSpecialistAgent } from './client.js';
 import { setLastFactCheck, setLastQualityCue } from './registry.js';
 
@@ -169,6 +171,10 @@ export function shouldRunFactionDiplomat(state, { command = '', prose = '' } = {
 export async function runFactionDiplomatAgent(state, { command = '', prose = '' } = {}, opts = {}) {
   const fallback = () => ({ standingDeltas: [], politicalNote: '' });
   const factionList = (state.factions || []).slice(0, 6).map(f => `${f.name}(standing:${f.standing || 0})`).join(', ');
+  const localEvents = getWitnessScopedEvents(state, state.currentLocation)
+    .slice(-4)
+    .map(ev => ev.summary || ev.text || ev.description)
+    .filter(Boolean);
   const messages = [
     {
       role: 'system',
@@ -176,8 +182,60 @@ export async function runFactionDiplomatAgent(state, { command = '', prose = '' 
     },
     {
       role: 'user',
-      content: `Location: ${state.currentLocation || 'Aurelia Crossing'}\nFactions: ${factionList}\nAction: ${command}\nScene:\n${String(prose).slice(0, 1300)}`,
+      content: `Location: ${state.currentLocation || 'Aurelia Crossing'}\nFactions: ${factionList}\nWitnessed local/recent events: ${localEvents.join('; ') || 'none'}\nAction: ${command}\nScene:\n${String(prose).slice(0, 1300)}`,
     },
   ];
   return runSpecialistAgent('faction_diplomat', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
+}
+
+export function shouldRunMysteryWeaver(state) {
+  return Boolean(findUnlinkedClueCluster(state).needsPayoff);
+}
+
+export async function runMysteryWeaverAgent(state, command, opts = {}) {
+  const cluster = findUnlinkedClueCluster(state);
+  const fallback = () => ({ connectionHint: '', payoffOpportunity: '', brief: '' });
+  if (!cluster.needsPayoff) {
+    return { ok: false, source: 'skipped', agentId: 'mystery_weaver', data: fallback() };
+  }
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are a Mystery Weaver. The player has 3+ unlinked clues. Suggest ONE grounded payoff or link the narrator can reveal naturally—never invent a brand new mystery. Return ONLY JSON: {"connectionHint":"","payoffOpportunity":"","brief":"one concise payoff suggestion"}.',
+    },
+    {
+      role: 'user',
+      content: `Location: ${state.currentLocation || 'Aurelia Crossing'}\nAction: ${command}\nUnlinked Clues:\n${cluster.unlinked.slice(0, 6).map(c => `- ${c}`).join('\n')}`,
+    },
+  ];
+  return runSpecialistAgent('mystery_weaver', messages, { ...opts, turn: state.turn || 0, phase: 'pre', fallback });
+}
+
+export function formatMysteryBrief(data) {
+  if (!data || (!data.brief && !data.connectionHint && !data.payoffOpportunity)) return '';
+  const body = data.brief || [data.connectionHint, data.payoffOpportunity].filter(Boolean).join(' · ');
+  return `[MYSTERY PAYOFF] ${body}`.slice(0, 260);
+}
+
+export function shouldRunExtractionVerifier(turnPayload = {}) {
+  return Array.isArray(turnPayload?.lowConfidenceSpans) && turnPayload.lowConfidenceSpans.length > 0;
+}
+
+export async function runExtractionVerifierAgent(state, { prose = '', lowConfidenceSpans = [] } = {}, opts = {}) {
+  const fallback = () => ({ verifiedNpcs: [], rejectNames: [] });
+  if (!Array.isArray(lowConfidenceSpans) || !lowConfidenceSpans.length) {
+    return { ok: false, source: 'skipped', agentId: 'extraction_verifier', data: fallback() };
+  }
+  const spansText = lowConfidenceSpans.slice(0, 6).map(s => `${s.kind}: "${s.text}" (${s.reason || 'ambiguous'})`).join('\n');
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are a strict Extraction Verifier. Disambiguate ONLY the flagged low-confidence spans from the scene prose. Separate actual sentient NPCs from objects/scenery/metaphors. Return ONLY JSON: {"verifiedNpcs":[{"name":"","description":""}],"rejectNames":[]}.',
+    },
+    {
+      role: 'user',
+      content: `Location: ${state.currentLocation || 'Aurelia Crossing'}\nFlagged spans:\n${spansText}\nScene excerpt:\n${String(prose).slice(0, 1000)}`,
+    },
+  ];
+  return runSpecialistAgent('extraction_verifier', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
 }

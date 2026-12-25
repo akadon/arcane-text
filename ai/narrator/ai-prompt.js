@@ -12,6 +12,8 @@ import { isCalmAction } from '../../engine/core/director';
 import { inferWeaponMastery } from '../../engine/rules/srd52';
 import { summarizeSeasonalArcForPrompt } from '../../engine/core/seasonal-arcs';
 import { summarizeOffersForPrompt } from '../../engine/world/society/offers.js';
+import { getLocationAtmosphere } from '../../engine/world/ecology/ecology.js';
+import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 
 const CLASS_DISCOVERY_LENS = {
   Mage: 'Arcane wards, ley-line drift, rune geometry, and unstable spell residue.',
@@ -278,6 +280,16 @@ export function buildVolatileTurnState(character, state = {}) {
     const attitude = currentNode.speciesAttitude ? ` Local species stance: ${currentNode.speciesAttitude}.` : '';
     volatileScene.push(`Current place (${currentNode.name}${currentNode.subtitle ? ` — ${currentNode.subtitle}` : ''}): ${currentNode.summary}${attitude}${currentNode.regionStyle === 'scifi_arcology' ? ' Lean into sleek sci-fi/magitek atmosphere (chrome towers, neon rails, holo-screens, cyber-clinics).' : ''}`);
   }
+  const eco = getLocationAtmosphere({ ...state, timeOfDay, weather });
+  const survival = evaluateEnvironmentAffordances({ ...state, character, timeOfDay, resources });
+  const ecoBits = [
+    `light:${eco.lightLevel}`,
+    `crowd:${eco.crowdDensity}`,
+    !eco.shopOpen ? 'shops:closed' : '',
+    survival.needsLight ? 'no torch in darkness' : '',
+    ...survival.formPerks,
+  ].filter(Boolean);
+  if (ecoBits.length) volatileScene.push(`Environment & affordances: ${ecoBits.join(' | ')}`);
   if (storyShift) {
     volatileScene.push(`The chronicle has shifted: ${storyShift.text || storyShift.kind}. Carry this change into the next scene without resetting location, inventory, or character.`);
   }

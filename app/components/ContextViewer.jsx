@@ -5,6 +5,7 @@ import {
   AGENT_IDS, AGENT_SPECS, getAgentTraces, getAgentMetrics, clearAgentTraces,
   getWorldPulse, getLastQualityCue, getAtmosphereAnchor, getLastFactCheck,
 } from '../../ai/agents/index';
+import { getModelScorecards, clearModelScorecards } from '../../ai/harness/index';
 
 export default function ContextViewer({ onClose }) {
   const { state, dispatch } = useGame();
@@ -39,6 +40,12 @@ export default function ContextViewer({ onClose }) {
     void state.turn;
     void traceVersion;
     return getAgentMetrics();
+  }, [activeTab, state.turn, traceVersion]);
+  const modelScorecards = useMemo(() => {
+    void activeTab;
+    void state.turn;
+    void traceVersion;
+    return Object.values(getModelScorecards());
   }, [activeTab, state.turn, traceVersion]);
 
   const contextData = useMemo(() => {
@@ -208,6 +215,18 @@ export default function ContextViewer({ onClose }) {
                   <strong>{getAtmosphereAnchor()?.ambientTrack || 'Auto'}</strong>
                 </div>
               </div>
+              {modelScorecards.length > 0 && (
+                <div className="context-telemetry-grid" style={{ marginBottom: 6 }}>
+                  {modelScorecards.map(card => (
+                    <div key={card.model} className="context-telemetry-pill">
+                      <span>{card.model.split('/').pop()}</span>
+                      <strong>
+                        {Math.round(card.okRate * 100)}% ok · {card.p50Ms}ms{card.healed ? ` · ${card.healed} healed` : ''}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="context-telemetry-grid">
                 {AGENT_IDS.map(id => {
                   const m = agentMetrics[id] || { calls: 0, ok: 0, fallbacks: 0, avgMs: 0, tokens: 0 };
@@ -238,6 +257,7 @@ export default function ContextViewer({ onClose }) {
                   onClick={() => {
                     const dump = {
                       metrics: agentMetrics,
+                      modelScorecards,
                       factCheck: getLastFactCheck(),
                       qualityCue: getLastQualityCue(),
                       worldPulse: getWorldPulse(),
@@ -254,7 +274,7 @@ export default function ContextViewer({ onClose }) {
                 <button
                   type="button"
                   className="btn-tiny"
-                  onClick={() => { clearAgentTraces(); setTraceVersion(v => v + 1); }}
+                  onClick={() => { clearAgentTraces(); clearModelScorecards(); setTraceVersion(v => v + 1); }}
                 >
                   Clear traces
                 </button>
