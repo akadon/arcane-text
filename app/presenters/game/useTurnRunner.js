@@ -4,6 +4,7 @@ import { describeCheck } from '../../../engine/rules/dice-engine';
 import { commitTurnDraft } from '../../../engine/core/turn-engine';
 import { resolveDockClerkGuidedTurn } from '../../../engine/core/dock-clerk-adventure';
 import { narrateStream, stripNarrativeArtifacts } from '../../../ai/index';
+import { checkServerStatus, isAiSessionOffline, markAiSessionOffline } from '../../../ai/routing/ai-config';
 import {
   getAgentCouncilPrefs,
   runPreTurnCouncil,
@@ -280,12 +281,30 @@ function useTurnRunner({
     stream.publish('');
     dispatch('SET_LOADING', true);
 
-    // Offline-ready Guided Mode resolves cleanly without contacting the LLM
+    // Offline-ready Guided Mode resolves cleanly without contacting the LLM.
+    // If the player types freeform custom text while an AI narrator IS online, seamlessly upgrade out of Guided Mode.
     if (draft.committedState?.guidedMode) {
-      const guidedReply = resolveDockClerkGuidedTurn(draft);
-      if (generation !== turnGenerationRef.current) return;
-      finalizeDraft(draft, guidedReply, generation);
-      return;
+      let stayGuided = true;
+      if (!draft.fromChoice && !isAiSessionOffline()) {
+        const status = await checkServerStatus().catch(() => null);
+        if (generation !== turnGenerationRef.current) return;
+        if (status?.configured) {
+          stayGuided = false;
+          draft.draftState = { ...draft.draftState, guidedMode: false };
+          draft.committedState = { ...draft.committedState, guidedMode: false };
+          dispatch('SET_GUIDED_MODE', false);
+          dispatch('SET_TOAST', 'Switched to AI Narrator');
+          setTimeout(() => dispatch('SET_TOAST', null), 2200);
+        } else {
+          markAiSessionOffline(true);
+        }
+      }
+      if (stayGuided) {
+        const guidedReply = resolveDockClerkGuidedTurn(draft);
+        if (generation !== turnGenerationRef.current) return;
+        finalizeDraft(draft, guidedReply, generation);
+        return;
+      }
     }
 
     let resolveDone;

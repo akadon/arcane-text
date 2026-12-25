@@ -418,6 +418,7 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
       rngSeed: committedState.rngSeed || 1337,
       command: cmd,
       restoreCommand: options.restoreCommand || cmd,
+      fromChoice: Boolean(options.fromChoice),
       actionSpec: resolvedSpec,
       check,
       spellCast: options.spellCast || null,

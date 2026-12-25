@@ -3,6 +3,15 @@ import { ALLOWED_NARRATOR_MODELS, NARRATOR, NARRATOR_MODELS, UTILITY, GEAR_PATH,
 
 const NARRATOR_PREFS_KEY = 'at_narrator_prefs';
 const ROUTE_TELEMETRY_KEY = 'at_route_telemetry';
+let aiSessionOffline = false;
+
+export function markAiSessionOffline(flag = true) {
+  aiSessionOffline = Boolean(flag);
+}
+
+export function isAiSessionOffline() {
+  return aiSessionOffline;
+}
 
 export class ProviderError extends Error {
   constructor(message, { code = 'provider_error', status = 0, provider = '', model = '', retryable = true, skipProvider = false } = {}) {

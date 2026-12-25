@@ -129,6 +129,7 @@ function useCommandRouter({
       committedState: current,
       command: cmd,
       options: {
+        fromChoice: isChoicePick,
         actionId: cmdOptions?.actionId,
         actionSpec: cmdOptions?.actionSpec,
         preEvents: cmdOptions?.preEvents || [],

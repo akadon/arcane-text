@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { beginAtMarket } from '../../../engine/core/dock-clerk-adventure';
 import { narrate } from '../../../ai/index';
+import { markAiSessionOffline } from '../../../ai/routing/ai-config';
 
 function useOpening({
   state, dispatch, setTurnNotice, gmOpeningStartedRef, runStoryWriterRef,
@@ -70,9 +71,11 @@ function useOpening({
           { signal: openingRequest.signal },
         );
         if (openingGeneration !== turnGenerationRef.current) return;
+        markAiSessionOffline(false);
         finalizeDraft(openingDraft, text, openingGeneration, { isOpening: true });
       } catch (error) {
         if (openingGeneration !== turnGenerationRef.current) return;
+        markAiSessionOffline(true);
         openingDraft.draftState = { ...openingDraft.draftState, guidedMode: true };
         openingDraft.committedState = openingDraft.draftState;
         const offlineOpening = beginAtMarket(snapshot.character, snapshot.resources?.gold);
