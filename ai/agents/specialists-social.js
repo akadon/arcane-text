@@ -1,20 +1,9 @@
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { splitSpeechSegments, selectTtsVoiceForSegment } from '../../media/audio/tts-local.js';
 import { isNpcVisible } from '../../engine/memory/chronicle-memory.js';
+import { extractDialogueSpans } from '../../engine/extraction/quote-masker.js';
 import { runSpecialistAgent } from './client.js';
-
-const KOKORO_VOICE_MAP = {
-  warm_female: 'af_sarah',
-  crisp_female: 'bf_emma',
-  playful_female: 'af_sky',
-  gruff_male: 'am_adam',
-  gentle_male: 'am_michael',
-  ethereal: 'bf_isabella',
-};
-
-export function voiceHintToKokoroVoice(hint, fallback = 'af_bella') {
-  return KOKORO_VOICE_MAP[hint] || fallback;
-}
+export { voiceHintToKokoroVoice } from './shared.js';
 
 export function shouldRunRelationshipDetector(state, { command = '', prose = '' } = {}) {
   const combined = `${command} ${prose}`;
@@ -68,7 +57,7 @@ export async function runBodyIdentityDetector(state, { command = '', prose = '',
 }
 
 export function shouldRunDialogueVoiceDirector(prose = '') {
-  return /[“"][^”"\n]{2,}[”"]/.test(String(prose || ''));
+  return extractDialogueSpans(prose).some(span => span.length >= 4);
 }
 
 export async function runDialogueVoiceDirector(state, { prose = '' } = {}, opts = {}) {

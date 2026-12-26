@@ -1,7 +1,7 @@
 // Pre-turn scene, emotional tone, spatial staging, ecology, local gossip & threat-telegraph specialists.
 
 import { isCalmAction } from '../../engine/core/director.js';
-import { getLocationAtmosphere } from '../../engine/world/ecology/ecology.js';
+import { getLocationAtmosphere, propagateRumorsAcrossGraph } from '../../engine/world/ecology/ecology.js';
 import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 import { computeMarketSnapshot } from '../../engine/world/economy/market-sim.js';
 import { getWitnessScopedEvents } from '../../engine/world/society/witness-network.js';
@@ -110,6 +110,11 @@ export async function runRumorGossipScout(state, command, opts = {}) {
   const scoped = getWitnessScopedEvents(state, state.currentLocation).slice(-4).map(e => e.summary || e.text || e.object).filter(Boolean);
   const market = computeMarketSnapshot(state, state.currentLocation);
   const clocks = (state.worldClocks || []).filter(c => c.progress > 0 && c.progress < c.max).slice(0, 3).map(c => `${c.name}(${c.progress}/${c.max})`);
+  const spread = propagateRumorsAcrossGraph(
+    state.worldGraph,
+    (state.codex?.terms || []).slice(-6).map(t => ({ text: `${t.name}: ${t.description}`, origin: t.location || state.currentLocation, lastSpreadDay: Math.max(0, (state.day || 1) - 1) })),
+    state.day || 1,
+  ).filter(r => r.knownAt.includes(state.currentLocation || 'Aurelia Crossing')).slice(0, 2).map(r => r.text);
   const fallback = () => ({ overheardLine: '', topic: '', brief: '' });
   const messages = [
     {
@@ -118,7 +123,7 @@ export async function runRumorGossipScout(state, command, opts = {}) {
     },
     {
       role: 'user',
-      content: `Place: ${state.currentLocation || 'Aurelia Crossing'}\nLocal events: ${scoped.join('; ') || 'quiet day'}\nMarket notes: ${market.notes.join('; ') || 'steady'}\nClocks: ${clocks.join(', ') || 'none'}\nAction: ${command}`,
+      content: `Place: ${state.currentLocation || 'Aurelia Crossing'}\nLocal events: ${scoped.join('; ') || 'quiet day'}\nNearby rumors: ${spread.join('; ') || 'none'}\nMarket notes: ${market.notes.join('; ') || 'steady'}\nClocks: ${clocks.join(', ') || 'none'}\nAction: ${command}`,
     },
   ];
   return runSpecialistAgent('rumor_gossip_scout', messages, { ...opts, turn: state.turn || 0, phase: 'pre', fallback });

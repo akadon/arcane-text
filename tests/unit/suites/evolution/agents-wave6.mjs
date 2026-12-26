@@ -5,6 +5,7 @@ export async function runAgentsWave6({
   buildVowGoalPatch, buildClockTensionPatch, buildVisualContinuityPatch,
   buildCodexLorePatch, buildOffscreenAgendaPatch,
   runDreamCampfireWeaver, runContractBoardCurator, runItemAppraiserAgent, runCodexHistorianAgent,
+  runSpecialistAgent, requestStory, resetProviderCooldowns, generateSceneImagePrompt,
 }) {
   test('Wave 6: 50-agent gateway whitelist parity & pre-turn scene/ecology/gossip/telegraph fan-out', async () => {
     assert.equal(AGENT_IDS.length, 50);
@@ -168,5 +169,54 @@ export async function runAgentsWave6({
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  test('Wave 6.5: 1-shot JSON micro-repair, shared 402 provider cooldown, and feral-safe visualNotes in ComfyUI prompts', async () => {
+    resetAgentCircuitBreaker();
+    let calls = 0;
+    const repairFetch = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return Response.json({ agentId: 'lore_oracle', provider: 'commandcode', content: 'not valid json at all', tokens: 12 });
+      }
+      return Response.json({ agentId: 'lore_oracle', provider: 'commandcode', content: JSON.stringify({ answer: 'Repaired cleanly.' }), tokens: 14 });
+    };
+    const repaired = await runSpecialistAgent('lore_oracle', [{ role: 'user', content: 'test' }], { fetchImpl: repairFetch });
+    assert.equal(repaired.ok, true);
+    assert.equal(repaired.data.answer, 'Repaired cleanly.');
+    assert.equal(calls, 2, 'should perform exactly 1 micro-repair call on same route');
+
+    resetProviderCooldowns();
+    const origFetch = globalThis.fetch;
+    const hitModels = [];
+    globalThis.fetch = async (_url, opts) => {
+      const m = JSON.parse(opts.body).model;
+      hitModels.push(m);
+      if (m === 'deepseek/deepseek-v4-flash') {
+        return Response.json({ error: 'insufficient_credits' }, { status: 402 });
+      }
+      return Response.json({ choices: [{ message: { content: 'Lanterns glow along the quay.' }, finish_reason: 'stop' }] });
+    };
+    try {
+      await requestStory({ messages: [{ role: 'user', content: 'look' }], stream: false });
+      await requestStory({ messages: [{ role: 'user', content: 'walk' }], stream: false });
+      assert.equal(hitModels.filter(m => m === 'deepseek/deepseek-v4-flash').length, 1, '402 depleted provider should cool down for subsequent turn');
+    } finally {
+      globalThis.fetch = origFetch;
+      resetProviderCooldowns();
+    }
+
+    const uprightPrompt = generateSceneImagePrompt('Rain falls.', 'Ron', 'Aurelia Crossing', 'rain', undefined, 'human', '', '', [], {
+      visualNotes: 'navy cloak, brass lantern',
+    });
+    assert.match(uprightPrompt, /navy cloak/i);
+    assert.match(uprightPrompt, /brass lantern/i);
+
+    const feralPrompt = generateSceneImagePrompt('Rain falls.', 'Cinder', 'Forest', 'rain', undefined, 'feral red fox', '', '', [], {
+      imageMode: 'feral',
+      visualNotes: 'navy cloak, amber collar, rain-damp fur',
+    });
+    assert.doesNotMatch(feralPrompt, /\bcloak\b/i, 'feral mode must strip clothes from visualNotes');
+    assert.match(feralPrompt, /rain-damp fur/i);
   });
 }

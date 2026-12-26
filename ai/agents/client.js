@@ -2,7 +2,12 @@ import { AGENT_PATH, AGENT_ROUTES } from '../routing/text-providers.js';
 import { recordReply } from '../routing/ai-config.js';
 import { AGENT_SPECS, isAgentEnabled, recordAgentTrace } from './registry.js';
 import { isProviderCoolingDown, markProviderCooldown, resetProviderCooldowns } from './pool.js';
-import { parseAndValidateAgentOutput, rankRoutesForTask, recordModelOutcome } from '../harness/index.js';
+import {
+  parseAndValidateAgentOutput,
+  buildMicroRepairMessages,
+  rankRoutesForTask,
+  recordModelOutcome,
+} from '../harness/index.js';
 
 const BREAKER_COOLDOWN_MS = 20000;
 let breakerOpenUntil = 0;
@@ -127,8 +132,42 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
       }
 
       const payload = await res.json().catch(() => null);
-      const checked = parseAndValidateAgentOutput(payload?.content || '', agentId);
-      const data = checked.ok ? checked.data : parseAgentJson(payload?.content || '');
+      const rawContent = String(payload?.content || '');
+      let checked = parseAndValidateAgentOutput(rawContent, agentId);
+      let data = checked.ok ? checked.data : parseAgentJson(rawContent);
+      let healed = checked.healed;
+      let totalTokens = Number(payload?.tokens) || 0;
+
+      // 1-shot micro-repair if raw output failed JSON parsing or typed contract validation
+      if ((!data || !checked.ok) && rawContent.trim() && !attemptSignal.aborted) {
+        const repairRes = await fetchImpl(AGENT_PATH, {
+          method: 'POST',
+          headers: {
+            'X-Arcane-Text': '1',
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            agentId,
+            model: route.model,
+            messages: buildMicroRepairMessages(rawContent, agentId, checked.errors),
+            max_tokens: Math.min(260, Math.max(64, maxTokens)),
+            temperature: 0.05,
+          }),
+          signal: attemptSignal,
+        }).catch(() => null);
+        if (repairRes?.ok) {
+          const repairPayload = await repairRes.json().catch(() => null);
+          const repaired = parseAndValidateAgentOutput(repairPayload?.content || '', agentId);
+          totalTokens += Number(repairPayload?.tokens) || 0;
+          if (repaired.ok && repaired.data) {
+            checked = repaired;
+            data = repaired.data;
+            healed = true;
+          }
+        }
+      }
+
       const durationMs = Date.now() - startedAt;
       if (!data) {
         recordModelOutcome({ model: route.model, provider: route.provider, ok: false, jsonValid: false, durationMs });
@@ -136,10 +175,10 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
         continue;
       }
       breakerOpenUntil = 0;
-      const tokens = Number(payload?.tokens) || 0;
+      const tokens = totalTokens;
       const provider = payload?.provider || route.provider || '';
       const model = payload?.model || route.model || '';
-      recordModelOutcome({ model, provider, ok: true, jsonValid: checked.ok, healed: checked.healed, durationMs });
+      recordModelOutcome({ model, provider, ok: true, jsonValid: checked.ok, healed, durationMs });
       recordReply(provider || route.provider, { total_tokens: tokens });
       recordAgentTrace({
         agentId,

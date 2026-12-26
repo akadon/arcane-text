@@ -150,6 +150,14 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
     const mutTags = compileAnatomyBooruTags(extra.bodyAnatomy, { form }).join(', ');
     if (mutTags) parts.push(mutTags);
   }
+  if (extra?.visualNotes) {
+    const cleanVisualNotes = sanitizeGmImageTags(extra.visualNotes, {
+      feralMode: fullFeral,
+      hasDuo: Boolean(activeDuo),
+      maxLen: 120,
+    });
+    if (cleanVisualNotes) parts.push(cleanVisualNotes);
+  }
   if (cleanCustomTags) parts.push(cleanCustomTags);
   if (textureTags) parts.push(textureTags);
   if (activeDuo) {
@@ -188,6 +196,7 @@ export function currentScenePrompt(state, styleId = 'painterly') {
       characterClass: state?.character?.class,
       timeOfDay: state?.timeOfDay,
       formDescription: state?.character?.formDescription || '',
+      visualNotes: state?.character?.visualNotes || '',
       bodyAnatomy: state?.bodyAnatomy,
       combat: state?.combat,
       zoneChemistry: state?.zoneChemistry,

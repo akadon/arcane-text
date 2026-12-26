@@ -1,12 +1,13 @@
-import { reviewInventory } from '../../ai/routing/ai-config';
+import { useRef, useState } from 'react';
 import { runItemAppraiserAgent } from '../../ai/agents/index';
 import { gearSnapshot, MAX_REVIEW_ITEMS } from '../../engine/rules/gear-review';
-import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { getCraftableRecipes } from '../../engine/world/systems';
-import { identifyItem, itemAppearanceSummary } from '../../engine/world/item-generator';
+import { identifyItem } from '../../engine/world/item-generator';
 import { canUnequipItem } from '../../engine/rules/curses';
-import { forgeAffixOnItem, getEligibleForgeAffixes, salvageShardYield } from '../../engine/world/salvage-forge';
+import { forgeAffixOnItem, salvageShardYield } from '../../engine/world/salvage-forge';
+import { GearReview } from '../views/inventory/GearReview.jsx';
+import { InventoryItemCard } from '../views/inventory/InventoryItemCard.jsx';
 
 function createCraftedItem(recipe) {
   return {
@@ -14,58 +15,6 @@ function createCraftedItem(recipe) {
     id: `craft_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
     identified: true,
   };
-}
-
-function GearReview({ snapshot, items, onShow }) {
-  const [result, setResult] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const pending = useRef(null);
-
-  useEffect(() => () => pending.current?.abort(), []);
-
-  async function review() {
-    if (pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true);
-    setError('');
-    try {
-      const advice = await reviewInventory(snapshot, controller.signal);
-      if (!controller.signal.aborted) setResult(advice);
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        setError(err.name === 'TimeoutError' ? 'Gear review timed out.' : err.message);
-      }
-    } finally {
-      if (pending.current === controller) {
-        pending.current = null;
-        if (!controller.signal.aborted) setBusy(false);
-      }
-    }
-  }
-
-  const pick = result && items[result.index];
-  return (
-    <section className="gear-review" aria-label="Gear review">
-      <div className="provider-line">
-        <span>{busy ? 'Comparing gear…' : pick ? 'Suggested item' : 'What should I use?'}</span>
-        {busy ? <button type="button" className="btn-tiny" onClick={() => {
-          pending.current?.abort();
-          pending.current = null;
-          setBusy(false);
-        }}>Cancel</button> : pick
-          ? <button type="button" className="btn-tiny" onClick={() => onShow(pick)}>Show item</button>
-          : <button type="button" className="btn-tiny" onClick={review}>Review gear</button>}
-      </div>
-      <div role="status">
-        {error ? <p>{error}</p> : pick ? <>
-          <strong>{pick.identified === false ? 'Unidentified item' : pick.name}</strong>
-          <p>{result.advice}</p>
-        </> : <p>Compare {Math.min(items.length, MAX_REVIEW_ITEMS)}{items.length > MAX_REVIEW_ITEMS ? ` of ${items.length}` : ''} items using visible stats and HP. No turn spent.</p>}
-      </div>
-    </section>
-  );
 }
 
 export default function Inventory() {
@@ -93,6 +42,7 @@ export default function Inventory() {
   });
   const reviewKey = JSON.stringify([snapshot, reviewItems.slice(0, MAX_REVIEW_ITEMS).map(item => item.id)]);
   const itemRefs = useRef(new Map());
+
   function showItem(item) {
     setFilter('All');
     setExpanded(item.id);
@@ -109,20 +59,7 @@ export default function Inventory() {
       ? allItems.filter(i => i.identified === false)
       : allItems.filter(i => i.identified !== false && i.type?.toLowerCase() === filter.toLowerCase());
 
-  const itemIcon = (item) => {
-    if (item.identified === false) return '❔';
-    if (item.category === 'shield' || item.slot === 'offhand') return '🛡';
-    if (item.category === 'ring') return '💍';
-    if (item.category === 'amulet') return '📿';
-    if (item.type === 'weapon') return '⚔';
-    if (item.type === 'armor') return '🛡';
-    if (item.type === 'consumable') return '🧪';
-    if (item.type === 'quest') return '📜';
-    return '✦';
-  };
-
   const getEquippedForSlot = (slot) => equipment[slot];
-
   const curseFor = (item) => (state.curses || []).find(c => c.itemId === item.id && !c.removed);
 
   const handleEquip = (item) => {
@@ -192,6 +129,15 @@ export default function Inventory() {
     setTimeout(() => dispatch('SET_TOAST', null), 2200);
   };
 
+  const handleAppraise = async (item) => {
+    setAppraisingId(item.id);
+    const res = await runItemAppraiserAgent(state, item);
+    if (res?.data?.appraisal) {
+      setAppraisals(prev => ({ ...prev, [item.id]: res.data }));
+    }
+    setAppraisingId(null);
+  };
+
   const craftableRecipes = getCraftableRecipes(materials);
   const shards = state.shards || { iron: 0, arcane: 0, hex: 0, nanite: 0 };
 
@@ -243,9 +189,7 @@ export default function Inventory() {
             <div className="crafting-section">
               <div className="craft-mats">
                 <span className="craft-label">Materials:</span>
-                {materials.map((m, i) => (
-                  <span key={i} className="craft-mat-chip">{m.name}</span>
-                ))}
+                {materials.map((m, i) => <span key={i} className="craft-mat-chip">{m.name}</span>)}
               </div>
               {craftableRecipes.length > 0 && (
                 <div className="craft-recipes">
@@ -273,190 +217,42 @@ export default function Inventory() {
 
       <div className="inv-tabs">
         {tabs.map(t => (
-          <button
-            key={t}
-            className={`inv-tab ${filter === t ? 'active' : ''}`}
-            onClick={() => setFilter(t)}
-          >
+          <button key={t} className={`inv-tab ${filter === t ? 'active' : ''}`} onClick={() => setFilter(t)}>
             {t}
           </button>
         ))}
       </div>
 
       <div className="inv-list">
-        {filtered.length === 0 && (
-          <div className="inv-empty">No items in this category.</div>
-        )}
-        {filtered.map(item => {
-          const equipped = item.equipped || (item.slot && getEquippedForSlot(item.slot)?.id === item.id);
-          const attuned = attunedItems.includes(item.id);
-          const curse = curseFor(item);
-          const isExpanded = expanded === item.id;
-          const canUse = item.type === 'consumable' || item.charges || (item.spells && item.spells.length > 0) || item.effects?.some(e => e.kind === 'healing');
-          const unidentified = item.identified === false;
-          const eligibleAffixes = !unidentified
-            ? getEligibleForgeAffixes(item, shards, resources.gold || 0)
-            : [];
-          return (
-            <div
-              key={item.id}
-              data-item-id={item.id}
-              tabIndex={-1}
-              ref={node => {
-                if (node) itemRefs.current.set(item.id, node);
-                else itemRefs.current.delete(item.id);
-              }}
-              className={`inv-item ${equipped ? 'equipped' : ''} ${attuned && !unidentified ? 'attuned' : ''} ${curse && !unidentified ? 'cursed' : ''} ${isExpanded ? 'expanded' : ''}`}
-              onClick={() => setExpanded(isExpanded ? null : item.id)}
-            >
-              <div className="inv-item-header">
-                <span className="inv-item-name">
-                  <span className="inv-item-icon">{itemIcon(item)}</span>
-                  {unidentified ? 'Unidentified item' : `${item.icon ? `${item.icon} ` : ''}${item.name}`}
-                </span>
-                {!unidentified && item.rarity && <span className={`rarity rarity-${item.rarity.replace(/\s+/g, '-')}`}>{item.rarity}</span>}
-                {!unidentified && attuned && <span className="attuned-badge">Attuned</span>}
-                {!unidentified && curse && <span className="curse-badge" title={curse.revealed ? curse.description : (curse.warning || 'A hidden curse')}>Cursed</span>}
-              </div>
-              {unidentified ? (
-                <div className="inv-item-desc">Its properties are unknown. Use Identify or study it during a rest.</div>
-              ) : (
-                <>
-                  <div className="inv-item-desc">{item.description}</div>
-                  {item.stats && (
-                    <div className="inv-item-stats">
-                      {item.damageDie && (
-                        <span>
-                          ⚔ {item.damageDie} {item.damageType}
-                          {item.forgedAffixes && item.stats.damage > 0 ? ` (⚔${item.stats.damage})` : ''}
-                        </span>
-                      )}
-                      {item.stats.damage > 0 && !item.damageDie && <span>⚔ {item.stats.damage}</span>}
-                      {item.stats.armor > 0 && <span>🛡 {item.stats.armor}</span>}
-                      {item.stats.healing > 0 && <span>❤ {item.stats.healing}</span>}
-                      {item.charges && <span>✨ {item.charges.used || 0}/{item.charges.max}</span>}
-                      {item.requiresAttunement && <span title="Requires attunement">🔮 attunement</span>}
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div className="inv-item-actions" onClick={e => e.stopPropagation()}>
-                {!unidentified && item.slot && item.slot !== 'none' && (
-                  <button className="btn-tiny" onClick={() => handleEquip(item)}>
-                    {equipped ? 'Unequip' : 'Equip'}
-                  </button>
-                )}
-                {item.requiresAttunement && !unidentified && (
-                  <button className="btn-tiny" onClick={() => handleAttune(item)}>
-                    {attuned ? 'Unattune' : 'Attune'}
-                  </button>
-                )}
-                {unidentified && (
-                  <button className="btn-tiny" onClick={() => handleIdentify(item)}>Identify</button>
-                )}
-                {unidentified && <span className="inv-unknown-note">Properties unknown</span>}
-                {canUse && <button className="btn-tiny" onClick={() => handleUse(item)}>Use</button>}
-                {!unidentified && !equipped && item.type !== 'quest' && (
-                  <button className="btn-tiny" onClick={() => handleSalvage(item)} title="Dismantle into Forge Shards">Salvage</button>
-                )}
-                {!state.guidedMode && (
-                  <button
-                    type="button"
-                    className="btn-tiny"
-                    disabled={appraisingId === item.id}
-                    onClick={async () => {
-                      setAppraisingId(item.id);
-                      const res = await runItemAppraiserAgent(state, item);
-                      if (res?.data?.appraisal) {
-                        setAppraisals(prev => ({ ...prev, [item.id]: res.data }));
-                      }
-                      setAppraisingId(null);
-                    }}
-                  >
-                    {appraisingId === item.id ? 'Appraising…' : 'Appraise'}
-                  </button>
-                )}
-                {eligibleAffixes.length > 0 && (
-                  <button
-                    className="btn-tiny inv-forge-btn"
-                    onClick={() => setExpanded(isExpanded ? null : item.id)}
-                    title={`Inspect ${eligibleAffixes.length} deterministic forge affix${eligibleAffixes.length > 1 ? 'es' : ''} for this item`}
-                  >
-                    {isExpanded ? 'Hide Forge' : `Forge (${eligibleAffixes.length})`}
-                  </button>
-                )}
-                <button className="btn-tiny danger" onClick={() => handleDrop(item)}>Drop</button>
-              </div>
-              {appraisals[item.id]?.appraisal && (
-                <div className="inv-item-desc" style={{ marginTop: 4, opacity: 0.9 }}>
-                  <strong>Appraisal:</strong> {appraisals[item.id].appraisal}
-                  {appraisals[item.id].practicalTip ? ` (${appraisals[item.id].practicalTip})` : ''}
-                </div>
-              )}
-
-              {isExpanded && (
-                <div className="inv-item-details">
-                  {unidentified && (
-                    <div className="inv-appearance">
-                      <span className="inv-detail-label">Appearance</span>
-                      <span>{itemAppearanceSummary(item) || 'A nondescript container. Its contents and purpose are unknown.'}</span>
-                    </div>
-                  )}
-                  {!unidentified && eligibleAffixes.length > 0 && (
-                    <div className="inv-effects">
-                      <span className="inv-detail-label">Deterministic Forge Affixes</span>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                        {eligibleAffixes.map((affix) => (
-                          <button
-                            key={affix.id}
-                            type="button"
-                            className="btn-tiny"
-                            onClick={() => handleForgeAffix(item, affix.id)}
-                            title={`${affix.kind}: ${affix.bonus}`}
-                          >
-                            {affix.name} ({affix.bonus} · {affix.shardCost} {affix.shardType}{affix.goldFee ? ` + ${affix.goldFee} gp` : ''})
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {!unidentified && (item.effects || []).length > 0 && (
-                    <div className="inv-effects">
-                      <span className="inv-detail-label">Effects</span>
-                      {item.effects.map((effect, i) => (
-                        <span key={`${effect.id || i}`} className="inv-effect-line">{effect.description}</span>
-                      ))}
-                    </div>
-                  )}
-                  {!unidentified && item.spells?.length > 0 && (
-                    <div className="inv-effects">
-                      <span className="inv-detail-label">Magic</span>
-                      {item.spells.map((s, i) => (
-                        <span key={i} className="inv-effect-line">{s.name}{item.charges ? ` (${item.charges.max - (item.charges.used || 0)} charges)` : ''}</span>
-                      ))}
-                    </div>
-                  )}
-                  {!unidentified && curse && (
-                    <div className="inv-curse">
-                      <span className="inv-detail-label">Curse</span>
-                      <span>{curse.revealed ? curse.description : `Warning: ${curse.warning || 'something is wrong with this item'}`}</span>
-                    </div>
-                  )}
-                  {!unidentified && item.requiresAttunement && !attuned && (
-                    <div className="inv-attune-note">Attune to unlock this item's magic. Attuned items count toward the 3-item limit.</div>
-                  )}
-                  {!unidentified && (
-                    <div className="inv-meta-row">
-                      {item.value ? <span>Value: {item.value} gp</span> : null}
-                      {item.history ? <span>{item.history}</span> : null}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {filtered.length === 0 && <div className="inv-empty">No items in this category.</div>}
+        {filtered.map(item => (
+          <InventoryItemCard
+            key={item.id}
+            item={item}
+            equipped={Boolean(item.equipped || (item.slot && getEquippedForSlot(item.slot)?.id === item.id))}
+            attuned={attunedItems.includes(item.id)}
+            curse={curseFor(item)}
+            isExpanded={expanded === item.id}
+            shards={shards}
+            gold={resources.gold || 0}
+            guidedMode={Boolean(state.guidedMode)}
+            appraisal={appraisals[item.id]}
+            isAppraising={appraisingId === item.id}
+            onToggleExpand={() => setExpanded(prev => (prev === item.id ? null : item.id))}
+            onBindRef={node => {
+              if (node) itemRefs.current.set(item.id, node);
+              else itemRefs.current.delete(item.id);
+            }}
+            onEquip={handleEquip}
+            onAttune={handleAttune}
+            onIdentify={handleIdentify}
+            onUse={handleUse}
+            onSalvage={handleSalvage}
+            onAppraise={handleAppraise}
+            onForgeAffix={handleForgeAffix}
+            onDrop={handleDrop}
+          />
+        ))}
       </div>
     </div>
   );

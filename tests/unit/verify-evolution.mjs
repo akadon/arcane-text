@@ -111,6 +111,7 @@ const {
   buildVisualContinuityPatch,
   buildCodexLorePatch,
   buildOffscreenAgendaPatch,
+  runSpecialistAgent,
   runDreamCampfireWeaver,
   runContractBoardCurator,
   runItemAppraiserAgent,
@@ -305,6 +306,7 @@ await runAgentsWave6({
   buildVowGoalPatch, buildClockTensionPatch, buildVisualContinuityPatch,
   buildCodexLorePatch, buildOffscreenAgendaPatch,
   runDreamCampfireWeaver, runContractBoardCurator, runItemAppraiserAgent, runCodexHistorianAgent,
+  runSpecialistAgent, requestStory, resetProviderCooldowns, generateSceneImagePrompt,
 });
 let passed = 0;
 for (const [name, fn] of tests) {

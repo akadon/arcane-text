@@ -3,14 +3,12 @@ import { isPlaceFragment, recoverPlace } from '../extraction/narrative-parser';
 import { applyEvent, applyClockTickDraft } from './events.js';
 import { getPointcrawlRoutes, rollOverloadedHazardDie } from '../world/world-graph';
 import { createSeededRng } from '../rules/prng';
-import { resolveStrainFallout, evaluateEnemyMorale, getEnemyNextIntent, resolveEnemyTurn } from '../rules/tactical-open';
+import { resolveStrainFallout, getEnemyNextIntent } from '../rules/tactical-open';
 import { SPELL_VERBS } from './transformation.js';
 import { getWildSurge, getFumbleResult } from '../../ai/index';
 import { rollFromActionSpec } from './rolls.js';
-import { describeCheck, rollExpression } from '../rules/dice-engine';
-import { effectiveStats } from '../rules/equipment';
-import { resolveWeaponMasteryEffect } from '../rules/srd52';
-import { settleCombatVictoryDraft } from './rewards.js';
+import { describeCheck } from '../rules/dice-engine';
+import { resolvePreNarrationPlayerAttack, resolvePreNarrationEnemyTurn } from './prepare-combat.js';
 import { isCalmAction, rollDirectorEvent } from '../core/director';
 
 /**
@@ -262,62 +260,9 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
   }
 
   // 4. Pre-Narration Player Attack Resolution in Active Combat (so a slain foe CANNOT strike back!)
-  let preResolvedPlayerHit = null;
-  if (check?.skill === 'attack' && check.success && draftState.combat?.active) {
-    const target = (draftState.combat.enemies || []).find(e => !e.defeated && e.hp > 0);
-    if (target) {
-      const weapon = draftState.equipment?.mainhand;
-      const dmgDie = weapon?.damageDie || '1d8';
-      const strMod = Math.floor(((effectiveStats(draftState).str || 10) - 10) / 2);
-      const bonusDmg = Number(weapon?.stats?.damage || 0) + Math.max(0, strMod);
-      const rolled = rollExpression(dmgDie, turnRand);
-      const critExtra = check.criticalSuccess ? rollExpression(dmgDie, turnRand).total : 0;
-      const dmg = Math.max(1, rolled.total + critExtra + bonusDmg);
-      const newHp = Math.max(0, target.hp - dmg);
-      const defeatedNow = newHp <= 0 ? 1 : 0;
-      let enemies = draftState.combat.enemies.map(e => (e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e));
-      if (!enemies.every(e => e.defeated || e.hp <= 0)) {
-        const moraleRes = evaluateEnemyMorale(enemies, defeatedNow, turnRand);
-        enemies = moraleRes.enemies;
-        moraleRes.messages.forEach(msg => {
-          draftState = applyEvent(draftState, events, 'ADD_SYSTEM', { text: `⚑ Morale: ${msg}` });
-        });
-      }
-      const masteryRes = resolveWeaponMasteryEffect(weapon, {
-        hit: true,
-        abilityMod: strMod,
-        profBonus: draftState.proficiencyBonus || 2,
-        targetName: target.name,
-      });
-      const masteryNote = masteryRes?.note || '';
-      preResolvedPlayerHit = { target: target.name, damage: dmg, remainingHp: newHp, defeated: newHp <= 0, ...(masteryNote ? { masteryNote } : {}) };
-      draftState = applyEvent(draftState, events, 'ADD_SYSTEM', {
-        text: `⚔ Your strike hits ${target.name} for ${dmg} damage (${newHp}/${target.maxHp} HP).${masteryNote ? ` ${masteryNote}` : ''}`,
-      });
-      if (enemies.every(e => e.defeated || e.hp <= 0)) {
-        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies });
-        draftState = settleCombatVictoryDraft(draftState, events, { random: turnRand });
-      } else {
-        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies });
-      }
-    }
-  } else if (check?.skill === 'attack' && !check.success && draftState.combat?.active) {
-    const target = (draftState.combat.enemies || []).find(e => !e.defeated && e.hp > 0);
-    const weapon = draftState.equipment?.mainhand;
-    const strMod = Math.floor(((effectiveStats(draftState).str || 10) - 10) / 2);
-    const graze = target ? resolveWeaponMasteryEffect(weapon, { hit: false, abilityMod: strMod, targetName: target.name }) : null;
-    if (graze?.grazeDamage > 0) {
-      const newHp = Math.max(0, target.hp - graze.grazeDamage);
-      const enemies = draftState.combat.enemies.map(e => (e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e));
-      draftState = applyEvent(draftState, events, 'ADD_SYSTEM', {
-        text: `⚔ ${graze.note} (${newHp}/${target.maxHp} HP).`,
-      });
-      draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies });
-      if (enemies.every(e => e.defeated || e.hp <= 0)) {
-        draftState = settleCombatVictoryDraft(draftState, events, { random: turnRand });
-      }
-    }
-  }
+  const attackStep = resolvePreNarrationPlayerAttack({ draftState, events, check, turnRand });
+  draftState = attackStep.draftState;
+  const { preResolvedPlayerHit } = attackStep;
 
   // 5. Pre-Turn Fate Director (held inside draft until commit!)
   const directorRand = createSeededRng((draftState.rngSeed || 1337) + (draftState.turn || 0) * 131 + 17);
@@ -362,37 +307,9 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
   }
 
   // 6. Pre-Narration Engine-Owned Enemy Response
-  // Resolved BEFORE calling the GM so the GM narrates who actually hit whom.
-  // Skipped on ambush spawn turn, when all foes are already defeated, or on a PASSED escape check.
-  const escapeAttempt = /\b(disengage|retreat|flee|escape|run away)\b/i.test(cmd);
-  const escapedCleanly = escapeAttempt && check?.success === true;
-  let resolvedEnemyTurn = null;
-  let tookEnemyDamage = false;
-  if (committedState.combat?.active && draftState.combat?.active && !escapedCleanly) {
-    const liveFoes = (draftState.combat.enemies || []).filter(e => !e.defeated && e.hp > 0);
-    if (liveFoes.length > 0) {
-      const enemyRand = createSeededRng((committedState.rngSeed || 1337) + (committedState.turn || 0) * 131 + 17);
-      const enemyTurn = resolveEnemyTurn(draftState, committedState.combat?.nextIntent, enemyRand);
-      if (enemyTurn) {
-        resolvedEnemyTurn = enemyTurn;
-        if (enemyTurn.totalDamage > 0) {
-          tookEnemyDamage = true;
-          draftState = applyEvent(draftState, events, 'DAMAGE_CHARACTER', { amount: enemyTurn.totalDamage, source: 'enemy' });
-        }
-        if (enemyTurn.anyCrit) {
-          draftState = applyEvent(draftState, events, 'ADJUST_STRAIN', { track: 'body', delta: 1 });
-        }
-        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { lastEnemyAction: enemyTurn.summary });
-        draftState = applyEvent(draftState, events, 'ADD_SYSTEM', { text: `⚔ Enemy turn: ${enemyTurn.summary}.` });
-        if (enemyTurn.totalDamage > 0 && (draftState.character?.hp || 0) <= 0) {
-          draftState = applyEvent(draftState, events, 'ADD_SYSTEM', { text: 'Your strength gives out. Sounds drift in and out of reach.' });
-        }
-      }
-    }
-  } else if (escapedCleanly && draftState.combat?.active) {
-    draftState = applyEvent(draftState, events, 'END_COMBAT');
-    draftState = applyEvent(draftState, events, 'ADD_SYSTEM', { text: '🏃 You break away cleanly from combat!' });
-  }
+  const enemyStep = resolvePreNarrationEnemyTurn({ committedState, draftState, events, cmd, check });
+  draftState = enemyStep.draftState;
+  const { resolvedEnemyTurn, tookEnemyDamage } = enemyStep;
 
   // 7. Tick buffs & append player action inside the draft ONLY
   draftState = applyEvent(draftState, events, 'TICK_BUFFS');

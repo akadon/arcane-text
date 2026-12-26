@@ -12,6 +12,7 @@ import { detectBeatLoop, buildWitnessBoundaries } from '../../engine/extraction/
 
 import { STORY_ROUTES } from '../routing/text-providers.js';
 import { inspectModelOutput, recordModelOutcome, rankRoutesForTask } from '../harness/index.js';
+import { isProviderCoolingDown, markProviderCooldown } from '../agents/pool.js';
 export const narrateWithRetry = narrate;
 export const narrateStreamWithRetry = narrateStream;
 
@@ -320,7 +321,9 @@ export async function requestStory(body, signal, onChunk, options = {}) {
   const totalBudgetMs = Math.max(perRouteTimeoutMs, Number(options.totalBudgetMs) || 75000);
   const startedAt = Date.now();
   const skippedProviders = new Set();
-  const routes = rankRoutesForTask(STORY_ROUTES);
+  const ranked = rankRoutesForTask(STORY_ROUTES);
+  const nonCooling = ranked.filter(r => !r.provider || !isProviderCoolingDown(r.provider));
+  const routes = nonCooling.length ? nonCooling : ranked;
   let failure;
   for (const route of routes) {
     signal?.throwIfAborted();
@@ -368,7 +371,12 @@ export async function requestStory(body, signal, onChunk, options = {}) {
         durationMs: elapsed,
       });
       if (failure?.retryable === false) throw failure;
-      if (failure?.skipProvider && route.provider) skippedProviders.add(route.provider);
+      if (failure?.skipProvider && route.provider) {
+        skippedProviders.add(route.provider);
+        if (failure?.status === 402 || failure?.status === 401 || ['insufficient_credits', 'invalid_api_key', 'upgrade_required'].includes(failure?.code)) {
+          markProviderCooldown(route.provider, 90000);
+        }
+      }
       onChunk?.('', '');
     }
   }
