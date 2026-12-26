@@ -13,8 +13,14 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
     oracle_count = page.evaluate("() => window.__arcaneState.oracleHistory.length")
     assert oracle_count == 1, f"Oracle command guard failed: {oracle_count} entries"
 
-    page.keyboard.press("Escape")
-    page.keyboard.press("Control+O")
+    # Verify chat input never wipes on ArrowDown/ArrowUp and hotkeys are off by default
+    command.fill("my draft message")
+    command.press("ArrowDown")
+    command.press("ArrowUp")
+    assert command.input_value() == "my draft message", f"chat input was cleared by arrow keys: {command.input_value()!r}"
+    command.fill("")
+
+    page.locator(".mmo-story-btn", has_text="Oracle").click()
     oracle_input = page.locator(".oracle-panel input.setup-input")
     oracle_input.fill("Is the rift warded?")
     for _ in range(6):
@@ -63,11 +69,11 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
         tts_counts_after = page.evaluate("window.__ttsSpy")
         assert tts_counts_after["speak"] == 1 and tts_counts_after["cancel"] >= 1, f"TTS stop failed: {tts_counts_after}"
 
-    # 9. Non-looping 1-3 choice hotkey turn (triggers fox-eared transformation & verifies Persuasion actionSpec!)
+    # 9. Non-looping choice click turn (triggers fox-eared transformation & verifies Persuasion actionSpec!)
     before_choices = page.locator(".action-choice-text > span").all_inner_texts()
-    page.keyboard.press("1")
+    page.locator(".action-choice").first.click()
     wait_for_narration_count(page, 4)
-    assert "Persuasion:" in captured_prompts[-1], f"Hotkey 1 did not send exact Persuasion ActionSpec: {captured_prompts[-1][-400:]}"
+    assert "Persuasion:" in captured_prompts[-1], f"Choice 1 did not send exact Persuasion ActionSpec: {captured_prompts[-1][-400:]}"
     after_choices = page.locator(".action-choice-text > span").all_inner_texts()
     assert len(after_choices) == 3 and set(after_choices).isdisjoint(set(before_choices)), f"choices looped: {before_choices} -> {after_choices}"
 
@@ -114,7 +120,8 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
     page.get_by_role("button", name="Show item").click()
     page.locator(".inv-item.expanded").first.wait_for()
     page.keyboard.press("Escape")
-    page.keyboard.press("Control+h")
+    cmd_input.fill("hint")
+    cmd_input.press("Enter")
     page.get_by_role("button", name="Potion tip").click(timeout=5000)
     page.get_by_text("Use a potion when hurt.").wait_for(timeout=5000)
     page.keyboard.press("Escape")
@@ -123,7 +130,7 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
     assert turn_before == page.evaluate("() => [window.__arcaneState.turn, window.__arcaneState.inventory, window.__arcaneState.equipment]")
 
     # Pack drawer Salvage / Forge
-    page.keyboard.press("i")
+    page.locator(".mmo-action-btn", has_text="Pack").click()
     page.locator(".inv-item", has_text="Spellbook").locator("button", has_text="Salvage").click()
     page.locator(".inv-item", has_text="Fine Clothes").locator("button", has_text="Salvage").click()
     page.locator(".inv-item", has_text="Signet Ring").locator("button", has_text="Salvage").click()
@@ -156,7 +163,7 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
     wait_for_narration_count(page, 6)
 
     # Safe Haven Long Rest (uses unified dawn)
-    page.keyboard.press("r")
+    page.locator(".mmo-action-btn", has_text="Camp").click()
     page.locator("button", has_text="Open Rest & Recovery").click()
     long_rest_btn = page.locator(".rest-actions button", has_text="Long Rest")
     assert not long_rest_btn.is_disabled()
@@ -167,11 +174,11 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
 
     # Scroll View preference switch + What-If Timeline Fork/Switch + .arcane.zip Round-Trip
     page.locator(".narrative-pager-bar button", has_text="Scroll View").click()
-    page.keyboard.press("2")
+    page.locator(".action-choice").nth(1).click()
     wait_for_narration_count(page, 7)
 
     page.locator(".narrative-fork-btn").last.click()
-    page.keyboard.press("q")
+    page.locator(".mmo-action-btn", has_text="Chronicle").click()
     assert page.locator(".timeline-branch-row button").count() >= 2
     page.locator(".timeline-branch-row button", has_text="Switch: Main Chronicle").first.click()
     page.keyboard.press("Escape")

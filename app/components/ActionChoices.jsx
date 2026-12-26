@@ -97,7 +97,7 @@ export default function ActionChoices({
           </button>
         </div>
         </details>
-        <small>{state.guidedMode ? 'Choose 1–3 or type a move' : 'Press 1–3 or type an action'}</small>
+        <small>Choose a move or type your own</small>
       </div>
       {rollDetails && (
         <div className="action-choice-roll" role="status">
@@ -132,7 +132,6 @@ export default function ActionChoices({
               className="action-choice"
               disabled={disabled}
               onClick={() => handleChoose(choice)}
-              aria-keyshortcuts={String(idx + 1)}
               title={`${choice.command} (${posEff.position} · ${posEff.effect})`}
             >
               <kbd className="action-choice-key">{idx + 1}</kbd>

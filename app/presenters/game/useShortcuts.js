@@ -2,13 +2,17 @@ import { useEffect } from 'react';
 import { fallbackActionChoices } from '../../../engine/world/action-choices';
 import { buildActionSpec } from '../../../engine/world/action-spec';
 
+function hotkeysEnabled() {
+  try { return localStorage.getItem('at_hotkeys') === 'on'; } catch { return false; }
+}
+
 function useShortcuts({
   state, dispatch, drawerOpen, drawerTab, showHints,
   setShowHints, showOracle, setShowOracle, showContext, setShowContext,
   showHubBoard, setShowHubBoard, bargainArmedRef, shopPanel, setShopPanel,
   viewingHistoricalPageRef, stateRef, openPanel, closeDrawer,
 }) {
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (Escape always closes open modals/drawers; all other hotkeys are opt-in and OFF by default)
   useEffect(() => {
     const handle = (e) => {
       if (document.querySelector('.story-info[open]')) return;
@@ -24,10 +28,9 @@ function useShortcuts({
         if (shopPanel) { setShopPanel(null); e.preventDefault(); return; }
         if (drawerOpen) { closeDrawer(); e.preventDefault(); return; }
         if (state.activeModal) { dispatch('SET_MODAL', null); e.preventDefault(); return; }
-        if (typing) e.target.blur();
         return;
       }
-      if (typing) return;
+      if (typing || !hotkeysEnabled()) return;
 
       const currentSnapshot = stateRef.current;
       const anyOverlay = Boolean(

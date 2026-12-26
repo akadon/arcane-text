@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { setLocalTtsSettings } from '../../../media/audio/tts-local';
 import { AMBIENT_SOUNDS } from './options.js';
 import { setAmbientVolume } from '../../../media/audio/ambient';
@@ -6,6 +7,9 @@ function ReadingSettings({
   dispatch, ambientSound, ambientVolume, setAmbientVolumeState, readWidth,
   setReadWidth, readFont, setReadFont, localTts, setLocalTts,
 }) {
+  const [hotkeysOn, setHotkeysOn] = useState(() => {
+    try { return localStorage.getItem('at_hotkeys') === 'on'; } catch { return false; }
+  });
   return (
     <>
     <details className="preference-fold ">
@@ -48,6 +52,29 @@ function ReadingSettings({
             {f.label}
           </button>
         ))}
+      </div>
+      <span className="settings-label" style={{ marginTop: 8 }}>Keyboard Shortcuts</span>
+      <div className="settings-row">
+        <button
+          type="button"
+          className={`settings-opt ${!hotkeysOn ? 'active' : ''}`}
+          onClick={() => {
+            setHotkeysOn(false);
+            try { localStorage.setItem('at_hotkeys', 'off'); } catch { /* ignore */ }
+          }}
+        >
+          Off (Default)
+        </button>
+        <button
+          type="button"
+          className={`settings-opt ${hotkeysOn ? 'active' : ''}`}
+          onClick={() => {
+            setHotkeysOn(true);
+            try { localStorage.setItem('at_hotkeys', 'on'); } catch { /* ignore */ }
+          }}
+        >
+          On
+        </button>
       </div>
     </div>
     {/* Ambient sound */}

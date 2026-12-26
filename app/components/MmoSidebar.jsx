@@ -44,10 +44,10 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const topClock = (state.worldClocks || []).find(c => c.progress > 0 && c.progress < c.max) || (state.worldClocks || [])[0] || null;
 
   const actions = [
-    { label: 'Hero', onClick: () => openPanel('hero'), key: 'C' },
-    { label: 'Pack', onClick: () => openPanel('pack'), key: 'I' },
-    { label: 'Chronicle', onClick: () => openPanel('chronicle'), key: 'Q' },
-    { label: 'Camp', onClick: () => openPanel('camp'), key: 'R' },
+    { label: 'Hero', onClick: () => openPanel('hero') },
+    { label: 'Pack', onClick: () => openPanel('pack') },
+    { label: 'Chronicle', onClick: () => openPanel('chronicle') },
+    { label: 'Camp', onClick: () => openPanel('camp') },
   ];
   const utilities = [
     { label: 'Shop', onClick: () => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'shop' } })) },
@@ -186,9 +186,8 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         <summary>Character &amp; gear</summary>
         <div className="mmo-action-grid four-col">
           {actions.map(action => (
-            <button key={action.label} className="mmo-action-btn" onClick={action.onClick} title={`${action.label} (${action.key})`}>
+            <button key={action.label} className="mmo-action-btn" onClick={action.onClick} title={action.label}>
               <span>{action.label}</span>
-              <kbd>{action.key}</kbd>
             </button>
           ))}
         </div>

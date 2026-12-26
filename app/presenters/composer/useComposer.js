@@ -5,7 +5,7 @@ import { SKILLS, getSkillModifier } from '../../../engine/rules/character-system
 import { getTransformationSkillBonus } from '../../../engine/world/transformations';
 
 function useComposer({
-  onCommand, onUndo, canUndo, onEditRegenerate, editAction,
+  onCommand, onEditRegenerate, editAction,
   restoreCommand, lastActionText, disabled,
 }) {
   const { state, dispatch } = useGame();
@@ -15,8 +15,6 @@ function useComposer({
   const [picker, setPicker] = useState(null); // 'spells' | 'skills' | null
   const [editingAction, setEditingAction] = useState(false);
   const inputRef = useRef(null);
-  const historyRef = useRef([]);
-  const histIdxRef = useRef(-1);
   const recognitionRef = useRef(null);
   const returnFocusRef = useRef(false);
 
@@ -54,9 +52,6 @@ function useComposer({
   const submit = useCallback((cmd) => {
     const trimmed = cmd?.trim();
     if (!trimmed) return;
-    historyRef.current.push(trimmed);
-    if (historyRef.current.length > 100) historyRef.current.shift();
-    histIdxRef.current = historyRef.current.length;
     setInput('');
     setSlashMode(false);
     setSlashIdx(0);
@@ -285,16 +280,6 @@ function useComposer({
   }, [submit, dispatch]);
 
   const handleKey = (e) => {
-    if (e.ctrlKey && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      dispatch('SET_MODAL', 'save');
-      return;
-    }
-    if (e.key === 'Escape' && !slashMode) {
-      if (!input) setEditingAction(false);
-      e.currentTarget.blur();
-      return;
-    }
     if (slashMode) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -333,27 +318,6 @@ function useComposer({
 
     if (e.key === 'Enter') {
       return submit(input);
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (histIdxRef.current > 0) {
-        histIdxRef.current--;
-        setInput(historyRef.current[histIdxRef.current]);
-      }
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (histIdxRef.current < historyRef.current.length - 1) {
-        histIdxRef.current++;
-        setInput(historyRef.current[histIdxRef.current]);
-      } else {
-        histIdxRef.current = historyRef.current.length;
-        setInput('');
-      }
-    }
-    if (e.ctrlKey && e.key === 'z') {
-      e.preventDefault();
-      if (onUndo && canUndo) onUndo();
     }
   };
 
