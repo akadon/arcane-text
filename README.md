@@ -30,6 +30,8 @@ npm install
 npm run dev        # Starts Vite + local gateway at http://localhost:5173/
 ```
 
+On Windows, double-clicking `start.bat` automatically starts local ComfyUI (if installed at `C:\ComfyUI` and not already listening on `127.0.0.1:8188`), starts the optional local GLiNER2.5 CPU sidecar (if installed), and launches Arcane Text in your browser.
+
 You can immediately play the offline guided proof adventure (*The Missing Dock Clerk's Cylinder*) or explore the full UI, Atlas, Character Creation, and Gamemaster tools with zero external credentials.
 
 ### 2. Optional Hosted AI Narration & Specialist Council

@@ -52,6 +52,13 @@ export default function GameScreen() {
   const [duelDramaBoost, setDuelDramaBoost] = useState(false);
   const [viewingHistoricalPage, setViewingHistoricalPage] = useState(false);
   const viewingHistoricalPageRef = useRef(false);
+  const [rawStagedAction, setRawStagedAction] = useState(null);
+  const stagedAction = (!viewingHistoricalPage && rawStagedAction && rawStagedAction.turn === state.turn) ? rawStagedAction : null;
+  const setStagedAction = (next) => {
+    if (!next) { setRawStagedAction(null); return; }
+    setRawStagedAction({ ...next, turn: stateRef.current?.turn ?? state.turn });
+  };
+  const stagedActionRef = useRef(null);
   const [jumpToLatestSignal, setJumpToLatestSignal] = useState(0);
   const isGmMode = state.roleMode === 'gm';
   const [gmInput, setGmInput] = useState('');
@@ -98,6 +105,10 @@ export default function GameScreen() {
     viewingHistoricalPageRef.current = viewingHistoricalPage;
   }, [viewingHistoricalPage]);
 
+  useEffect(() => {
+    stagedActionRef.current = stagedAction;
+  }, [stagedAction]);
+
   const images = useImageOrchestrator({
     state,
     dispatch,
@@ -135,7 +146,7 @@ export default function GameScreen() {
     stateRef, images, checkAchievement,
   });
 
-  useShortcuts({ ...panels, state, dispatch, bargainArmedRef, viewingHistoricalPageRef, stateRef });
+  useShortcuts({ ...panels, state, dispatch, bargainArmedRef, viewingHistoricalPageRef, stateRef, stagedActionRef, setStagedAction });
 
   const { handleStop, handleSpellCast, handleItemUse } = useTurnActions({
     dispatch, stream, setRestoreCommand, setTurnNotice, streamRef,
@@ -181,12 +192,25 @@ export default function GameScreen() {
         <HudCorner />
         <div ref={gridRef} className={`mmo-grid ${showMap ? 'with-map' : 'book-layout'} ${layout === 'focus' ? 'focus-layout' : ''}`}>
           <nav className="mobile-nav" aria-label="Adventure">
-            <button onClick={() => jumpTo('.mmo-chat-pane')}>Story</button>
-            <button onClick={() => jumpTo('.action-choices')}>Act</button>
-            <button onClick={() => jumpTo('.mmo-sidebar')}>Hero</button>
-            <button onClick={() => openPanel('chronicle')}>Journal</button>
-            <button onClick={() => jumpTo('.mmo-map-pane')}>Map</button>
-            <button onClick={() => dispatch('SET_MODAL', 'save')}>Save</button>
+            <button type="button" onClick={() => jumpTo('.mmo-chat-pane')}>Story</button>
+            <button type="button" onClick={() => jumpTo('.action-choices')}>Act</button>
+            <button
+              type="button"
+              className="mobile-write-btn"
+              onClick={() => {
+                const el = document.querySelector('.command-input');
+                if (el) {
+                  el.scrollIntoView({ block: 'nearest' });
+                  el.focus();
+                }
+              }}
+            >
+              Write
+            </button>
+            <button type="button" onClick={() => jumpTo('.mmo-sidebar')}>Hero</button>
+            <button type="button" onClick={() => openPanel('chronicle')}>Journal</button>
+            <button type="button" onClick={() => jumpTo('.mmo-map-pane')}>Map</button>
+            <button type="button" onClick={() => dispatch('SET_MODAL', 'save')}>Save</button>
           </nav>
           <MmoSidebar openPanel={openPanel} artStatus={images.artStatus} onCancelArt={images.cancelArt} onRetryArt={images.repaintPortrait} />
 
@@ -245,6 +269,8 @@ export default function GameScreen() {
               disabled={state.loading}
               rollDetails={rollDetails}
               bargainArmed={bargainArmed}
+              stagedAction={stagedAction}
+              setStagedAction={setStagedAction}
               viewingHistoricalPage={viewingHistoricalPage}
               onJumpToLatest={() => setJumpToLatestSignal(s => s + 1)}
               onToggleBargain={(nextVal) => {
@@ -302,6 +328,8 @@ export default function GameScreen() {
               disabled={state.loading}
               onStop={handleStop}
               isLoading={state.loading}
+              stagedAction={stagedAction}
+              setStagedAction={setStagedAction}
             />
             </>
             )}

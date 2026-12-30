@@ -2,11 +2,22 @@ import { COMFY_BASE, DEFAULT_NOVA_CHECKPOINT, DEFAULT_SDXL_VAE, DEFAULT_UPSCALE_
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-export async function isComfyReachable() {
+let cachedReachable = null;
+let cachedReachableAt = 0;
+
+export async function isComfyReachable({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && cachedReachable !== null && now - cachedReachableAt < 6000) {
+    return cachedReachable;
+  }
   try {
     const res = await fetch(`${COMFY_BASE}/queue`, { signal: AbortSignal.timeout(3000) });
-    return res.ok;
+    cachedReachable = Boolean(res.ok);
+    cachedReachableAt = Date.now();
+    return cachedReachable;
   } catch {
+    cachedReachable = false;
+    cachedReachableAt = Date.now();
     return false;
   }
 }
@@ -25,6 +36,7 @@ export async function interruptComfy() {
 
 export async function listComfyModels() {
   const out = { checkpoints: [DEFAULT_NOVA_CHECKPOINT], loras: [], vaes: [DEFAULT_SDXL_VAE], upscalers: [DEFAULT_UPSCALE_MODEL] };
+  if (!(await isComfyReachable())) return out;
   try {
     const [ckptRes, loraRes, vaeRes, upscaleRes] = await Promise.all([
       fetch(`${COMFY_BASE}/object_info/CheckpointLoaderSimple`, { signal: AbortSignal.timeout(3000) }).catch(() => null),

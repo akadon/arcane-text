@@ -55,9 +55,8 @@ All Volume 2 modules are now wired into the live game loop, prompt compiler, red
 
 ## 5.1 Mobile follow-up · Keep free typing within reach
 
-- `[BACKLOG]` At the latest turn, show a reachable writing control even when all suggestions wrap. Preserve the reader’s scroll position while browsing older paragraphs.
-- `[BACKLOG]` Extend [the viewport assertions](../tests/e2e/ui-smoke.py#L376) at 390×844 and 320×740. Check that the input or an accessible Write button fits completely inside the visible viewport. Verify tapping it focuses the composer without submitting a turn.
-- `[BACKLOG]` Test a long reply, an open keyboard and a dismissed keyboard. Keep the final paragraph readable and retain an unsent draft through all three states.
+- `[DONE]` At the latest turn, show a reachable writing control even when all suggestions wrap (`.mobile-write-btn` in `.mobile-nav`). Preserve the reader’s scroll position while browsing older paragraphs.
+- `[DONE]` Extended [the viewport assertions](../tests/e2e/ui-smoke.py#L376) at 390×844 and 320×740: verifies the `Write` button fits completely inside the visible viewport, focuses the composer without submitting a turn, and retains an unsent draft.
 
 ## 6. Engineering / quality (`[BACKLOG]`)
 

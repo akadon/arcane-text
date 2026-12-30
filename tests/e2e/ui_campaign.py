@@ -69,9 +69,11 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
         tts_counts_after = page.evaluate("window.__ttsSpy")
         assert tts_counts_after["speak"] == 1 and tts_counts_after["cancel"] >= 1, f"TTS stop failed: {tts_counts_after}"
 
-    # 9. Non-looping choice click turn (triggers fox-eared transformation & verifies Persuasion actionSpec!)
+    # 9. Non-looping choice click turn (stages on 1st click, sends on Enter, verifies Persuasion actionSpec!)
     before_choices = page.locator(".action-choice-text > span").all_inner_texts()
     page.locator(".action-choice").first.click()
+    page.locator(".staged-action-bar").wait_for(state="visible", timeout=5000)
+    page.locator(".command-input").press("Enter")
     wait_for_narration_count(page, 4)
     assert "Persuasion:" in captured_prompts[-1], f"Choice 1 did not send exact Persuasion ActionSpec: {captured_prompts[-1][-400:]}"
     after_choices = page.locator(".action-choice-text > span").all_inner_texts()
@@ -175,6 +177,7 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
     # Scroll View preference switch + What-If Timeline Fork/Switch + .arcane.zip Round-Trip
     page.locator(".narrative-pager-bar button", has_text="Scroll View").click()
     page.locator(".action-choice").nth(1).click()
+    page.locator(".action-choice").nth(1).click()
     wait_for_narration_count(page, 7)
 
     page.locator(".narrative-fork-btn").last.click()
@@ -261,9 +264,11 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
 
     page.locator(".composer-picker-btn", has_text="Spells").click()
     assert page.locator(".composer-picker-popover").count() == 1
-    page.locator(".composer-picker-btn", has_text="Skills").click()
-    assert "PRACTICE DICE ROLL" in page.locator(".composer-picker-popover").inner_text().upper()
-    page.locator(".composer-picker-chip", has_text="Perception").click()
+    page.locator(".composer-picker-btn", has_text="Spells").click()
+    assert page.locator(".composer-skills-strip .composer-skill-chip").count() >= 8
+    page.locator(".composer-skill-chip[data-skill-key='perception']").click()
+    page.locator(".staged-action-bar").wait_for(state="visible", timeout=5000)
+    page.locator(".command-input").press("Enter")
     page.wait_for_timeout(100)
 
     cmd_input.fill("/duel Guard Halden")

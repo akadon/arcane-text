@@ -3,23 +3,36 @@ import { useComposer } from '../presenters/composer/useComposer.js';
 import { getSpell, canCastSpell } from '../../engine/rules/spellbook';
 import { classifyThreeLaneIntent } from '../../engine/turn/intent-router.js';
 import SlashCommandPalette from './SlashCommandPalette.jsx';
-import { AttitudePill } from './AttitudePill.jsx';
 
 const LANE_CYCLE = ['auto', 'act', 'chat', 'ooc'];
 const LANE_LABELS = { auto: 'Auto', act: 'Act', chat: 'Chat', ooc: 'OOC' };
+const CORE_SKILL_KEYS = new Set([
+  'perception', 'investigation', 'insight', 'persuasion',
+  'stealth', 'athletics', 'arcana', 'survival',
+]);
 
-export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, restoreCommand, lastActionText, disabled, onStop, isLoading }) {
+export default function CommandInput({
+  onCommand, onUndo, canUndo, onEditRegenerate, editAction,
+  restoreCommand, lastActionText, disabled, onStop, isLoading,
+  stagedAction = null, setStagedAction = null,
+}) {
   const [laneOverride, setLaneOverride] = useState('auto');
+  const [showAllSkills, setShowAllSkills] = useState(false);
   const {
-    state, dispatch, input, slashMode, slashIdx, picker,
+    state, input, slashMode, slashIdx, picker,
     setPicker, editingAction, inputRef, returnFocusRef, voiceSupported,
     isListening, voiceText, submit, startListening,
     stopListening, handleSlashSelect, handleKey, handleChange, preparedSpells,
     skillList,
   } = useComposer({
     onCommand, onUndo, canUndo, onEditRegenerate, editAction,
-    restoreCommand, lastActionText, disabled,
+    restoreCommand, lastActionText, disabled, stagedAction, setStagedAction,
   });
+
+  const visibleSkills = useMemo(
+    () => (showAllSkills ? skillList : skillList.filter(sk => CORE_SKILL_KEYS.has(sk.key))),
+    [showAllSkills, skillList],
+  );
 
   const detectedLane = useMemo(() => {
     if (!input.trim()) return laneOverride === 'auto' ? 'auto' : laneOverride;
@@ -28,6 +41,10 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
   }, [input, laneOverride, state]);
 
   const submitWithLane = (text) => {
+    if (stagedAction) {
+      submit(text);
+      return;
+    }
     const trimmed = String(text || '').trim();
     if (!trimmed) return;
     if (laneOverride === 'ooc' && !/^(?:\/|\(\s*ooc\s*:|\(\()/i.test(trimmed)) {
@@ -37,34 +54,79 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
     submit(trimmed);
   };
 
+  const handleSkillClick = (sk) => {
+    if (disabled) return;
+    if (stagedAction?.kind === 'skill' && stagedAction.key === sk.key) {
+      submit(input);
+      return;
+    }
+    if (setStagedAction) {
+      setStagedAction({ kind: 'skill', key: sk.key, name: sk.name, mod: sk.mod });
+      inputRef.current?.focus();
+    } else {
+      submit(`check ${sk.key}`);
+    }
+  };
+
+  const placeholderText = disabled
+    ? '...'
+    : isListening
+      ? 'Listening...'
+      : editingAction
+        ? 'Edit your action...'
+        : slashMode
+          ? 'Search commands...'
+          : stagedAction?.kind === 'choice'
+            ? 'Press Enter to send as-is, or add your own thought…'
+            : stagedAction?.kind === 'skill'
+              ? `Press Enter to roll ${stagedAction.name}, or describe what you do…`
+              : 'What do you do?';
+
   return (
     <div className="command-area">
       <div className="composer-pickers">
-        {preparedSpells.length > 0 && (
+        <div className="composer-skills-strip" role="group" aria-label="Always-visible skills">
+          {preparedSpells.length > 0 && (
+            <button
+              type="button"
+              className={`composer-picker-btn ${picker === 'spells' ? 'active' : ''}`}
+              disabled={disabled}
+              onClick={() => setPicker(p => (p === 'spells' ? null : 'spells'))}
+              title="Quick-cast prepared spells directly in chat"
+            >
+              ✨ Spells ({preparedSpells.length})
+            </button>
+          )}
+          {visibleSkills.map(sk => {
+            const isStaged = stagedAction?.kind === 'skill' && stagedAction.key === sk.key;
+            return (
+              <button
+                key={sk.key}
+                type="button"
+                data-skill-key={sk.key}
+                className={`composer-skill-chip${isStaged ? ' staged' : ''}`}
+                aria-pressed={isStaged ? 'true' : undefined}
+                disabled={disabled}
+                onClick={() => handleSkillClick(sk)}
+                title={isStaged
+                  ? `Click again or press Enter to roll ${sk.name}`
+                  : `Stage ${sk.name} (${sk.mod >= 0 ? `+${sk.mod}` : sk.mod}) — send as-is or add your own action`}
+              >
+                <span>{sk.name}</span>
+                <small>{sk.mod >= 0 ? `+${sk.mod}` : sk.mod}</small>
+              </button>
+            );
+          })}
           <button
             type="button"
-            className={`composer-picker-btn ${picker === 'spells' ? 'active' : ''}`}
+            className="composer-picker-btn composer-skills-more"
             disabled={disabled}
-            onClick={() => setPicker(p => (p === 'spells' ? null : 'spells'))}
-            title="Quick-cast prepared spells directly in chat"
+            onClick={() => setShowAllSkills(v => !v)}
+            title={showAllSkills ? 'Show core skills' : 'Show all 18 D&D skills'}
           >
-            ✨ Spells ({preparedSpells.length})
+            {showAllSkills ? 'Less ▴' : 'All ▾'}
           </button>
-        )}
-        <button
-          type="button"
-          className={`composer-picker-btn ${picker === 'skills' ? 'active' : ''}`}
-          disabled={disabled}
-          onClick={() => setPicker(p => (p === 'skills' ? null : 'skills'))}
-          title="Quick-roll a D&D skill check"
-        >
-          🎲 Skills
-        </button>
-        <AttitudePill
-          value={state.attitude || 'distanced'}
-          onChange={(next) => dispatch('SET_ATTITUDE', next)}
-          disabled={disabled}
-        />
+        </div>
 
         {picker === 'spells' && (
           <div className="composer-picker-popover" role="dialog" aria-label="Quick spell picker">
@@ -97,29 +159,54 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
             </div>
           </div>
         )}
-
-        {picker === 'skills' && (
-          <div className="composer-picker-popover" role="dialog" aria-label="Quick skill picker">
-            <div className="picker-head-note">Practice Dice Roll (tests odds locally — does not spend your turn)</div>
-            <div className="composer-picker-grid">
-              {skillList.map(sk => (
-                <button
-                  key={sk.key}
-                  type="button"
-                  className="composer-picker-chip"
-                  onClick={() => {
-                    setPicker(null);
-                    submit(`check ${sk.key}`);
-                  }}
-                >
-                  <span>{sk.name}</span>
-                  <small>{sk.mod >= 0 ? `+${sk.mod}` : sk.mod}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
+
+      {stagedAction && (
+        <div className="staged-action-bar" role="status" aria-live="polite">
+          <div className="staged-action-info">
+            {stagedAction.kind === 'choice' ? (
+              <>
+                <kbd className="staged-action-key">{stagedAction.index + 1}</kbd>
+                <strong className="staged-action-label">{stagedAction.label}</strong>
+                {(stagedAction.odds || stagedAction.dc) && (
+                  <span className="staged-action-meta">
+                    {stagedAction.odds}{stagedAction.dc ? ` · DC ${stagedAction.dc}` : ''}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="staged-action-key">🎲</span>
+                <strong className="staged-action-label">
+                  {stagedAction.name} ({stagedAction.mod >= 0 ? `+${stagedAction.mod}` : stagedAction.mod})
+                </strong>
+                <span className="staged-action-meta">
+                  {input.trim() ? 'Rolls with your action' : 'Quick roll · or add text'}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="staged-action-controls">
+            <button
+              type="button"
+              className="staged-send-btn"
+              disabled={disabled}
+              onClick={() => submitWithLane(input)}
+            >
+              {input.trim() ? 'Send with note ↵' : stagedAction.kind === 'skill' ? 'Roll ↵' : 'Send ↵'}
+            </button>
+            <button
+              type="button"
+              className="staged-cancel-btn"
+              onClick={() => setStagedAction?.(null)}
+              title="Clear staged action (Esc)"
+              aria-label="Clear staged action"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {slashMode && (
         <SlashCommandPalette
@@ -169,7 +256,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
           onKeyDown={handleKey}
           onBlur={() => { if (!disabled) returnFocusRef.current = false; }}
           disabled={disabled}
-          placeholder={disabled ? '...' : isListening ? 'Listening...' : editingAction ? 'Edit your action...' : slashMode ? 'Search commands...' : 'What do you do?'}
+          placeholder={placeholderText}
           aria-label="Command input"
         />
         {isLoading ? (
@@ -185,7 +272,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
           <button
             className="btn-submit"
             onClick={() => submitWithLane(input)}
-            disabled={disabled || !input.trim()}
+            disabled={disabled || (!input.trim() && !stagedAction)}
             title={/^\/info(?:\s|$)/i.test(input.trim()) ? 'Time paused · Read-only' : 'Submit command'}
             aria-label={/^\/info(?:\s|$)/i.test(input.trim()) ? 'Ask info (time paused)' : 'Submit command'}
           >

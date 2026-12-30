@@ -42,7 +42,7 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const curses = (state.curses || []).filter(c => !c.removed);
   const form = String(character.form || '').trim();
   const transformedForm = form && !/^(human|original|normal|true|mortal)$/i.test(form) ? form : '';
-  const topClock = (state.worldClocks || []).find(c => c.progress > 0 && c.progress < c.max) || (state.worldClocks || [])[0] || null;
+  const activeQuests = (state.quests?.active || []).filter(Boolean);
   const realm = translateRealmContext(state);
   const showCredits = realm.realmId === 'scifi' || (state.credits || 0) > 0;
 
@@ -207,15 +207,31 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         </div>
       </details>
 
-      {topClock && (
-        <button type="button" className="mmo-clock-pulse" onClick={() => openPanel('chronicle')}>
-          <div className="mmo-clock-head">
-            <span>⏳ {topClock.name}</span>
-            <b>{topClock.progress}/{topClock.max}</b>
+      {activeQuests.length > 0 && (
+        <div className="mmo-quests-card" aria-label="Active quests">
+          <div className="mmo-quests-head">
+            <span>📜 Active Quests</span>
+            <b>{activeQuests.length}</b>
           </div>
-          <div className="mmo-clock-bar"><i style={{ width: `${Math.min(100, (topClock.progress / Math.max(1, topClock.max)) * 100)}%` }} /></div>
-          <small>{topClock.location}</small>
-        </button>
+          {activeQuests.slice(0, 4).map((q, idx) => {
+            const nextObj = Array.isArray(q.objectives)
+              ? (q.objectives.find(o => o && !o.done)?.text || q.objectives[0]?.text || '')
+              : '';
+            const detail = nextObj || q.description || q.location || '';
+            return (
+              <button
+                key={q.id || q.title || idx}
+                type="button"
+                className="mmo-quest-item"
+                onClick={() => openPanel('chronicle')}
+                title={detail || q.title || q.name}
+              >
+                <strong>{q.title || q.name || 'Accepted Quest'}</strong>
+                {detail && <small>{detail}</small>}
+              </button>
+            );
+          })}
+        </div>
       )}
 
       {state.storyShift && (

@@ -15,6 +15,8 @@ export default function ActionChoices({
   rollDetails,
   bargainArmed: controlledBargain,
   onToggleBargain,
+  stagedAction = null,
+  setStagedAction = null,
   viewingHistoricalPage = false,
   onJumpToLatest,
 }) {
@@ -42,7 +44,7 @@ export default function ActionChoices({
   const dc = Number(rollDetails?.dc);
   const result = rollDetails?.result || (rollDetails?.success === true ? 'success' : rollDetails?.success === false ? 'failure' : '');
 
-  const handleChoose = (choice) => {
+  const handleChoose = (choice, idx) => {
     if (viewingHistoricalPage) return;
     const opts = {
       fromChoice: true,
@@ -50,6 +52,23 @@ export default function ActionChoices({
       actionSpec: choice,
       ...(bargainArmed ? { bargain: true } : {}),
     };
+    const isAlreadyStaged = stagedAction?.kind === 'choice' && stagedAction.index === idx;
+    if (setStagedAction && !isAlreadyStaged) {
+      const odds = choice.oddsLabel || getChoiceOddsLabel(choice, state) || 'Free';
+      setStagedAction({
+        kind: 'choice',
+        index: idx,
+        label: choice.label,
+        command: choice.command,
+        skill: choice.skill || choice.check || '',
+        dc: choice.dc || null,
+        odds,
+        options: opts,
+      });
+      window.dispatchEvent(new CustomEvent('arcane-focus-composer'));
+      return;
+    }
+    if (setStagedAction) setStagedAction(null);
     if (bargainArmed) {
       if (controlledBargain === undefined) setLocalBargain(false);
       else if (onToggleBargain) onToggleBargain(false);
@@ -97,7 +116,7 @@ export default function ActionChoices({
           </button>
         </div>
         </details>
-        <small>Choose a move or type your own</small>
+        <small>Click or press 1–3 to stage, add thoughts, or send</small>
       </div>
       {rollDetails && (
         <div className="action-choice-roll" role="status">
@@ -124,15 +143,17 @@ export default function ActionChoices({
         {choices.map((choice, idx) => {
           const odds = choice.oddsLabel || getChoiceOddsLabel(choice, state);
           const posEff = choice.position ? { position: choice.position, effect: choice.effect } : derivePositionAndEffect(choice.command, state);
+          const isStaged = stagedAction?.kind === 'choice' && stagedAction.index === idx;
           return (
             <button
               key={choice.id || choice.command}
               data-action-id={choice.id || ''}
               data-action-skill={choice.skill || choice.check || ''}
-              className="action-choice"
+              className={`action-choice${isStaged ? ' staged' : ''}`}
+              aria-pressed={isStaged ? 'true' : undefined}
               disabled={disabled}
-              onClick={() => handleChoose(choice)}
-              title={`${choice.command} (${posEff.position} · ${posEff.effect})`}
+              onClick={() => handleChoose(choice, idx)}
+              title={`${choice.command} (${posEff.position} · ${posEff.effect})${isStaged ? ' — Click again or press Enter to send' : ' — Click to stage or add thoughts'}`}
             >
               <kbd className="action-choice-key">{idx + 1}</kbd>
               <span className="action-choice-text">

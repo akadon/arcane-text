@@ -16,6 +16,12 @@ const comfyProxy = {
       proxy.on('proxyReq', (proxyReq) => {
         proxyReq.setHeader('Origin', 'http://127.0.0.1:8188');
       });
+      proxy.on('error', (_err, _req, res) => {
+        if (res && typeof res.writeHead === 'function' && !res.headersSent) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ offline: true }));
+        }
+      });
     },
   },
 };

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { getEngineHealthSnapshot } from '../../media/comfy/comfyui';
 import { getComfySettings } from '../../media/prompts/media';
@@ -12,17 +12,39 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
   const [health, setHealth] = useState(null);
   const [showHealth, setShowHealth] = useState(false);
 
+  const lastProbeAtRef = useRef(0);
+
   const probe = useCallback(async (isActive = () => true) => {
+    lastProbeAtRef.current = Date.now();
     const snap = await getEngineHealthSnapshot();
     if (isActive()) setHealth(snap);
+    return snap;
   }, []);
 
   useEffect(() => {
     if (!diagnostics) return;
     let active = true;
-    const initTimer = setTimeout(() => probe(() => active), 0);
-    const timer = setInterval(() => probe(() => active), 25000);
-    return () => { active = false; clearTimeout(initTimer); clearInterval(timer); };
+    let timer = null;
+    const scheduleNext = (comfyOnline) => {
+      if (!active) return;
+      clearTimeout(timer);
+      timer = setTimeout(runPoll, comfyOnline ? 45000 : 120000);
+    };
+    const runPoll = async () => {
+      const snap = await probe(() => active);
+      scheduleNext(Boolean(snap?.comfyOnline));
+    };
+    const onFocus = () => {
+      if (Date.now() - lastProbeAtRef.current >= 10000) runPoll();
+    };
+    const initTimer = setTimeout(runPoll, 0);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      clearTimeout(initTimer);
+      clearTimeout(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [diagnostics, probe]);
 
   const healthTier = !health ? 'checking' : !health.configured ? 'offline' : health.comfyOnline ? 'ready' : 'partial';
@@ -57,7 +79,11 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
           <button
             type="button"
             className={`topbar-health-pill ${healthTier}`}
-            onClick={() => setShowHealth(v => !v)}
+            onClick={() => setShowHealth(v => {
+              const next = !v;
+              if (next && Date.now() - lastProbeAtRef.current >= 6000) probe();
+              return next;
+            })}
             title="Check narration settings and local art"
             aria-expanded={showHealth}
           >

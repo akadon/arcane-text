@@ -21,6 +21,8 @@
   --map-roof: #946b4b;
   --map-scifi-fill: #102736;
   --map-label: #dbe0c6;
+  --map-grid: rgba(232, 206, 152, 0.06);
+  --map-contour: rgba(232, 206, 152, 0.13);
 }
 :root[data-theme="light"] {
   --map-land: #dfd5be;
@@ -44,6 +46,8 @@
   --map-roof: #b47d54;
   --map-scifi-fill: #cfe4ec;
   --map-label: #3a3428;
+  --map-grid: rgba(110, 90, 58, 0.08);
+  --map-contour: rgba(110, 90, 58, 0.16);
 }
 .context-map { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .context-map-head {
@@ -101,7 +105,8 @@
 :root[data-theme="light"] .map-cave-bg { fill: #ddd7c8; }
 
 .context-map-poi { font-size: 10px; }
-.map-player-ring { fill: rgba(232, 192, 118, 0.22); stroke: var(--gold-bright); stroke-width: 2; }
+.map-player-outer { fill: none; stroke: rgba(232, 192, 118, 0.34); stroke-width: 1; stroke-dasharray: 3 3; }
+.map-player-ring { fill: rgba(232, 192, 118, 0.22); stroke: var(--gold-bright); stroke-width: 2; animation: none; }
 .map-player-dot { fill: var(--gold-bright); stroke: #10161f; stroke-width: 1.5; }
 .context-map-player { cursor: pointer; }
 .context-map-player text {
@@ -113,8 +118,21 @@
 .map-compass-needle { fill: var(--gold-bright); }
 .map-compass-label { fill: var(--gold-bright); font-size: 7.5px; font-weight: 800; text-anchor: middle; }
 
-.map-route-line { stroke: rgba(232, 206, 152, 0.45); stroke-width: 1.8; stroke-dasharray: 4 3; }
-.map-route-line.active { stroke: #f2ca78; stroke-width: 2.4; stroke-dasharray: none; }
+.map-route-line { stroke: rgba(232, 206, 152, 0.44); stroke-width: 1.8; stroke-dasharray: 4 3; stroke-linecap: round; }
+.map-route-line.active { stroke: #f2ca78; stroke-width: 2.5; stroke-dasharray: none; }
+.map-route-line.scifi { stroke: rgba(92, 214, 255, 0.62); }
+.map-route-line.scifi.active { stroke: #5cd6ff; stroke-width: 2.5; stroke-dasharray: none; }
+.map-route-line.rumored { stroke-dasharray: 3 5; stroke-opacity: 0.6; }
+.map-quest-dot { fill: #fbbf24; stroke: #10161f; stroke-width: 1.1; }
+.map-npc-dot { fill: #a78bfa; stroke: #10161f; stroke-width: 1; }
+.map-filter-pills { display: inline-flex; gap: 4px; flex: 1; justify-content: center; }
+.map-filter-pill {
+  padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--bg2); color: var(--text2); font-size: 10.5px; cursor: pointer;
+}
+.map-filter-pill:hover,
+.map-filter-pill.active { border-color: var(--border-gold); color: var(--gold-bright); background: var(--illuminated); }
+.map-pin-quests { display: flex; flex-wrap: wrap; gap: 6px; color: var(--gold-bright); font-size: 11px; font-weight: 600; }
 .map-node-pin { cursor: pointer; }
 .map-node-circle { fill: #16202b; stroke: #e6bc72; stroke-width: 1.8; }
 .map-node-pin.rumored .map-node-circle { stroke-dasharray: 3 2; stroke: #c9a968; fill: rgba(22, 32, 43, 0.88); }

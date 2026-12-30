@@ -9,6 +9,7 @@ function useAtlas() {
   const worldMapArtSrc = useMediaSrc(state.worldMapArt);
   const [wide, setWide] = useState(isWideViewport);
   const [mapMode, setMapMode] = useState('atlas');
+  const [pinFilter, setPinFilter] = useState('all');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedName, setSelectedName] = useState(null);
@@ -42,11 +43,71 @@ function useAtlas() {
 
   const npcsAtSelected = useMemo(() => {
     if (!selectedNode) return [];
-    return Object.entries(state.npcMemory || {})
-      .filter(([, mem]) => mem?.location && mem.location.toLowerCase() === selectedNode.name.toLowerCase())
-      .map(([name]) => name)
-      .slice(0, 4);
-  }, [selectedNode, state.npcMemory]);
+    const target = selectedNode.name.toLowerCase();
+    const names = new Set();
+    for (const [name, mem] of Object.entries(state.npcMemory || {})) {
+      if (mem?.location && mem.location.toLowerCase() === target) names.add(name);
+    }
+    for (const [name, sched] of Object.entries(state.npcSchedules || {})) {
+      const slotLoc = sched?.[state.timeOfDay || 'morning'] || sched?.currentLocation;
+      if (typeof slotLoc === 'string' && slotLoc.toLowerCase() === target) names.add(name);
+    }
+    return [...names].slice(0, 6);
+  }, [selectedNode, state.npcMemory, state.npcSchedules, state.timeOfDay]);
+
+  const npcsByLocation = useMemo(() => {
+    const locs = new Set();
+    for (const mem of Object.values(state.npcMemory || {})) {
+      if (mem?.location) locs.add(mem.location.toLowerCase());
+    }
+    return locs;
+  }, [state.npcMemory]);
+
+  const questsByLocation = useMemo(() => {
+    const map = new Map();
+    for (const q of (state.quests?.active || [])) {
+      if (!q) continue;
+      const loc = String(q.location || '').trim().toLowerCase();
+      if (loc) {
+        if (!map.has(loc)) map.set(loc, []);
+        map.get(loc).push(q);
+      }
+    }
+    return map;
+  }, [state.quests?.active]);
+
+  const questsAtSelected = useMemo(() => {
+    if (!selectedNode) return [];
+    const target = selectedNode.name.toLowerCase();
+    return (state.quests?.active || []).filter(q => {
+      if (!q) return false;
+      const loc = String(q.location || '').toLowerCase();
+      const desc = String(q.description || '').toLowerCase();
+      return loc === target || desc.includes(target);
+    });
+  }, [selectedNode, state.quests?.active]);
+
+  const filteredNodes = useMemo(() => {
+    if (pinFilter === 'all') return projected.nodes;
+    return projected.nodes.filter(n => {
+      if (n.name === location) return true;
+      if (pinFilter === 'nearby') return connectedSet.has(n.name);
+      if (pinFilter === 'rumored') return n.status === 'rumored';
+      return true;
+    });
+  }, [projected.nodes, pinFilter, location, connectedSet]);
+
+  const buildRoutePath = (edge) => {
+    const mx = (edge.x1 + edge.x2) / 2;
+    const my = (edge.y1 + edge.y2) / 2;
+    const dx = edge.x2 - edge.x1;
+    const dy = edge.y2 - edge.y1;
+    const dist = Math.hypot(dx, dy) || 1;
+    const bend = Math.min(22, dist * 0.14);
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    return `M ${edge.x1} ${edge.y1} Q ${(mx + nx * bend).toFixed(1)} ${(my + ny * bend).toFixed(1)} ${edge.x2} ${edge.y2}`;
+  };
 
   const clocksByLocation = useMemo(() => {
     const active = new Set();
@@ -222,13 +283,13 @@ function useAtlas() {
 
   return {
   state, dispatch, worldMapArtSrc, wide, mapMode,
-  setMapMode, zoom, setZoom, pan, setSelectedName,
+  setMapMode, pinFilter, setPinFilter, zoom, setZoom, pan, setSelectedName,
   svgRef, dragRef, height, location, currentNodeMeta,
-  kind, graph, projected, connectedSet, selectedNode,
-  npcsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
+  kind, graph, projected, filteredNodes, connectedSet, selectedNode,
+  npcsAtSelected, npcsByLocation, questsByLocation, questsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
   chartedCount, rumoredCount, bearing, playerX, playerY,
   labels, neighbors, resetView, centerOnPlayer, camTx,
-  camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode,
+  camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode, buildRoutePath,
 };
 }
 

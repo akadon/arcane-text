@@ -7,13 +7,13 @@ import { quoteTravelRoutes } from '../../engine/world/route-quote.js';
 function ContextMap({ expanded = false, onPaintWorldMap }) {
   const {
     state, dispatch, worldMapArtSrc, wide, mapMode,
-    setMapMode, zoom, setZoom, pan, setSelectedName,
+    setMapMode, pinFilter, setPinFilter, zoom, setZoom, pan, setSelectedName,
     svgRef, dragRef, height, location, currentNodeMeta,
-    kind, graph, projected, connectedSet, selectedNode,
-    npcsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
+    kind, graph, projected, filteredNodes, connectedSet, selectedNode,
+    npcsAtSelected, npcsByLocation, questsByLocation, questsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
     chartedCount, rumoredCount, bearing, playerX, playerY,
     labels, resetView, centerOnPlayer, camTx,
-    camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode,
+    camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode, buildRoutePath,
   } = useAtlas();
 
   return (
@@ -75,12 +75,21 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
               )}
             </div>
             <div className="local-zone-lanes">
-              {['near', 'mid', 'far'].map((lane) => {
+              {[
+                { key: 'near', title: 'Engaged · Near' },
+                { key: 'mid', title: 'Skirmish · Mid' },
+                { key: 'far', title: 'Far · Distant' },
+              ].map(({ key: lane, title: laneTitle }) => {
                 const chem = state.zoneChemistry?.[lane] || null;
                 const activeEnemies = (state.combat?.enemies || []).filter(e => !e.defeated && e.hp > 0);
+                const zoneEnemies = lane === 'mid'
+                  ? activeEnemies.filter(e => !e.zone || e.zone === 'near' || e.zone === 'mid')
+                  : lane === 'far'
+                    ? activeEnemies.filter(e => e.zone === 'far' || e.zone === 'distant')
+                    : activeEnemies.filter(e => e.zone === 'engaged');
                 return (
                   <div key={lane} className={`local-zone-card ${lane === 'near' ? 'active' : ''}`}>
-                    <span className="local-zone-title">{lane} Zone</span>
+                    <span className="local-zone-title">{laneTitle}</span>
                     {lane === 'near' && (
                       <>
                         <span className="local-token-chip hero">★ {state.character?.name || 'You'} ({state.character?.hp}/{state.character?.maxHp})</span>
@@ -89,8 +98,8 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
                         ))}
                       </>
                     )}
-                    {lane === 'mid' && activeEnemies.map(foe => (
-                      <span key={foe.id || foe.name} className="local-token-chip enemy">
+                    {zoneEnemies.map(foe => (
+                      <span key={foe.id || foe.name} className="local-token-chip enemy" title={foe.intent || foe.nextAction || ''}>
                         ⚔ {foe.name} ({foe.hp}/{foe.maxHp}){foe.morale && foe.morale !== 'steady' ? ` · ${foe.morale}` : ''}
                       </span>
                     ))}
@@ -142,32 +151,40 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
           <Realm nodes={projected.nodes} scale={projected.scale || 1} height={height} />
           {worldMapArtSrc && <image href={worldMapArtSrc} x="0" y="0" width={MAP_WIDTH} height={height} preserveAspectRatio="xMidYMid slice" opacity="0.18" />}
 
-          {/* Routes between charted and rumored places */}
+          {/* Curved routes between charted and rumored places */}
           <g className="map-route-edges">
-            {projected.edges.map((edge, idx) => (
-              <line
-                key={`${edge.from}-${edge.to}-${idx}`}
-                x1={edge.x1}
-                y1={edge.y1}
-                x2={edge.x2}
-                y2={edge.y2}
-                className={edge.from === location || edge.to === location ? 'map-route-line active' : 'map-route-line'}
-              />
-            ))}
+            {projected.edges.map((edge, idx) => {
+              const fromNode = graph.nodes?.[edge.from];
+              const toNode = graph.nodes?.[edge.to];
+              const isActive = edge.from === location || edge.to === location;
+              const isScifiLink = fromNode?.environment === 'scifi' || toNode?.environment === 'scifi';
+              const isRumoredLink = fromNode?.status === 'rumored' || toNode?.status === 'rumored';
+              return (
+                <path
+                  key={`${edge.from}-${edge.to}-${idx}`}
+                  d={buildRoutePath(edge)}
+                  fill="none"
+                  className={`map-route-line${isActive ? ' active' : ''}${isScifiLink ? ' scifi' : ''}${isRumoredLink ? ' rumored' : ''}`}
+                />
+              );
+            })}
           </g>
 
           {/* Charted & rumored location nodes */}
           <g className="map-route-nodes">
             {selectedNode && <line x1={playerX} y1={playerY} x2={selectedNode.px} y2={selectedNode.py}
               stroke="#ffdc90" strokeWidth="2" strokeDasharray="3 5" pointerEvents="none" />}
-            {projected.nodes.map(node => {
+            {filteredNodes.map(node => {
               const isCurrent = node.name === location;
               if (isCurrent) return null;
               const isSelected = selectedNode?.name === node.name;
               const isAdjacent = connectedSet.has(node.name);
               const isRumored = node.status === 'rumored';
               const isScifi = node.environment === 'scifi';
-              const hasClock = clocksByLocation.has(node.name.toLowerCase());
+              const keyLower = node.name.toLowerCase();
+              const hasClock = clocksByLocation.has(keyLower);
+              const hasQuest = questsByLocation.has(keyLower);
+              const hasNpc = npcsByLocation.has(keyLower);
               return (
                 <g
                   key={node.name}
@@ -189,15 +206,19 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
                   }}
                 >
                   <circle r="13" fill="transparent" />
-                  <circle r={isSelected ? 11 : 8} className="map-node-circle" />
+                  <circle r={isSelected ? 11 : 8.5} className="map-node-circle" />
                   {isRumored ? (
                     <text y="3" textAnchor="middle" className="map-node-q">?</text>
+                  ) : isScifi ? (
+                    <polygon points="0,-4 3.5,0 0,4 -3.5,0" className="map-node-core" />
                   ) : (
-                    <circle r="3" className="map-node-core" />
+                    <circle r="3.2" className="map-node-core" />
                   )}
+                  {hasQuest && <circle cx="7" cy="-7" r="3" className="map-quest-dot"><title>Active quest here</title></circle>}
+                  {!hasQuest && hasNpc && <circle cx="7" cy="-7" r="2.4" className="map-npc-dot"><title>Known NPC here</title></circle>}
                   <title>{node.name}</title>
                   {labels.has(node.name) && <text style={{ pointerEvents: 'bounding-box', cursor: 'pointer' }} {...labels.get(node.name)} textAnchor="middle" className="map-node-label">
-                    {ENV_ICONS[node.environment] || '📍'} {node.name.split(' (')[0].slice(0, 22)}{hasClock ? ' ⏳' : ''}
+                    {ENV_ICONS[node.environment] || '📍'} {node.name.split(' (')[0].slice(0, 22)}{hasQuest ? ' 📜' : hasClock ? ' ⏳' : ''}
                   </text>}
                 </g>
               );
@@ -245,9 +266,10 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
               }
             }}
           >
-            <text x={playerX} y={playerY - 19} textAnchor="middle" style={{ fontSize: 12, fill:'#ffdfa0', stroke:'#112326', strokeWidth: 4, paintOrder:'stroke' }}>{location.split(' (')[0]}</text>
-            <circle cx={playerX} cy={playerY} r="13"  className="map-player-ring" />
-            <circle cx={playerX} cy={playerY} r="4" className="map-player-dot" />
+            <text x={playerX} y={playerY - 21} textAnchor="middle" style={{ fontSize: 12, fill:'#ffdfa0', stroke:'#112326', strokeWidth: 4, paintOrder:'stroke' }}>{location.split(' (')[0]}</text>
+            <circle cx={playerX} cy={playerY} r="17" className="map-player-outer" />
+            <circle cx={playerX} cy={playerY} r="13" className="map-player-ring" />
+            <circle cx={playerX} cy={playerY} r="4.2" className="map-player-dot" />
             <path d={`M${playerX} ${playerY + 13}l-6 7h-37v19h86v-19h-37Z`} fill="#f3cf83" stroke="#35230f" strokeWidth="1.5"/>
             <text x={playerX} y={playerY + 33} textAnchor="middle" style={{fill:'#231d13',stroke:'none',fontSize:10,fontWeight:900}}>YOU ARE HERE</text>
           </g>
@@ -280,6 +302,13 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
               )}
             </div>
             {selectedNode.summary && <p className="map-pin-summary">{selectedNode.summary}</p>}
+            {questsAtSelected.length > 0 && (
+              <div className="map-pin-quests">
+                {questsAtSelected.map((q, idx) => (
+                  <span key={q.id || idx}>📜 {q.title || q.name}</span>
+                ))}
+              </div>
+            )}
             {clocksAtSelected.length > 0 && (
               <div className="map-pin-clocks">
                 {clocksAtSelected.map(c => (
@@ -346,8 +375,23 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
       </div>
 
       <footer className="context-map-foot">
-        <span><i className="map-dot current" /> Gold = you</span>
-        <span className="context-map-hint">Click any pin to inspect or travel</span>
+        <span><i className="map-dot current" /> You</span>
+        {mapMode === 'atlas' ? (
+          <div className="map-filter-pills" role="group" aria-label="Filter map pins">
+            {[['all', 'All'], ['nearby', 'Nearby'], ['rumored', 'Rumored']].map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                className={`map-filter-pill${pinFilter === val ? ' active' : ''}`}
+                onClick={() => setPinFilter(val)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="context-map-hint">Live tactical lanes &amp; surfaces</span>
+        )}
         {onPaintWorldMap && mapMode === 'atlas' && (
           <button type="button" className="map-expand-btn" onClick={onPaintWorldMap} disabled={state.loading} title="Paint realm map art">🎨</button>
         )}

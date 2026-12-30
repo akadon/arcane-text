@@ -213,23 +213,30 @@ with sync_playwright() as p:
     assert page.locator(".mmo-action-btn").count() == 4, "expected 4 primary drawer actions"
     assert page.locator(".mmo-utility-btn").count() == 2, "expected 2 utility actions"
     assert page.locator(".mmo-quick-item").count() == 0, "Quick Use should be absent"
-    assert page.locator(".mmo-clock-pulse").count() == 1, "missing living world clock pulse"
+    assert page.locator(".mmo-clock-pulse").count() == 0, "unsolicited world clock should not show on sidebar at start"
+    assert "THE WILD HEX SPREADS" not in sidebar, "unsolicited world clock leaked onto sidebar at campaign start"
+    assert page.locator(".attitude-pill").count() == 0, "AttitudePill should be removed from composer"
+    assert page.locator(".composer-skills-strip .composer-skill-chip").count() >= 8, "skills should always be visible above composer"
     assert page.locator(".action-choice").count() == 3, "expected exactly three choices"
     assert page.locator(".action-choice-key").count() == 3, "expected 1-3 choice keycaps"
     assert page.locator(".action-choice-text small").count() == 3, "expected skill odds labels on all 3 choices"
     assert "AC 11" in sidebar or "AC 12" in sidebar or "AC 13" in sidebar, f"expected balanced >=11 AC, got {sidebar}"
     assert "AURELIA CROSSING" in page.locator(".mmo-story-bar").inner_text().upper()
 
-    # 4. BLOCKER 2B: Clicking opening cylinder choice (`Arcana`) MUST execute Arcana (NOT Investigation)
+    # 4. BLOCKER 2B: Clicking opening cylinder choice (`Arcana`) stages it so player can add thoughts or send, executing Arcana (NOT Investigation)
     cyl_btn = page.locator(".action-choice[data-action-skill='arcana']")
     assert cyl_btn.count() == 1, "opening cylinder Arcana choice missing data-action-skill='arcana'"
     assert "ARCANA" in cyl_btn.inner_text().upper(), f"cylinder button missing Arcana odds label: {cyl_btn.inner_text()}"
     cyl_btn.click()
+    page.locator(".staged-action-bar").wait_for(state="visible", timeout=5000)
+    cmd_input.fill("while shielding it with my cloak")
+    cmd_input.press("Enter")
     wait_for_narration_count(page, 2)
     last_prompt = captured_prompts[-1]
     assert "[DICE CHECK - FINAL, DO NOT REROLL]" in last_prompt and "Arcana:" in last_prompt, (
         f"Opening cylinder choice did NOT send Arcana check to GM! Prompt excerpt: {last_prompt[-500:]}"
     )
+    assert "while shielding it with my cloak" in last_prompt.lower(), "Staged choice custom player thought did not reach GM prompt!"
 
     # Paged View navigation + historical page hides stale choices cleanly
     assert "PAGE 2 / 2" in page.locator(".narrative-pager-bar").inner_text().upper()
@@ -388,6 +395,18 @@ with sync_playwright() as p:
         assert input_box["y"] < side_box["y"], f"{w}x{h}: composer ({input_box['y']}) appeared BELOW sidebar ({side_box['y']})!"
         assert narr_box["y"] < 260, f"{w}x{h}: narration pushed too far down (y={narr_box['y']})"
         assert choice_box["height"] >= 44, f"{w}x{h}: mobile touch target < 44px: {choice_box}"
+        # §5.1 Mobile follow-up: reachable Write button inside viewport focuses composer without submitting & retains draft
+        write_btn = page.locator(".mobile-write-btn")
+        write_box = write_btn.bounding_box()
+        assert write_box and write_box["y"] >= 0 and write_box["y"] + write_box["height"] <= h, f"{w}x{h}: Write button outside viewport: {write_box}"
+        turn_before_write = page.evaluate("() => window.__arcaneState.turn")
+        page.locator(".command-input").fill("unsent mobile draft")
+        page.locator(".command-input").blur()
+        write_btn.click()
+        assert page.evaluate("() => document.activeElement?.classList?.contains('command-input')"), f"{w}x{h}: Write button did not focus composer"
+        assert page.evaluate("() => window.__arcaneState.turn") == turn_before_write, f"{w}x{h}: Write button submitted a turn"
+        assert page.locator(".command-input").input_value() == "unsent mobile draft", f"{w}x{h}: Write button cleared draft"
+        page.locator(".command-input").fill("")
         mobile_metrics[f"{w}x{h}"] = {
             "narration_y": round(narr_box["y"], 1),
             "first_choice_y": round(choice_box["y"], 1),

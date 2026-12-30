@@ -8,6 +8,7 @@ import { getTransformationSkillBonus } from '../../../engine/world/transformatio
 function useComposer({
   onCommand, onEditRegenerate, editAction,
   restoreCommand, lastActionText, disabled,
+  stagedAction = null, setStagedAction = null,
 }) {
   const { state, dispatch } = useGame();
   const [input, setInput] = useState('');
@@ -53,8 +54,40 @@ function useComposer({
     });
   }, [restoreCommand]);
 
+  useEffect(() => {
+    const onFocusComposer = () => {
+      inputRef.current?.focus();
+    };
+    window.addEventListener('arcane-focus-composer', onFocusComposer);
+    return () => window.removeEventListener('arcane-focus-composer', onFocusComposer);
+  }, []);
+
   const submit = useCallback((cmd) => {
-    const trimmed = cmd?.trim();
+    const trimmed = String(cmd || '').trim();
+    if (stagedAction && !editingAction) {
+      const currentStaged = stagedAction;
+      setStagedAction?.(null);
+      setInput('');
+      setSlashMode(false);
+      setSlashIdx(0);
+      setEditingAction(false);
+      returnFocusRef.current = true;
+      if (currentStaged.kind === 'choice') {
+        const finalCmd = trimmed ? `${currentStaged.command} — ${trimmed}` : currentStaged.command;
+        onCommand(finalCmd, currentStaged.options || { fromChoice: true });
+        return;
+      }
+      if (currentStaged.kind === 'skill') {
+        if (trimmed) {
+          onCommand(trimmed, {
+            actionSpec: { skill: currentStaged.key, label: currentStaged.name, kind: 'skill_check' },
+          });
+        } else {
+          onCommand(`check ${currentStaged.key}`);
+        }
+        return;
+      }
+    }
     if (!trimmed) return;
     setInput('');
     setSlashMode(false);
@@ -67,7 +100,7 @@ function useComposer({
     } else {
       onCommand(trimmed);
     }
-  }, [onCommand, onEditRegenerate, editingAction]);
+  }, [onCommand, onEditRegenerate, editingAction, stagedAction, setStagedAction]);
 
   const startEditAction = useCallback(() => {
     if (lastActionText) {
@@ -321,7 +354,14 @@ function useComposer({
       }
     }
 
+    if (e.key === 'Escape' && stagedAction) {
+      e.preventDefault();
+      setStagedAction?.(null);
+      return;
+    }
+
     if (e.key === 'Enter') {
+      e.preventDefault();
       return submit(input);
     }
   };
