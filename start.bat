@@ -38,6 +38,14 @@ if exist "%~dp0tools\gliner-sidecar.py" (
     )
 )
 
+:: If Arcane Text is already running on port 5173, just open it in the browser
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>&1
+if not errorlevel 1 (
+    echo Arcane Text is already running on http://localhost:5173/
+    start "" "http://localhost:5173/"
+    exit /b 0
+)
+
 echo Starting Arcane Text. Keep this window open while playing.
 echo Press Ctrl+C to stop the server.
 call npm.cmd run dev -- --open
