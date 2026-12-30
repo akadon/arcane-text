@@ -99,16 +99,28 @@ export function buildChronicleMemory(state = {}, query = '', { compactForTurn = 
   }
 
   const npcMem = state.npcMemory || {};
-  const npcSummaries = Object.entries(npcMem)
-    .filter(([name]) => isNpcVisible(state, name))
-    .sort((a, b) => (b[1]?.lastMet || 0) - (a[1]?.lastMet || 0))
-    .slice(0, 6)
-    .map(([name, mem]) => {
+  const codexNpcs = Array.isArray(state.codex?.npcs) ? state.codex.npcs : [];
+  const codexByLower = new Map(codexNpcs.filter(n => n?.name).map(n => [String(n.name).toLowerCase(), n]));
+  const allNpcNames = new Set([
+    ...Object.keys(npcMem),
+    ...codexNpcs.filter(n => n?.name && (n.appearance || n.species || n.description)).map(n => n.name),
+  ]);
+  const npcSummaries = [...allNpcNames]
+    .filter(name => isNpcVisible(state, name))
+    .map(name => ({ name, mem: npcMem[name] || {}, codex: codexByLower.get(name.toLowerCase()) || null }))
+    .sort((a, b) => (b.mem?.lastMet || 0) - (a.mem?.lastMet || 0))
+    .slice(0, 8)
+    .map(({ name, mem, codex }) => {
       const rel = mem.relationship || 0;
       const attitude = rel >= 4 ? 'trusted' : rel >= 1 ? 'warm' : rel <= -4 ? 'hostile' : rel <= -1 ? 'wary' : 'neutral';
       const visibleFacts = (mem.knowledgeAbout || []).filter(f => !/^secret:/i.test(String(f || '')));
       const fact = visibleFacts[visibleFacts.length - 1];
-      return `${name} [${attitude}${mem.location ? ` @ ${mem.location}` : ''}${fact ? `; ${cleanText(fact, 55)}` : ''}]`;
+      const visualBits = [codex?.species, codex?.role, codex?.appearance || codex?.description]
+        .map(v => cleanText(v, 95))
+        .filter(Boolean)
+        .join(', ');
+      const detail = visualBits || (fact ? cleanText(fact, 80) : '');
+      return `${name} [${attitude}${mem.location ? ` @ ${mem.location}` : ''}${detail ? `; ${cleanText(detail, 115)}` : ''}]`;
     });
   if (npcSummaries.length > 0) {
     parts.push(`NPC canon: ${npcSummaries.join(' | ')}`);
