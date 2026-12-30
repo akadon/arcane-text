@@ -61,8 +61,14 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
               data-ref-name={seg.text}
               role="button"
               tabIndex={0}
-              onClick={openRef}
-              onMouseEnter={() => window.dispatchEvent(new CustomEvent('arcane-tooltip-hover', { detail: seg }))}
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('arcane-tooltip-hover', { detail: null }));
+                openRef();
+              }}
+              onMouseEnter={(e) => window.dispatchEvent(new CustomEvent('arcane-tooltip-hover', {
+                detail: { ...seg, rect: e.currentTarget.getBoundingClientRect() },
+              }))}
+              onMouseLeave={() => window.dispatchEvent(new CustomEvent('arcane-tooltip-hover', { detail: null }))}
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRef(); } }}
             >
               {seg.text}

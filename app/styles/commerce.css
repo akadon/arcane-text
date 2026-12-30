@@ -1,7 +1,7 @@
 /* === Shop Panel === */
 .shop-panel-overlay {
   position: fixed; inset: 0; z-index: 70;
-  background: rgba(43,36,30,0.5); backdrop-filter: blur(2px);
+  background: rgba(10, 14, 20, 0.64);
   animation: fadeIn 0.15s ease;
 }
 .shop-panel {

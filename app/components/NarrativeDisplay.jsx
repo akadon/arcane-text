@@ -16,12 +16,11 @@ export default function NarrativeDisplay({
   jumpToLatestSignal = 0,
 }) {
   const [activeTooltip, setActiveTooltip] = useState(null);
-  const [tooltipPinned, setTooltipPinned] = useState(false);
   const [vorpleNoun, setVorpleNoun] = useState(null);
 
   useEffect(() => {
     const onHover = (e) => {
-      if (!tooltipPinned && e?.detail) setActiveTooltip(e.detail);
+      setActiveTooltip(e?.detail || null);
     };
     const onVorple = (e) => {
       if (e?.detail?.noun) setVorpleNoun(String(e.detail.noun));
@@ -32,7 +31,7 @@ export default function NarrativeDisplay({
       window.removeEventListener('arcane-tooltip-hover', onHover);
       window.removeEventListener('arcane-vorple-noun', onVorple);
     };
-  }, [tooltipPinned]);
+  }, []);
 
   const {
     state, dispatch, latestScene, latestSceneSrc,
@@ -49,7 +48,10 @@ export default function NarrativeDisplay({
     <div
       id="story-chronicle"
       ref={displayRef}
-      onScroll={handleScroll}
+      onScroll={(e) => {
+        if (activeTooltip) setActiveTooltip(null);
+        handleScroll(e);
+      }}
       className="narrative-display"
       role="log"
       aria-label="Story chronicle"
@@ -338,12 +340,7 @@ export default function NarrativeDisplay({
           onClose={() => setVorpleNoun(null)}
         />
       )}
-      <TooltipCodex
-        tooltip={activeTooltip}
-        pinned={tooltipPinned}
-        onTogglePin={() => setTooltipPinned(p => !p)}
-        onClose={() => { setTooltipPinned(false); setActiveTooltip(null); }}
-      />
+      <TooltipCodex tooltip={activeTooltip} />
       <div ref={bottomRef} />
     </div>
   );

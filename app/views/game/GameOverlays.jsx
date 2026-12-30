@@ -1,17 +1,17 @@
 import { lazy, Suspense } from 'react';
 import { HubBoardModal } from './Board.jsx';
+import StoryInfo from '../../components/StoryInfo.jsx';
+import UnifiedDrawer from '../../components/UnifiedDrawer.jsx';
+import ContextViewer from '../../components/ContextViewer.jsx';
+import ShopPanel from '../../components/ShopPanel.jsx';
+import HintPanel from '../../components/HintPanel.jsx';
+import OraclePanel from '../../components/OraclePanel.jsx';
+import RestModal from '../../components/RestModal.jsx';
+import { SessionZeroModal } from '../../components/SessionZeroModal.jsx';
+import { AdventureHubModal } from '../../components/AdventureHubModal.jsx';
 
-const StoryInfo = lazy(() => import('../../components/StoryInfo.jsx'));
-const UnifiedDrawer = lazy(() => import('../../components/UnifiedDrawer.jsx'));
-const ContextViewer = lazy(() => import('../../components/ContextViewer.jsx'));
-const ShopPanel = lazy(() => import('../../components/ShopPanel.jsx'));
-const HintPanel = lazy(() => import('../../components/HintPanel.jsx'));
-const OraclePanel = lazy(() => import('../../components/OraclePanel.jsx'));
 const LazyModals = lazy(() => import('./LazyModals.jsx'));
-const RestModal = lazy(() => import('../../components/RestModal.jsx'));
 const TutorialOverlay = lazy(() => import('../../components/TutorialOverlay.jsx'));
-const SessionZeroModal = lazy(() => import('../../components/SessionZeroModal.jsx').then(m => ({ default: m.SessionZeroModal })));
-const AdventureHubModal = lazy(() => import('../../components/AdventureHubModal.jsx').then(m => ({ default: m.AdventureHubModal })));
 
 export function GameOverlays({ state, dispatch, panels, images, handleCommand, handleSave, handleLoad }) {
   const {

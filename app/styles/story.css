@@ -285,15 +285,16 @@
 
 .tooltip-codex-card {
   position: fixed;
-  z-index: 60;
+  z-index: 90;
+  pointer-events: none;
   max-width: min(320px, calc(100vw - 24px));
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.18));
-  background: var(--surface-1, #18161a);
-  color: var(--text-primary, #f5f5f4);
+  border: 1px solid var(--border-gold);
+  background: var(--bg2);
+  color: var(--text);
   font-size: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
 }
 .tooltip-codex-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .tooltip-codex-kind { font-size: 11px; opacity: 0.7; margin-right: auto; text-transform: uppercase; }
