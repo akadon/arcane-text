@@ -1,10 +1,3 @@
-/**
- * 6-Question Session Zero Onboarding Wizard.
- * Compiles tone, combat crunch (Story / Tactical / Crunch), Storyteller profile,
- * Campaign Mode (Standard / One-Shot / Daily Seed / Time Loop / Inverted Dungeon / Helios-9),
- * Lines & Veils, and Starting Attitude directly into live state.
- */
-
 import { useState } from 'react';
 import { applySessionZero, generateOneShotCampaign, buildDailySeedConfig, buildHeliosGuidedOpening } from '../../engine/core/campaign-modes.js';
 
@@ -48,73 +41,97 @@ export function SessionZeroModal({ state, dispatch, onClose }) {
       dispatch('SET_LOCATION', { name: 'Helios-9 Relay 7', environment: 'scifi', summary: 'Quarantined derelict relay ring.' });
       dispatch('ADD_SYSTEM', { text: buildHeliosGuidedOpening(state.character) });
     } else {
-      dispatch('ADD_SYSTEM', { text: `✦ Session Zero configured: ${crunch} combat · ${storyteller} pacing · ${tone} tone.` });
+      dispatch('ADD_SYSTEM', { text: `✦ Campaign setup updated: ${crunch} combat · ${storyteller} pacing · ${tone} tone.` });
     }
     onClose?.();
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Session Zero Wizard">
-      <div className="modal-card" style={{ maxWidth: '520px', width: '94vw', padding: '1rem 1.2rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.7rem' }}>
-          <h3 style={{ margin: 0 }}>Session Zero</h3>
-          <button type="button" className="btn-tiny" onClick={onClose}>✕</button>
+    <div className="arcane-modal-backdrop" role="dialog" aria-modal="true" aria-label="Campaign Setup" onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <div className="arcane-modal">
+        <div className="arcane-modal-head">
+          <div>
+            <span className="arcane-modal-kicker">Rules &amp; Pacing</span>
+            <h2>Campaign Setup</h2>
+          </div>
+          <button type="button" className="arcane-close-btn" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <form onSubmit={handleApply} style={{ display: 'grid', gap: '0.65rem', fontSize: '0.86rem' }}>
-          <label>1. Tone
-            <select value={tone} onChange={e => setTone(e.target.value)} style={{ width: '100%' }}>
-              <option value="epic">Epic</option>
-              <option value="grim">Grim</option>
-              <option value="mysterious">Mysterious</option>
-              <option value="tense">Tense</option>
-              <option value="lighthearted">Lighthearted</option>
-            </select>
-          </label>
-          <label>2. Combat Crunch
-            <select value={crunch} onChange={e => setCrunch(e.target.value)} style={{ width: '100%' }}>
-              <option value="story">Story (Cairn Auto-Hit &amp; Scars)</option>
-              <option value="tactical">Tactical (4-Zone &amp; 5e Masteries)</option>
-              <option value="crunch">Crunch (PF2e 3-Action, Mythras &amp; Posture)</option>
-            </select>
-          </label>
-          <label>3. Storyteller Pacing
-            <select value={storyteller} onChange={e => setStoryteller(e.target.value)} style={{ width: '100%' }}>
-              <option value="cassandra">Cassandra (Steady Rising Arcs)</option>
-              <option value="phoebe">Phoebe (Long Calm Lulls)</option>
-              <option value="randy">Randy (High-Variance Wild Sandbox)</option>
-            </select>
-          </label>
-          <label>4. Campaign Format
-            <select value={mode} onChange={e => setMode(e.target.value)} style={{ width: '100%' }}>
-              <option value="standard">Standard Open Sandbox</option>
-              <option value="oneshot">One-Shot 5-Room Adventure</option>
-              <option value="daily_seed">Daily Seed Challenge (Ironman)</option>
-              <option value="timeloop">Time-Loop Mystery (Retain Knowledge)</option>
-              <option value="inverted_dungeon">Inverted Dungeon (Defend Vault)</option>
-              <option value="helios_guided">Helios-9 Derelict Station (Guided)</option>
-            </select>
-          </label>
-          <label>5. Starting Realm &amp; Attitude
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <select value={realm} onChange={e => setRealm(e.target.value)} style={{ flex: 1 }}>
+
+        <p className="arcane-modal-lead">
+          Adjust how your campaign feels, how detailed combat rolls are, and how often danger escalates.
+        </p>
+
+        <form className="arcane-modal-body" onSubmit={handleApply}>
+          <div className="arcane-form-grid">
+            <label className="arcane-field">
+              <span>Story Tone</span>
+              <select className="arcane-select" value={tone} onChange={e => setTone(e.target.value)}>
+                <option value="epic">Epic Fantasy</option>
+                <option value="grim">Grim &amp; Gritty</option>
+                <option value="mysterious">Mysterious</option>
+                <option value="tense">Tense &amp; High-Stakes</option>
+                <option value="lighthearted">Lighthearted</option>
+              </select>
+            </label>
+
+            <label className="arcane-field">
+              <span>Combat Rules Depth</span>
+              <select className="arcane-select" value={crunch} onChange={e => setCrunch(e.target.value)}>
+                <option value="story">Story (Light &amp; Narrative)</option>
+                <option value="tactical">Tactical (Zones &amp; Masteries)</option>
+                <option value="crunch">Crunch (3-Action &amp; Posture)</option>
+              </select>
+            </label>
+
+            <label className="arcane-field">
+              <span>Pacing Director</span>
+              <select className="arcane-select" value={storyteller} onChange={e => setStoryteller(e.target.value)}>
+                <option value="cassandra">Cassandra — Steady rising arcs</option>
+                <option value="phoebe">Phoebe — Longer calm lulls</option>
+                <option value="randy">Randy — Unpredictable sandbox</option>
+              </select>
+            </label>
+
+            <label className="arcane-field">
+              <span>Campaign Format</span>
+              <select className="arcane-select" value={mode} onChange={e => setMode(e.target.value)}>
+                <option value="standard">Standard Open Sandbox</option>
+                <option value="oneshot">One-Shot 5-Room Adventure</option>
+                <option value="daily_seed">Daily Seed Challenge (Ironman)</option>
+                <option value="timeloop">Time-Loop Mystery</option>
+                <option value="inverted_dungeon">Inverted Dungeon (Defend Vault)</option>
+                <option value="helios_guided">Helios-9 Derelict Station</option>
+              </select>
+            </label>
+
+            <label className="arcane-field">
+              <span>Starting Realm</span>
+              <select className="arcane-select" value={realm} onChange={e => setRealm(e.target.value)}>
                 <option value="fantasy">Aurelia (Fantasy)</option>
-                <option value="scifi">Helios-9 (Sci-Fi Reactor)</option>
+                <option value="scifi">Helios-9 (Sci-Fi)</option>
               </select>
-              <select value={attitude} onChange={e => setAttitude(e.target.value)} style={{ flex: 1 }}>
-                <option value="friendly">Friendly</option>
-                <option value="playful">Playful</option>
-                <option value="distanced">Distanced</option>
-                <option value="intimidating">Intimidating</option>
-                <option value="vulnerable">Vulnerable</option>
+            </label>
+
+            <label className="arcane-field">
+              <span>Default Demeanor</span>
+              <select className="arcane-select" value={attitude} onChange={e => setAttitude(e.target.value)}>
+                <option value="friendly">Warm / Friendly</option>
+                <option value="playful">Wry / Playful</option>
+                <option value="distanced">Cool / Guarded</option>
+                <option value="intimidating">Hard / Intimidating</option>
+                <option value="vulnerable">Open / Candid</option>
               </select>
-            </div>
+            </label>
+          </div>
+
+          <label className="arcane-field">
+            <span>Topics to Avoid (optional, comma-separated)</span>
+            <input className="arcane-input" type="text" value={linesVeils} onChange={e => setLinesVeils(e.target.value)} placeholder="e.g. spiders, claustrophobia" />
           </label>
-          <label>6. Lines &amp; Veils (comma-separated)
-            <input type="text" value={linesVeils} onChange={e => setLinesVeils(e.target.value)} placeholder="e.g. spiders, body horror" style={{ width: '100%' }} />
-          </label>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.3rem' }}>
-            <button type="button" className="btn-tiny" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-tiny active">Apply Session Zero</button>
+
+          <div className="arcane-modal-actions">
+            <button type="button" className="arcane-btn" onClick={onClose}>Cancel</button>
+            <button type="submit" className="arcane-btn-primary">Save Campaign Setup</button>
           </div>
         </form>
       </div>

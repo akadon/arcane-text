@@ -1,11 +1,3 @@
-/**
- * Unified World & Adventure Hub Modal:
- *   1. Mystery Board (GUMSHOE clues + Brindlewood Bay Theorize roll)
- *   2. Downtime, Dawn Mail, Letters to the Future & Campfire Mode
- *   3. Special Encounters (Chase, Heist, Siege, Logic Puzzle, Helios-9 Reactor, Stamina Cards)
- *   4. Cartridges (.arcane.zip Sandbox Validator), Modes, Play-by-Post, Legacy & Epilogue
- */
-
 import { useState } from 'react';
 import { rollBrindlewoodTheorize } from '../../engine/rules/spontaneous-magic.js';
 import { resolveDowntimeAction, sealFutureLetter } from '../../engine/world/living-systems.js';
@@ -19,10 +11,19 @@ import {
 } from '../../engine/core/campaign-modes.js';
 
 const TABS = [
-  { id: 'mystery', label: 'Mystery' },
-  { id: 'downtime', label: 'Downtime & Mail' },
-  { id: 'encounters', label: 'Encounters' },
-  { id: 'modes', label: 'Cartridges & Legacy' },
+  { id: 'mystery', label: '🔍 Mystery' },
+  { id: 'downtime', label: '🏕 Downtime & Mail' },
+  { id: 'encounters', label: '⚔ Encounters' },
+  { id: 'modes', label: '📦 Legacy & Mods' },
+];
+
+const DOWNTIME_OPTIONS = [
+  { id: 'train', icon: '🗡', label: 'Train', hint: 'Gain XP & sharpen combat drills' },
+  { id: 'craft', icon: '⚒', label: 'Craft', hint: 'Work materials into useful gear' },
+  { id: 'carouse', icon: '🍺', label: 'Carouse', hint: 'Gather rumors & build local ties' },
+  { id: 'investigate', icon: '🔎', label: 'Investigate', hint: 'Pin a fresh clue on the Mystery Board' },
+  { id: 'recover', icon: '🩹', label: 'Recover', hint: 'Tend wounds & restore vitality' },
+  { id: 'safehouse', icon: '🏠', label: 'Safehouse', hint: 'Fortify quarters & stock supplies' },
 ];
 
 export function AdventureHubModal({ state, dispatch, onClose, initialTab = 'mystery' }) {
@@ -81,128 +82,176 @@ export function AdventureHubModal({ state, dispatch, onClose, initialTab = 'myst
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="World & Adventure Hub">
-      <div className="modal-card" style={{ maxWidth: '640px', width: '95vw', maxHeight: '86vh', overflowY: 'auto', padding: '1rem 1.2rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-          <h3 style={{ margin: 0 }}>World &amp; Adventure Hub</h3>
-          <button type="button" className="btn-tiny" onClick={onClose}>✕</button>
+    <div className="arcane-modal-backdrop" role="dialog" aria-modal="true" aria-label="World & Adventure Hub" onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <div className="arcane-modal wide">
+        <div className="arcane-modal-head">
+          <div>
+            <span className="arcane-modal-kicker">Campaign Activities</span>
+            <h2>World &amp; Adventure Hub</h2>
+          </div>
+          <button type="button" className="arcane-close-btn" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBottom: '0.8rem' }}>
+
+        <div className="arcane-tabs" role="tablist">
           {TABS.map(t => (
-            <button key={t.id} type="button" className={`btn-tiny ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`arcane-tab${tab === t.id ? ' active' : ''}`} onClick={() => setTab(t.id)}>
               {t.label}
             </button>
           ))}
         </div>
 
-        {tab === 'mystery' && (
-          <div style={{ display: 'grid', gap: '0.6rem', fontSize: '0.85rem' }}>
-            <div><strong>Mystery Board ({clues.length} clues)</strong> {state.mysteryBoard?.solved && <span>· Solved: {state.mysteryBoard.culpritCanon}</span>}</div>
-            <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
-              {clues.length === 0 ? <li>No clues pinned yet. Examine scene objects or run Downtime Investigate.</li> : clues.map((c, i) => <li key={c.id || i}>{c.text || c}</li>)}
-            </ul>
-            <div style={{ display: 'flex', gap: '0.4rem' }}>
-              <input type="text" value={theoryText} onChange={e => setTheoryText(e.target.value)} placeholder="State your culprit theory…" style={{ flex: 1 }} />
-              <button type="button" className="btn-tiny active" onClick={handleTheorize}>Theorize (2d6+Clues)</button>
-            </div>
-          </div>
-        )}
-
-        {tab === 'downtime' && (
-          <div style={{ display: 'grid', gap: '0.7rem', fontSize: '0.85rem' }}>
-            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-              {['train', 'craft', 'carouse', 'investigate', 'recover', 'safehouse'].map(id => (
-                <button key={id} type="button" className="btn-tiny" onClick={() => handleDowntime(id)}>{id[0].toUpperCase() + id.slice(1)}</button>
-              ))}
-              <button type="button" className="btn-tiny active" onClick={() => { dispatch('SET_SCENE_FRAME', 'Calm campfire scene — time paused, companions converse freely.'); dispatch('ADD_SYSTEM', { text: '🔥 Entered calm Campfire Scene (clock paused).' }); onClose?.(); }}>
-                🔥 Campfire Scene
-              </button>
-            </div>
-            <div>
-              <strong>Dawn Mail ({(state.letters || []).length})</strong>
-              {(state.letters || []).slice(-4).map(l => (
-                <div key={l.id} style={{ padding: '0.35rem', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', marginTop: '0.3rem' }}>
-                  <strong>{l.subject}</strong> — <small>{l.from}</small>
-                  <div>{l.body}</div>
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: '0.35rem' }}>
-              <input type="text" value={futureText} onChange={e => setFutureText(e.target.value)} placeholder="Seal a Letter to the Future…" style={{ flex: 1 }} />
-              <input type="number" min={1} max={30} value={futureDays} onChange={e => setFutureDays(Number(e.target.value))} style={{ width: '60px' }} />
-              <button type="button" className="btn-tiny" onClick={() => {
-                if (!futureText.trim()) return;
-                dispatch('ADD_FUTURE_LETTER', sealFutureLetter(futureText, (state.day || 1) + futureDays, state.day || 1));
-                dispatch('ADD_SYSTEM', { text: `✉ Sealed Letter to the Future for Day ${(state.day || 1) + futureDays}.` });
-                setFutureText('');
-              }}>Seal</button>
-            </div>
-          </div>
-        )}
-
-        {tab === 'encounters' && (
-          <div style={{ display: 'grid', gap: '0.6rem', fontSize: '0.85rem' }}>
-            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-tiny" onClick={() => { dispatch('SET_ACTIVE_CHASE', createChaseEncounter()); dispatch('ADD_SYSTEM', { text: '🏃 Chase Scene started (Gap 2/5)!' }); }}>Start Chase</button>
-              <button type="button" className="btn-tiny" onClick={() => { dispatch('SET_ACTIVE_HEIST', createHeistPlan()); dispatch('ADD_SYSTEM', { text: '🗝 Heist Planning started (Alarm 0/6).' }); }}>Start Heist</button>
-              <button type="button" className="btn-tiny" onClick={() => { dispatch('SET_ACTIVE_SIEGE', createSiegeBattle()); dispatch('ADD_SYSTEM', { text: '🏰 Siege Battle started (Ally 6 vs Enemy 6 Morale).' }); }}>Start Siege</button>
-              <button type="button" className="btn-tiny" onClick={() => { dispatch('SET_ACTIVE_PUZZLE', createLogicPuzzle()); dispatch('ADD_SYSTEM', { text: '⚙ Logic Puzzle active: pull brass, iron, copper in order.' }); }}>Spawn Puzzle</button>
-              <button type="button" className="btn-tiny" onClick={() => { const d = createStaminaHand(Array.from({ length: 8 }, (_, i) => ({ id: `c${i + 1}`, name: `Card ${i + 1}` }))); dispatch('SET_STAMINA_DECK', d); dispatch('ADD_SYSTEM', { text: `🃏 Stamina Hand ready (8 cards · max ${computeMaxStaminaTurns(8)} turns).` }); }}>Init Stamina Deck</button>
-              <button type="button" className="btn-tiny" onClick={() => { const r = triggerOvercharge(state.reactor || createReactorState()); dispatch('SET_REACTOR', r.state); dispatch('ADD_SYSTEM', { text: `⚡ Reactor Overcharge (+${r.heatAdded} Heat → ${r.state.heat}/${r.state.heatCap}).` }); }}>Helios Overcharge</button>
-              <button type="button" className="btn-tiny" onClick={() => { const r = stabilizeReactor(state.reactor || createReactorState()); dispatch('SET_REACTOR', r); dispatch('ADD_SYSTEM', { text: '❄ Reactor Stabilized (0 Heat).' }); }}>Stabilize</button>
-            </div>
-            {state.activePuzzle && !state.activePuzzle.solved && (
-              <div style={{ padding: '0.45rem', border: '1px solid rgba(255,255,255,0.15)', borderRadius: '6px' }}>
-                <strong>{state.activePuzzle.title}</strong> ({state.activePuzzle.entered.join(' → ') || 'none'})
-                <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.3rem' }}>
-                  {['brass', 'iron', 'copper'].map(sym => (
-                    <button key={sym} type="button" className="btn-tiny" onClick={() => {
-                      const res = attemptPuzzleStep(state.activePuzzle, sym);
-                      dispatch('SET_ACTIVE_PUZZLE', res.puzzle);
-                      dispatch('ADD_SYSTEM', { text: `⚙ Lever ${sym}: ${res.status.replace(/_/g, ' ')}.` });
-                    }}>{sym}</button>
+        <div className="arcane-modal-body">
+          {tab === 'mystery' && (
+            <div className="arcane-section">
+              <div className="arcane-section-head">
+                <strong>Mystery Clue Board ({clues.length})</strong>
+                {state.mysteryBoard?.solved && <span className="arcane-pill gold">Solved: {state.mysteryBoard.culpritCanon}</span>}
+              </div>
+              {clues.length === 0 ? (
+                <p className="arcane-empty">No clues pinned yet. Examine suspicious objects in the story or run <b>Investigate</b> under Downtime.</p>
+              ) : (
+                <div className="arcane-clue-list">
+                  {clues.map((c, i) => (
+                    <div key={c.id || i} className="arcane-clue-card">
+                      <span>#{i + 1}</span>
+                      <p>{c.text || c}</p>
+                    </div>
                   ))}
                 </div>
+              )}
+              <div className="arcane-inline-form">
+                <input className="arcane-input" type="text" value={theoryText} onChange={e => setTheoryText(e.target.value)} placeholder="Propose who is behind it and why…" />
+                <button type="button" className="arcane-btn-primary" onClick={handleTheorize}>Theorize (2d6+Clues)</button>
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        {tab === 'modes' && (
-          <div style={{ display: 'grid', gap: '0.65rem', fontSize: '0.84rem' }}>
-            <div>
-              <strong>Cartridge Validator (.arcane.zip / QuickJS-NG WASM Sandbox)</strong>
-              <textarea rows={3} value={cartridgeJson} onChange={e => setCartridgeJson(e.target.value)} style={{ width: '100%', marginTop: '0.25rem' }} />
-              <button type="button" className="btn-tiny active" onClick={handleValidateCartridge}>Validate &amp; Load Cartridge</button>
-              {cartridgeReport && (
-                <div style={{ marginTop: '0.25rem', opacity: 0.85 }}>
-                  {cartridgeReport.ok ? `✓ Valid (${cartridgeReport.tier}, ${cartridgeReport.budget.interruptTimeoutMs}ms WASM cap)` : `✕ Rejected: ${cartridgeReport.errors.join(', ')}`}
+          {tab === 'downtime' && (
+            <div className="arcane-section">
+              <div className="arcane-section-head">
+                <strong>Between-Adventure Downtime</strong>
+                <button type="button" className="arcane-btn-primary" onClick={() => {
+                  dispatch('SET_SCENE_FRAME', 'Calm campfire scene — time paused, companions converse freely.');
+                  dispatch('ADD_SYSTEM', { text: '🔥 Entered calm Campfire Scene (clock paused).' });
+                  onClose?.();
+                }}>
+                  🔥 Campfire Scene
+                </button>
+              </div>
+              <div className="arcane-card-grid">
+                {DOWNTIME_OPTIONS.map(opt => (
+                  <button key={opt.id} type="button" className="arcane-action-card" onClick={() => handleDowntime(opt.id)}>
+                    <strong>{opt.icon} {opt.label}</strong>
+                    <small>{opt.hint}</small>
+                  </button>
+                ))}
+              </div>
+              <div className="arcane-subblock">
+                <strong>Dawn Mail ({(state.letters || []).length})</strong>
+                {(state.letters || []).length === 0 ? (
+                  <p className="arcane-empty">No letters received yet. NPCs and factions send missives at dawn.</p>
+                ) : (state.letters || []).slice(-4).map(l => (
+                  <div key={l.id} className="arcane-mail-card">
+                    <div><strong>{l.subject}</strong> <small>— {l.from}</small></div>
+                    <p>{l.body}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="arcane-inline-form">
+                <input className="arcane-input" type="text" value={futureText} onChange={e => setFutureText(e.target.value)} placeholder="Seal a Letter to your Future Self…" />
+                <input className="arcane-input narrow" type="number" min={1} max={30} value={futureDays} onChange={e => setFutureDays(Number(e.target.value))} title="Days until delivery" />
+                <button type="button" className="arcane-btn" onClick={() => {
+                  if (!futureText.trim()) return;
+                  dispatch('ADD_FUTURE_LETTER', sealFutureLetter(futureText, (state.day || 1) + futureDays, state.day || 1));
+                  dispatch('ADD_SYSTEM', { text: `✉ Sealed Letter to the Future for Day ${(state.day || 1) + futureDays}.` });
+                  setFutureText('');
+                }}>Seal</button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'encounters' && (
+            <div className="arcane-section">
+              <p className="arcane-empty" style={{ marginBottom: 4 }}>Trigger specialized tabletop encounter formats directly in your campaign:</p>
+              <div className="arcane-card-grid">
+                <button type="button" className="arcane-action-card" onClick={() => { dispatch('SET_ACTIVE_CHASE', createChaseEncounter()); dispatch('ADD_SYSTEM', { text: '🏃 Chase Scene started (Gap 2/5)!' }); }}>
+                  <strong>🏃 Start Chase</strong><small>Track pursuit gap &amp; obstacles</small>
+                </button>
+                <button type="button" className="arcane-action-card" onClick={() => { dispatch('SET_ACTIVE_HEIST', createHeistPlan()); dispatch('ADD_SYSTEM', { text: '🗝 Heist Planning started (Alarm 0/6).' }); }}>
+                  <strong>🗝 Start Heist</strong><small>Flashbacks &amp; 6-step alarm clock</small>
+                </button>
+                <button type="button" className="arcane-action-card" onClick={() => { dispatch('SET_ACTIVE_SIEGE', createSiegeBattle()); dispatch('ADD_SYSTEM', { text: '🏰 Siege Battle started (Ally 6 vs Enemy 6 Morale).' }); }}>
+                  <strong>🏰 Start Siege</strong><small>Frontline morale &amp; breaches</small>
+                </button>
+                <button type="button" className="arcane-action-card" onClick={() => { dispatch('SET_ACTIVE_PUZZLE', createLogicPuzzle()); dispatch('ADD_SYSTEM', { text: '⚙ Logic Puzzle active: pull brass, iron, copper in order.' }); }}>
+                  <strong>⚙ Spawn Puzzle</strong><small>Interactive mechanical sequence</small>
+                </button>
+                <button type="button" className="arcane-action-card" onClick={() => { const d = createStaminaHand(Array.from({ length: 8 }, (_, i) => ({ id: `c${i + 1}`, name: `Card ${i + 1}` }))); dispatch('SET_STAMINA_DECK', d); dispatch('ADD_SYSTEM', { text: `🃏 Stamina Hand ready (8 cards · max ${computeMaxStaminaTurns(8)} turns).` }); }}>
+                  <strong>🃏 Stamina Deck</strong><small>Gloomhaven-style card exhaustion</small>
+                </button>
+                <button type="button" className="arcane-action-card" onClick={() => { const r = triggerOvercharge(state.reactor || createReactorState()); dispatch('SET_REACTOR', r.state); dispatch('ADD_SYSTEM', { text: `⚡ Reactor Overcharge (+${r.heatAdded} Heat → ${r.state.heat}/${r.state.heatCap}).` }); }}>
+                  <strong>⚡ Helios Overcharge</strong><small>Push sci-fi reactor for extra power</small>
+                </button>
+                <button type="button" className="arcane-action-card" onClick={() => { const r = stabilizeReactor(state.reactor || createReactorState()); dispatch('SET_REACTOR', r); dispatch('ADD_SYSTEM', { text: '❄ Reactor Stabilized (0 Heat).' }); }}>
+                  <strong>❄ Stabilize Reactor</strong><small>Vent heat back to zero</small>
+                </button>
+              </div>
+              {state.activePuzzle && !state.activePuzzle.solved && (
+                <div className="arcane-subblock">
+                  <strong>{state.activePuzzle.title}</strong>
+                  <small>Entered: {state.activePuzzle.entered.join(' → ') || 'none'}</small>
+                  <div className="quick-chip-row">
+                    {['brass', 'iron', 'copper'].map(sym => (
+                      <button key={sym} type="button" className="arcane-btn" onClick={() => {
+                        const res = attemptPuzzleStep(state.activePuzzle, sym);
+                        dispatch('SET_ACTIVE_PUZZLE', res.puzzle);
+                        dispatch('ADD_SYSTEM', { text: `⚙ Lever ${sym}: ${res.status.replace(/_/g, ' ')}.` });
+                      }}>Pull {sym}</button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
-            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-tiny" onClick={() => { const r = triggerTimeLoopReset(state); dispatch('UPDATE_TIME_LOOP', r.timeLoop); dispatch('ADD_SYSTEM', { text: r.notice }); }}>⏳ Trigger Time Loop</button>
-              <button type="button" className="btn-tiny" onClick={() => { const w = stepInvertedDungeonWave(state, 'oil_snare'); dispatch('ADD_SYSTEM', { text: `🛡 Inverted Dungeon: ${w.summary}` }); }}>🛡 Defend Vault Wave</button>
-              <button type="button" className="btn-tiny" onClick={() => setPbpOutput(JSON.stringify(exportTurnPacket(state)))}>📨 Export Play-by-Post Packet</button>
-              <button type="button" className="btn-tiny active" onClick={() => { const ep = buildCampaignEpilogue(state); dispatch('SET_EPILOGUE', ep); dispatch('ADD_SYSTEM', { text: `📜 Epilogue generated (${ep.stats.turns} turns, hash ${ep.stats.proofHash}).` }); }}>📜 Generate Epilogue</button>
-            </div>
-            {pbpOutput && <textarea readOnly rows={2} value={pbpOutput} style={{ width: '100%', fontSize: '0.75rem' }} />}
-            <div style={{ display: 'flex', gap: '0.35rem' }}>
-              <input type="text" value={heirName} onChange={e => setHeirName(e.target.value)} placeholder="Next Generation Heir name…" style={{ flex: 1 }} />
-              <button type="button" className="btn-tiny" onClick={() => {
-                const leg = advanceGenerationLegacy(state, heirName || `${state.character?.name || 'Hero'} II`);
-                dispatch('ADVANCE_LEGACY_GENERATION', leg);
-                dispatch('ADD_SYSTEM', { text: `🏛 Generation ${leg.generation}: ${leg.nextCharacter.name} takes up the mantle. ${leg.archivedLegend.monument}` });
-              }}>Advance Generation (+20y)</button>
-            </div>
-            {state.epilogue && (
-              <div style={{ padding: '0.5rem', border: '1px solid rgba(212,175,55,0.3)', borderRadius: '6px' }}>
-                <strong>Campaign Epilogue ({state.epilogue.stats.turns} turns · {state.epilogue.stats.words} words)</strong>
-                {state.epilogue.cards.map((c, idx) => <div key={idx}><b>{c.title}:</b> {c.body}</div>)}
+          )}
+
+          {tab === 'modes' && (
+            <div className="arcane-section">
+              <div className="arcane-subblock">
+                <strong>Cartridge Validator (.arcane.zip / Sandbox)</strong>
+                <textarea className="arcane-textarea" rows={3} value={cartridgeJson} onChange={e => setCartridgeJson(e.target.value)} />
+                <div className="arcane-modal-actions">
+                  <button type="button" className="arcane-btn-primary" onClick={handleValidateCartridge}>Validate &amp; Load</button>
+                </div>
+                {cartridgeReport && (
+                  <p className="arcane-empty">
+                    {cartridgeReport.ok ? `✓ Valid (${cartridgeReport.tier}, ${cartridgeReport.budget.interruptTimeoutMs}ms cap)` : `✕ Rejected: ${cartridgeReport.errors.join(', ')}`}
+                  </p>
+                )}
               </div>
-            )}
-          </div>
-        )}
+              <div className="quick-chip-row">
+                <button type="button" className="arcane-btn" onClick={() => { const r = triggerTimeLoopReset(state); dispatch('UPDATE_TIME_LOOP', r.timeLoop); dispatch('ADD_SYSTEM', { text: r.notice }); }}>⏳ Time Loop</button>
+                <button type="button" className="arcane-btn" onClick={() => { const w = stepInvertedDungeonWave(state, 'oil_snare'); dispatch('ADD_SYSTEM', { text: `🛡 Inverted Dungeon: ${w.summary}` }); }}>🛡 Defend Vault</button>
+                <button type="button" className="arcane-btn" onClick={() => setPbpOutput(JSON.stringify(exportTurnPacket(state)))}>📨 Play-by-Post Export</button>
+                <button type="button" className="arcane-btn-primary" onClick={() => { const ep = buildCampaignEpilogue(state); dispatch('SET_EPILOGUE', ep); dispatch('ADD_SYSTEM', { text: `📜 Epilogue generated (${ep.stats.turns} turns).` }); }}>📜 Epilogue</button>
+              </div>
+              {pbpOutput && <textarea className="arcane-textarea" readOnly rows={2} value={pbpOutput} />}
+              <div className="arcane-inline-form">
+                <input className="arcane-input" type="text" value={heirName} onChange={e => setHeirName(e.target.value)} placeholder="Next Generation Heir name…" />
+                <button type="button" className="arcane-btn" onClick={() => {
+                  const leg = advanceGenerationLegacy(state, heirName || `${state.character?.name || 'Hero'} II`);
+                  dispatch('ADVANCE_LEGACY_GENERATION', leg);
+                  dispatch('ADD_SYSTEM', { text: `🏛 Generation ${leg.generation}: ${leg.nextCharacter.name} takes up the mantle.` });
+                }}>Advance +20y</button>
+              </div>
+              {state.epilogue && (
+                <div className="arcane-mail-card">
+                  <strong>Campaign Epilogue ({state.epilogue.stats.turns} turns · {state.epilogue.stats.words} words)</strong>
+                  {state.epilogue.cards.map((c, idx) => <p key={idx}><b>{c.title}:</b> {c.body}</p>)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

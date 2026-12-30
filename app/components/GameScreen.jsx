@@ -28,7 +28,6 @@ import CommandInput from './CommandInput.jsx';
 import MemoryRadar from './MemoryRadar.jsx';
 import ContextMap from './ContextMap.jsx';
 import { PreviouslyOnBanner } from './PreviouslyOnBanner.jsx';
-import { SceneFramingCard } from './SceneFramingCard.jsx';
 import { GameOverlays } from '../views/game/GameOverlays.jsx';
 
 export default function GameScreen({ skillsEditMode = false, onToggleSkillsEdit = null }) {
@@ -266,7 +265,6 @@ export default function GameScreen({ skillsEditMode = false, onToggleSkillsEdit 
               jumpToLatestSignal={jumpToLatestSignal}
             />
             <PreviouslyOnBanner state={state} />
-            <SceneFramingCard state={state} dispatch={dispatch} />
 
             <DeathSaves />
             {state.character.hp > 0 && <>

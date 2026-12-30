@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
+import HoverInfoCard from './HoverInfoCard.jsx';
 
 export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle, onPaint, onJournal }) {
   const { state, dispatch } = useGame();
@@ -7,6 +8,8 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
   const [tagsOpen, setTagsOpen] = useState(false);
   const [draftTags, setDraftTags] = useState('');
   const [draftMode, setDraftMode] = useState('');
+  const [hoverInfo, setHoverInfo] = useState(null);
+
   const place = state.currentLocation || 'Aurelia Crossing';
   const hub = state.locationEnvironment === 'scifi' || /helios/i.test(place)
     ? 'Terminal' : /vespera/i.test(place) ? 'Ledger' : 'Board';
@@ -18,7 +21,27 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
     state.quests?.active?.some(quest => quest.title === 'The Missing Dock Clerk'));
   const lastNarration = [...(state.history || [])].reverse().find(e => e?.type === 'narration') || null;
 
+  const hoverTip = (title, body, badge = '') => ({
+    onMouseEnter: (e) => setHoverInfo({
+      rect: e.currentTarget.getBoundingClientRect(),
+      preferBelow: true,
+      title,
+      badge,
+      body,
+    }),
+    onMouseLeave: () => setHoverInfo(null),
+    onFocus: (e) => setHoverInfo({
+      rect: e.currentTarget.getBoundingClientRect(),
+      preferBelow: true,
+      title,
+      badge,
+      body,
+    }),
+    onBlur: () => setHoverInfo(null),
+  });
+
   const toggleTagsPopover = () => {
+    setHoverInfo(null);
     if (!tagsOpen) {
       setDraftTags(lastNarration?.imageTags || '');
       setDraftMode(lastNarration?.imageMode || '');
@@ -36,6 +59,7 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
 
   return (
     <header className="mmo-story-bar">
+      <HoverInfoCard info={hoverInfo} />
       <div className="chapter">
         <span className="kicker">{modeLabel} · Day {state.day || 1} · Turn {state.turn || 0}</span>
         <h2>{place}</h2>
@@ -51,7 +75,7 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
               setTagsOpen(false);
               setLayout('auto');
             }}
-            title="Switch from offline guided story to full freeform AI narrator"
+            {...hoverTip('Switch to AI', 'Switch from offline guided play to full freeform AI narration.')}
           >
             Switch to AI
           </button>
@@ -64,15 +88,57 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
       </div>
       <div className={`mmo-story-bar-actions ${expanded ? 'is-open' : ''} ${guided ? 'guided' : ''}`}>
         {subject && <button className="current-quest" onClick={onJournal} title={subject}>{subject}</button>}
-        <button className="mmo-story-btn" onClick={() => window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: {} }))} title="Ask without taking a turn">Info</button>
-        <button className="mmo-story-btn" onClick={onBoard} title="Guild contracts and trade">{hub}</button>
-        <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'adventure_hub')} title="Mystery Board, Downtime, Mail, Heists, Cartridges & Legacy">World Hub</button>
-        <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'session_zero')} title="Configure Session Zero tone, crunch & campaign mode">Session 0</button>
-        <button className="mmo-story-btn" onClick={onOracle} title="Oracle of Fate (Ctrl+O)">Oracle</button>
-        <button className="mmo-story-btn" onClick={() => onPaint()} disabled={state.loading || !state.history.length}
-          title="Illustrate this scene with ComfyUI">Paint</button>
+        <button
+          className="mmo-story-btn"
+          onClick={() => { setHoverInfo(null); window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: {} })); }}
+          {...hoverTip('Scene Info', 'Ask out-of-character questions about the current scene, people, or clues — time stays paused.', 'OOC')}
+        >
+          Info
+        </button>
+        <button
+          className="mmo-story-btn"
+          onClick={() => { setHoverInfo(null); onBoard(); }}
+          {...hoverTip(hub, 'Browse local guild contracts, bounties, and currency exchange.')}
+        >
+          {hub}
+        </button>
+        <button
+          className="mmo-story-btn"
+          onClick={() => { setHoverInfo(null); dispatch('SET_MODAL', 'adventure_hub'); }}
+          {...hoverTip('World Hub', 'Downtime training & crafting, Mystery Clue Board, Dawn Mail, Campfire scenes, and Special Encounters.')}
+        >
+          World Hub
+        </button>
+        <button
+          className="mmo-story-btn"
+          onClick={() => { setHoverInfo(null); dispatch('SET_MODAL', 'session_zero'); }}
+          {...hoverTip('Campaign Setup', 'Tune story tone, combat rules (Story / Tactical / Crunch), pacing director, and campaign format.', 'Rules')}
+        >
+          Campaign
+        </button>
+        <button
+          className="mmo-story-btn"
+          onClick={() => { setHoverInfo(null); onOracle(); }}
+          {...hoverTip('Oracle of Fate', 'Ask a yes/no question of fate for unexpected twists and solo GM guidance (Ctrl+O).', 'Fate')}
+        >
+          Oracle
+        </button>
+        <button
+          className="mmo-story-btn"
+          onClick={() => { setHoverInfo(null); onPaint(); }}
+          disabled={state.loading || !state.history.length}
+          {...hoverTip('Paint Scene', 'Illustrate the current story moment with local ComfyUI.')}
+        >
+          Paint
+        </button>
         {state.sceneIllustrations?.length > 0 && (
-          <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'gallery')}>Gallery</button>
+          <button
+            className="mmo-story-btn"
+            onClick={() => { setHoverInfo(null); dispatch('SET_MODAL', 'gallery'); }}
+            {...hoverTip('Art Gallery', 'Browse all scene illustrations painted during this campaign.')}
+          >
+            Gallery
+          </button>
         )}
         {!isGmMode && (guided || canResume) && <button className="mmo-story-btn" disabled={state.loading} onClick={() => {
           dispatch('SET_GUIDED_MODE', !guided);
@@ -87,7 +153,7 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
             onClick={toggleTagsPopover}
             disabled={state.loading || !lastNarration}
             aria-expanded={tagsOpen}
-            title="Tweak ComfyUI scene tags before painting"
+            {...hoverTip('Scene Art Tags', 'Tweak custom visual tags or render mode before painting.')}
           >
             ⋯
           </button>

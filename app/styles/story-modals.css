@@ -1,0 +1,350 @@
+/* Unified Dark-Obsidian & Light-Parchment Styling for Info, World Hub, Campaign Setup & Oracle */
+
+.arcane-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 10, 16, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+.arcane-modal,
+dialog.story-info {
+  width: min(560px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border-gold);
+  background: var(--bg2);
+  color: var(--text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.arcane-modal.wide { width: min(680px, 95vw); }
+dialog.story-info {
+  margin: auto;
+  inset: 0;
+}
+dialog.story-info::backdrop {
+  background: rgba(6, 10, 16, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+.arcane-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.arcane-modal-head h2 {
+  margin: 2px 0 0;
+  font-family: var(--book, Georgia, serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--gold-bright);
+}
+.arcane-modal-kicker {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.arcane-modal-lead {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text2);
+  line-height: 1.45;
+}
+.arcane-close-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.arcane-close-btn:hover { border-color: var(--border-gold); color: var(--gold-bright); }
+
+.arcane-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.arcane-tab {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.arcane-tab:hover,
+.arcane-tab.active {
+  border-color: var(--border-gold);
+  background: var(--illuminated);
+  color: var(--gold-bright);
+}
+
+.arcane-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.arcane-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.arcane-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.arcane-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text2);
+  line-height: 1.45;
+}
+
+.arcane-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.arcane-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text2);
+}
+.arcane-field > span { font-weight: 600; color: var(--text); font-size: 12px; }
+
+.arcane-input,
+.arcane-select,
+.arcane-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+}
+.arcane-input:focus,
+.arcane-select:focus,
+.arcane-textarea:focus {
+  outline: none;
+  border-color: var(--border-gold);
+}
+.arcane-input.narrow { width: 72px; flex: 0 0 auto; }
+
+.arcane-inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.arcane-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+.arcane-btn {
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.arcane-btn:hover { border-color: var(--border-gold); color: var(--gold-bright); }
+.arcane-btn-primary {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-gold);
+  background: var(--illuminated);
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.arcane-btn-primary:hover:not(:disabled) { background: rgba(232, 192, 118, 0.24); }
+.arcane-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.arcane-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+.arcane-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.arcane-action-card:hover { border-color: var(--border-gold); background: var(--illuminated); }
+.arcane-action-card strong { color: var(--gold-bright); font-size: 12.5px; }
+.arcane-action-card small { color: var(--text2); font-size: 11px; line-height: 1.35; }
+
+.arcane-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+.arcane-mail-card,
+.arcane-clue-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  font-size: 12px;
+}
+.arcane-mail-card p,
+.arcane-clue-card p { margin: 4px 0 0; color: var(--text2); line-height: 1.45; }
+.arcane-clue-list { display: flex; flex-direction: column; gap: 6px; }
+.arcane-clue-card { display: flex; gap: 8px; align-items: baseline; }
+.arcane-clue-card span { color: var(--gold); font-family: var(--mono-font); font-size: 11px; font-weight: 700; }
+.arcane-clue-card p { margin: 0; color: var(--text); }
+.arcane-pill.gold {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-gold);
+  background: var(--illuminated);
+  color: var(--gold-bright);
+}
+
+/* StoryInfo specifics */
+.story-info-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.story-info-meta span {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text2);
+}
+.story-info-meta span.accent { border-color: var(--border-gold); color: var(--gold-bright); }
+.story-info-summary { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text); }
+.info-fold {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg3);
+  padding: 8px 11px;
+  font-size: 12.5px;
+}
+.info-fold summary { cursor: pointer; font-weight: 600; color: var(--gold-bright); }
+.info-fold p { margin: 8px 0 0; color: var(--text2); line-height: 1.5; }
+.info-evidence-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.info-evidence-chip {
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  color: var(--text);
+}
+.story-info-form { display: flex; flex-direction: column; gap: 8px; }
+.quick-chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.quick-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.quick-chip:hover { border-color: var(--border-gold); color: var(--gold-bright); }
+.info-answer-card p { margin: 0; }
+.info-answer-card.has-answer {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-gold);
+  background: var(--illuminated);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+/* Oracle Drawer Polish */
+.oracle-v3 .oracle-header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(232, 192, 118, 0.08), transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.oracle-v3 .oracle-title {
+  font-family: var(--book, Georgia, serif);
+  font-size: 18px;
+  color: var(--gold-bright);
+  margin-top: 2px;
+}
+.oracle-v3 .likelihood-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 6px;
+  border-radius: 8px;
+}
+.oracle-v3 .likelihood-btn small { font-family: var(--mono-font); font-size: 10px; opacity: 0.72; }
+.oracle-verdict-card {
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--border-gold);
+  background: linear-gradient(180deg, rgba(232, 192, 118, 0.1), rgba(255, 255, 255, 0.02));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+.oracle-interp {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  text-align: left;
+  width: 100%;
+}
