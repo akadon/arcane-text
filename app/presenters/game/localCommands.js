@@ -13,12 +13,28 @@ import { checkRestSafety, getCraftableRecipes } from '../../../engine/world/syst
 import { createHaldenSocialDuel } from '../../../engine/core/dock-clerk-adventure';
 import { createSocialDuel } from '../../../engine/rules/social-duel';
 import { getContentLibrary, CONTENT_COUNTS } from '../../../engine/catalog/content/index';
+import { resolveCleanFlee } from '../../../engine/rules/combat/intents.js';
+import { tryHandleFeatureCommand } from './featureCommands.js';
 
 export function tryHandleLocalCommand({
   rawInput, cmd, cmdLower, current, dispatch, setSubject, setShowHints,
   setTurnNotice, oracleRequestRef, openPanel, pushRoll,
 }) {
-  if (/^\/name(?:\s|$)/i.test(String(rawInput).trim())) {
+  const rawTrimmed = String(rawInput || '').trim();
+  if (/^(?:\(\s*ooc\s*:|\(\(|\[\s*ooc\b)/i.test(rawTrimmed)) {
+    const cleanQuestion = rawTrimmed.replace(/^(?:\(\s*ooc\s*:|\(\(|\[\s*ooc\s*:?)\s*/i, '').replace(/(?:\)\)|\)|\])$/, '').trim();
+    setSubject({ question: cleanQuestion || 'Check current character status and rules' });
+    return { handled: true, readOnly: true };
+  }
+  if (/^\/?clean\s+flee$/i.test(rawTrimmed) && current.combat?.active && !current.loading) {
+    const flee = resolveCleanFlee(current);
+    if (flee.tickedClockId) dispatch('ADVANCE_WORLD_CLOCK', { id: flee.tickedClockId, delta: 1 });
+    dispatch('ADJUST_DREAD', flee.dreadDelta);
+    dispatch('END_COMBAT');
+    dispatch('ADD_SYSTEM', { text: `🏃 ${flee.campaignLoss}` });
+    return { handled: true, readOnly: false };
+  }
+  if (/^\/name(?:\s|$)/i.test(rawTrimmed)) {
     const name = cmd.slice(4).trim();
     if (!current.loading && name && name.length <= 36) {
       dispatch('UPDATE_CHARACTER', { ...namePatch(current.character, name), identityVersion: 1 });
@@ -212,6 +228,9 @@ export function tryHandleLocalCommand({
     dispatch('ADD_SYSTEM', { text: `Library (${cat}): ${results.length}/${CONTENT_COUNTS[cat] || 0} entries available.` });
     return { handled: true, readOnly: true };
   }
+
+  const featRes = tryHandleFeatureCommand({ rawInput, cmd, cmdLower, current, dispatch });
+  if (featRes.handled) return featRes;
 
   return { handled: false, readOnly: false };
 }

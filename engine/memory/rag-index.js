@@ -142,7 +142,11 @@ export function buildMemoryDocuments(state = {}, { visibleSecretCheck } = {}) {
   return docs;
 }
 
-export function retrieveRelevantMemories(state = {}, query = '', { limit = 8, visibleSecretCheck } = {}) {
+export function retrieveRelevantMemories(
+  state = {},
+  query = '',
+  { limit = 8, visibleSecretCheck, includeSerendipity = false, serendipityMinAge = 5 } = {}
+) {
   const docs = buildMemoryDocuments(state, { visibleSecretCheck });
   if (docs.length === 0) return [];
 
@@ -186,5 +190,21 @@ export function retrieveRelevantMemories(state = {}, query = '', { limit = 8, vi
   });
 
   scored.sort((a, bDoc) => bDoc.score - a.score);
-  return scored.slice(0, limit);
+  if (!includeSerendipity || limit < 2 || scored.length <= limit) {
+    return scored.slice(0, limit);
+  }
+
+  // HypaMemory serendipity slot (~10-15% of budget): reserve 1 slot for a high-salience older event
+  const primaryCount = Math.max(1, limit - Math.max(1, Math.round(limit * 0.125)));
+  const primary = scored.slice(0, primaryCount);
+  const chosenIds = new Set(primary.map((d) => d.id));
+  const olderPool = scored
+    .slice(primaryCount)
+    .filter((d) => !chosenIds.has(d.id) && (currentTurn - (d.turn || 0)) >= serendipityMinAge)
+    .sort((a, bDoc) => (bDoc.importance - a.importance) || (a.turn - bDoc.turn));
+
+  if (olderPool.length === 0) return scored.slice(0, limit);
+  const serendipityCount = limit - primaryCount;
+  const picks = olderPool.slice(0, serendipityCount).map((d) => ({ ...d, serendipity: true }));
+  return [...primary, ...picks];
 }

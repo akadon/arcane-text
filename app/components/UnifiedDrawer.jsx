@@ -87,6 +87,30 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
                 </div>
               )}
               {heroView === 'spells' && hasSpells ? <Spellbook /> : <CharacterSheet />}
+              <div className="camp-card">
+                <h4>Reading &amp; Telemetry Preferences</h4>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`btn-tiny ${state.readingPrefs?.dyslexiaFont ? 'active' : ''}`}
+                    onClick={() => dispatch('SET_READING_PREFS', { dyslexiaFont: !state.readingPrefs?.dyslexiaFont })}
+                  >
+                    Dyslexia Font: {state.readingPrefs?.dyslexiaFont ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    onClick={() => dispatch('SET_READING_PREFS', { lineHeight: (state.readingPrefs?.lineHeight || 1.65) >= 1.9 ? 1.55 : Number(((state.readingPrefs?.lineHeight || 1.65) + 0.15).toFixed(2)) })}
+                  >
+                    Line Height: {state.readingPrefs?.lineHeight || 1.65}
+                  </button>
+                  {(state.rlvrScores || []).length > 0 && (
+                    <small style={{ opacity: 0.75 }}>
+                      RLVR Quality: {(state.rlvrScores[state.rlvrScores.length - 1]?.reward ?? 0).toFixed(2)}
+                    </small>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -97,6 +121,7 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
               <div className="unified-subtabs">
                 <button className={`unified-subtab ${chronicleView === 'threads' ? 'active' : ''}`} onClick={() => setChronicleView('threads')}>Clocks &amp; Leads</button>
                 <button className={`unified-subtab ${chronicleView === 'codex' ? 'active' : ''}`} onClick={() => setChronicleView('codex')}>World Codex</button>
+                <button className={`unified-subtab ${chronicleView === 'journal' ? 'active' : ''}`} onClick={() => setChronicleView('journal')}>Hero Journal</button>
                 <button className={`unified-subtab ${chronicleView === 'notes' ? 'active' : ''}`} onClick={() => setChronicleView('notes')}>Notes</button>
               </div>
 
@@ -222,6 +247,22 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
 
               {chronicleView === 'codex' && <Codex />}
 
+              {chronicleView === 'journal' && (
+                <div className="unified-notes">
+                  <p className="unified-notes-hint">Diegetic hero journal (entries may become unreliable when cursed or corrupted).</p>
+                  {(state.journalEntries || []).length === 0 ? (
+                    <p style={{ opacity: 0.7 }}>No journal entries written yet.</p>
+                  ) : (
+                    (state.journalEntries || []).slice(-12).reverse().map(j => (
+                      <div key={j.id} className="clock-card" style={{ marginBottom: '0.45rem' }}>
+                        <small>Day {j.day} · T{j.turn} · {j.location}{j.unreliable ? ' · ⚠ Unreliable' : ''}</small>
+                        <p style={{ margin: '0.2rem 0 0' }}>{j.text}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
               {chronicleView === 'notes' && (
                 <div className="unified-notes">
                   <p className="unified-notes-hint">Private wanderer notes (auto-saved locally; never sent to the AI).</p>
@@ -237,6 +278,30 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
                   </div>
                 </div>
               )}
+              <div className="camp-card">
+                <h4>Reading &amp; Telemetry Preferences</h4>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`btn-tiny ${state.readingPrefs?.dyslexiaFont ? 'active' : ''}`}
+                    onClick={() => dispatch('SET_READING_PREFS', { dyslexiaFont: !state.readingPrefs?.dyslexiaFont })}
+                  >
+                    Dyslexia Font: {state.readingPrefs?.dyslexiaFont ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    onClick={() => dispatch('SET_READING_PREFS', { lineHeight: (state.readingPrefs?.lineHeight || 1.65) >= 1.9 ? 1.55 : Number(((state.readingPrefs?.lineHeight || 1.65) + 0.15).toFixed(2)) })}
+                  >
+                    Line Height: {state.readingPrefs?.lineHeight || 1.65}
+                  </button>
+                  {(state.rlvrScores || []).length > 0 && (
+                    <small style={{ opacity: 0.75 }}>
+                      RLVR Quality: {(state.rlvrScores[state.rlvrScores.length - 1]?.reward ?? 0).toFixed(2)}
+                    </small>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -354,6 +419,30 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
                   </div>
                 </div>
               )}
+              <div className="camp-card">
+                <h4>Reading &amp; Telemetry Preferences</h4>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`btn-tiny ${state.readingPrefs?.dyslexiaFont ? 'active' : ''}`}
+                    onClick={() => dispatch('SET_READING_PREFS', { dyslexiaFont: !state.readingPrefs?.dyslexiaFont })}
+                  >
+                    Dyslexia Font: {state.readingPrefs?.dyslexiaFont ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    onClick={() => dispatch('SET_READING_PREFS', { lineHeight: (state.readingPrefs?.lineHeight || 1.65) >= 1.9 ? 1.55 : Number(((state.readingPrefs?.lineHeight || 1.65) + 0.15).toFixed(2)) })}
+                  >
+                    Line Height: {state.readingPrefs?.lineHeight || 1.65}
+                  </button>
+                  {(state.rlvrScores || []).length > 0 && (
+                    <small style={{ opacity: 0.75 }}>
+                      RLVR Quality: {(state.rlvrScores[state.rlvrScores.length - 1]?.reward ?? 0).toFixed(2)}
+                    </small>
+                  )}
+                </div>
+              </div>
             </div>
           )}
         </div>

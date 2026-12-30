@@ -1,6 +1,6 @@
 # Arcane Text
 
-**Arcane Text** (`v2.0.0`) is an AI-driven, storytelling-first tabletop RPG and interactive fiction studio built on a **pure deterministic RPG engine**, a **50-agent specialist micro-chat council**, a **unified 5-stage text & entity extraction pipeline**, a **two-lane credit-shielded model gateway**, **local ComfyUI (Nova Furry XL) illustration & Kokoro multi-voice audio**, and **CAS-protected IndexedDB v8 persistence**.
+**Arcane Text** (`v3.0.0`) is an AI-driven, storytelling-first tabletop RPG and interactive fiction studio built on a **pure deterministic RPG engine**, a **native 4-batch shared-prefix specialist council (`'bundled'` default, 50 typed contracts)**, **`glm-5.3-flash-uncensored` primary OpenUncensored routing**, a **sub-1ms Three-Lane Intent Router & IC Dialogue Sub-Loop**, **4-Zone Theatre-of-the-Mind combat with all 8 D&D 2024 Weapon Masteries**, **bi-temporal HippoRAG 2 PPR memory**, an **optional local CPU GLiNER2.5 sidecar**, **local ComfyUI (Nova Furry XL) illustration & Kokoro multi-voice audio**, and **CAS-protected IndexedDB v9 persistence (`arcane-text-v6` SW)**.
 
 > For a deep technical breakdown of every subsystem, invariant, data flow, and contract, read **[docs/architecture.md](./docs/architecture.md)**.
 
@@ -14,7 +14,8 @@
 - **Two-Lane Model Harness & Local Security Gateway (`ai/harness/`, `gateway/`):** KV-cache frozen system prefix + volatile ledger, two-lane `pool.js` cooldown isolation (`agent` vs `story` vs `shared`), anti-slop & output guards, Grounded Gamemaster Mode, and a local Node proxy with `req.once('close')` cancellation, sticky session routing, raw-text credit detection, and Windows DPAPI server-side credential storage.
 - **Obsidian Rift Entry UI & Living Atlas 2.0 (`app/`):** Sculptural dual-realm Entry Interface ("Obsidian Rift Monolith & Illuminated Folio"), Calm Reading Room & HUD, semantic `--map-*` Living Atlas 2.0 (Dark Obsidian, Light Parchment, and Helios-9 Sci-Fi themes), CCv3 PNG Character Card Import Studio, and an inspectable AI Workspace (`ContextViewer`).
 - **Local ComfyUI Art & Audio Theater (`media/`):** Acyclic `media/` pipeline supporting posture-tiered Nova Furry XL Illustrious workflows, `ConditioningSetAreaPercentage` duo masks, live WebSocket latent previews, `/queue`-checked cancellation, targeted capability probes, Kokoro multi-voice TTS with Web Speech fallback, and a 13-biome procedural Web Audio soundscape with TTS ducking.
-- **Durable Hybrid Persistence & Studio Exports (`media/saves/`, `public/sw.js`):** IndexedDB v8 + compact `localStorage` fallback with Compare-And-Swap (`expectedRevision`) multi-tab conflict protection, honest `saved` / `compact_only` / `degraded` / `conflict` status reporting, SHA-256 deduplicated WebP media with garbage collection (`pruneUnreferencedMedia`), `.arcane.zip` bundles, Obsidian Markdown + `Realm-Map.canvas` ZIP export, async Book Studio HTML/PDF export, CCv3 PNG cards, and PWA Service Worker (`arcane-text-v5`).
+- **Live Volume 2 & Sandbox Campaign Systems (`engine/`, `app/components/`):** Every module is wired into the live runtime (`41/41` verified): **Session Zero Wizard** (tone, `story`/`tactical`/`crunch` combat, Cassandra/Phoebe/Randy storyteller, lines & veils), **World & Adventure Hub** (GUMSHOE + Brindlewood Bay **Mystery Board**, 2-action **Downtime**, **Dawn Mail & Letters to the Future**, **Campfire Mode**, **Chase / Heist / Siege / Deterministic Logic Puzzles**, **Helios-9 Lancer Reactor Heat**, **Gloomhaven Stamina Cards**, **`.arcane.zip` QuickJS-NG WASM Cartridge Validator**, **Play-by-Post** signed turn packets, **Generational Legacy (+20y)**, **Time-Loop Mode**, **One-Shot 5-Room Generator**, **Daily Seed Challenge**, **Inverted Dungeon**, **Campaign Epilogue & Stats**, **Helios-9 Guided Adventure**), **L4D Intensity FSM**, **Inform-7 Object Affordances + `VorplePopover`**, **Roadwarden 5-Attitude `AttitudePill`**, **Sorcery! `TimelineBeads` with persisted Fate-Lock**, **Diegetic Unreliable Hero Journal**, **Local NLI Canon Gate**, **ConText/FrameNet SRL**, **Immutable Datalog Triplestore**, **CLIP IP-Adapter Plus / DMD2 / Differential Diffusion**, **HRTF Spatial Foley + Leitmotifs**, and **Moonshine v2 STT / Silero VAD**.
+- **Durable Hybrid Persistence & Studio Exports (`media/saves/`, `public/sw.js`):** IndexedDB v9 + compact `localStorage` fallback with Compare-And-Swap (`expectedRevision`) multi-tab conflict protection, honest `saved` / `compact_only` / `degraded` / `conflict` status reporting, SHA-256 deduplicated WebP media with garbage collection (`pruneUnreferencedMedia`), `.arcane.zip` bundles, Obsidian Markdown + `Realm-Map.canvas` ZIP export, async Book Studio HTML/PDF export, CCv3 PNG cards, and PWA Service Worker (`arcane-text-v6`).
 
 ---
 
@@ -106,15 +107,17 @@ Every code file is enforced at `<= 500` physical lines with strict layer boundar
 
 | Command | Scope | Verified Status |
 | --- | --- | --- |
-| `npm run lint` | ESLint (`app/`, `engine/`, `ai/`, `media/`, `gateway/`, `public/sw.js`) + Architecture DAG & 500-line cap | `359` files, 0 errors/warnings |
-| `npm run verify:modules` | Clean ESM import load of every module across `app/`, `engine/`, `ai/`, `media/` | `284/284` passed |
+| `npm run lint` | ESLint (`app/`, `engine/`, `ai/`, `media/`, `gateway/`, `public/sw.js`) + Architecture DAG & 500-line cap | `423` files, 0 errors/warnings |
+| `npm run verify:modules` | Clean ESM import load of every module across `app/`, `engine/`, `ai/`, `media/` | Passed (100% modules) |
 | `npm run verify` | Core deterministic engine, rules, continuity & integration checks | `60/60` passed |
 | `npm run verify:boost` | Contracts, prompt prefix stability & extended rules | `19/19` passed |
-| `npm run verify:deep` | Evolution, 50-agent council, persistence, CAS conflicts, offers, binding & continuity | `87/87` passed |
+| `npm run verify:deep` | Evolution, 50-agent & v3 4-batch council, 4-zone combat, 8 masteries, CAS conflicts, bi-temporal PPR & live Volume 2 systems | `97/97` passed |
 | `npm run test:model` | Gateway proxy security, streaming aborts, error taxonomy & specialist endpoints | Passed |
-| `npm run eval:extraction` | Adversarial extraction torture suite (negation, quotes, Helios-9, malformed JSON) | `40/40` passed |
+| `npm run eval:extraction` | Adversarial extraction, reasoning-first schemas, Refusal-in-JSON, GLiNER pruning, ConText/FrameNet SRL, coref-lite, Datalog & local NLI | `85/85` passed |
 | `npm run eval:harness` | Model harness capability routing, contracts & telemetry | `30/30` passed |
 | `npm run eval:writer` | Storytelling invariants (calm pacing, refusal, death continuity, witness bounds) | `12/12` passed |
+| `npm run eval:router` | Three-Lane Intent Router, OOC isolation, IC dialogue escalation, 3-layer NPC personality & multi-step batching | `50/50` passed |
+| `npm run eval:bots` | Headless adversarial QA playtest bots (4 personas) & Dendryscope skein heatmap | `4/4` personas passed |
 | `npm run replay` | Deterministic 7-turn campaign replay (`seed=4242`) | Passed (`finalHash=cd8d8e67`) |
-| `npm run build` | Production Vite client bundle (`297` modules) | Passed |
+| `npm run build` | Production Vite client bundle (`353` modules) | Passed |
 | `npm run test:ui` | Live Playwright browser E2E (`ui-smoke.py` + `ui-guided.py` against `:5173`) | Passed |

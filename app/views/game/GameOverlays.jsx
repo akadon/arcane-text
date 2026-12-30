@@ -10,6 +10,8 @@ const OraclePanel = lazy(() => import('../../components/OraclePanel.jsx'));
 const LazyModals = lazy(() => import('./LazyModals.jsx'));
 const RestModal = lazy(() => import('../../components/RestModal.jsx'));
 const TutorialOverlay = lazy(() => import('../../components/TutorialOverlay.jsx'));
+const SessionZeroModal = lazy(() => import('../../components/SessionZeroModal.jsx').then(m => ({ default: m.SessionZeroModal })));
+const AdventureHubModal = lazy(() => import('../../components/AdventureHubModal.jsx').then(m => ({ default: m.AdventureHubModal })));
 
 export function GameOverlays({ state, dispatch, panels, images, handleCommand, handleSave, handleLoad }) {
   const {
@@ -50,6 +52,10 @@ export function GameOverlays({ state, dispatch, panels, images, handleCommand, h
 
       {state.activeModal === 'rest' ? (
         <RestModal onClose={closeModal} />
+      ) : state.activeModal === 'session_zero' ? (
+        <SessionZeroModal state={state} dispatch={dispatch} onClose={closeModal} />
+      ) : state.activeModal === 'adventure_hub' ? (
+        <AdventureHubModal state={state} dispatch={dispatch} onClose={closeModal} />
       ) : state.activeModal ? (
         <LazyModals
           activeModal={state.activeModal}

@@ -2,6 +2,7 @@ import { initialState } from './initialState.js';
 import { coreReducer } from './reducers/core.js';
 import { characterReducer } from './reducers/character.js';
 import { combatReducer } from './reducers/combat.js';
+import { featuresReducer } from './reducers/features.js';
 import { worldReducer } from './reducers/world.js';
 import { timelineReducer } from './reducers/timeline.js';
 
@@ -15,6 +16,7 @@ const domainReducers = [
   coreReducer,
   characterReducer,
   combatReducer,
+  featuresReducer,
   worldReducer,
   timelineReducer,
 ];

@@ -46,7 +46,7 @@ test('v8 storage round-trips evolution state, compacts media, and is idempotent'
   }];
 
   const packed = Store._pack(state);
-  assert.equal(packed.version, 8);
+  assert.equal(packed.version, 9);
   Store.save('EvolutionTest', '1', state);
   const rawLocal = storage.get(Store.key('EvolutionTest')) || '';
   assert.ok(rawLocal.length < 50000, `localStorage save kept media payload: ${rawLocal.length} bytes`);
@@ -72,7 +72,7 @@ test('v8 storage round-trips evolution state, compacts media, and is idempotent'
   const legacy = { version: 5, character: state.character, history: [], currentLocation: 'Aurelia Crossing', inventory: [], codex: { locations: [] } };
   const migratedOnce = Store.migrate(clone(legacy));
   const migratedTwice = Store.migrate(clone(migratedOnce));
-  assert.equal(migratedOnce.version, 8);
+  assert.equal(migratedOnce.version, 9);
   assert.equal(stableStateHash(migratedOnce), stableStateHash(migratedTwice), 'migration is not idempotent');
 });
 
@@ -103,7 +103,7 @@ test('IndexedDB zip bundle includes media and validates CRC/signatures', async (
   assert.ok(crc32(new Uint8Array([1, 2, 3])) > 0);
 });
 
-test('all legacy save versions 0-7 migrate to v8 idempotently', () => {
+test('all legacy save versions normalize to v9 idempotently', () => {
   const required = [
     'rngSeed', 'chaosFactor', 'adaptationFactor', 'fate', 'strain', 'fallout', 'restsSinceLong', 'guildRank',
     'guildPoints', 'shards', 'safehouse', 'simAdventurers', 'grudgeRegistry', 'causalEvents', 'patchTimeline',
@@ -126,7 +126,7 @@ test('all legacy save versions 0-7 migrate to v8 idempotently', () => {
       buffs: [],
     };
     const migrated = Store.migrate(clone(legacy));
-    assert.equal(migrated.version, 8, `version ${version} did not reach v8`);
+    assert.equal(migrated.version, 9, `version ${version} did not reach v9`);
     assert.ok(migrated.worldGraph?.nodes?.['Aurelia Crossing']);
     assert.ok(migrated.worldClocks.length >= 3);
     for (const field of required) {

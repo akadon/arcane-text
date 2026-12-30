@@ -11,6 +11,7 @@ import { getSignatureTraits } from '../../engine/rules/social-duel';
 import { isCalmAction } from '../../engine/core/director';
 import { inferWeaponMastery } from '../../engine/rules/srd52';
 import { summarizeSeasonalArcForPrompt } from '../../engine/core/seasonal-arcs';
+import { buildV3LivePromptLines } from './prompt-context-v3.js';
 import { summarizeOffersForPrompt } from '../../engine/world/society/offers.js';
 import { getLocationAtmosphere } from '../../engine/world/ecology/ecology.js';
 import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
@@ -25,6 +26,9 @@ const CLASS_DISCOVERY_LENS = {
   Warlock: 'Pact whispers, planar seams, eldritch debts, and hungry relics.',
   Warrior: 'Choke points, forged steel quality, guard spacing, and martial scars.',
 };
+
+// --- Trailing assistant-menu stripper (re-exported from pure output-guard) ---
+export { stripTrailingAssistantMenus } from '../harness/output-guard.js';
 
 // --- Token estimation ---
 export function estimateTokenCount(text) {
@@ -301,6 +305,7 @@ export function buildVolatileTurnState(character, state = {}) {
     volatileScene.push(`The chronicle has shifted: ${storyShift.text || storyShift.kind}. Carry this change into the next scene without resetting location, inventory, or character.`);
   }
   if (slopNote) volatileScene.push(slopNote);
+  for (const v3Line of buildV3LivePromptLines(state)) volatileScene.push(v3Line);
   if (volatileScene.length > 0) sections.push(`[SCENE ANCHOR]\n- ${volatileScene.join('\n- ')}`);
 
   if ((momentum.stalled && !isCalmAction(state._actionQuery) && sceneType !== 'downtime') || momentum.forbidden.length > 0) {

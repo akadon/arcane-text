@@ -281,7 +281,7 @@ test('v6 saves migrate cleanly into v8 open-world atlas, clocks, factions, and e
     buffs: [],
   };
   const migrated = Store.migrate(clone(legacyV6));
-  assert.equal(migrated.version, 8);
+  assert.equal(migrated.version, 9);
   assert.equal(migrated.rngSeed, 1337);
   assert.deepEqual(migrated.fate, { spark: 1, dread: 0 });
   assert.equal(migrated.restsSinceLong, 0);

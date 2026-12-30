@@ -35,3 +35,34 @@ export function reconcileTurnExtraction({ rawReply = '', state = {}, declaredUpd
     },
   };
 }
+
+export const CLOSED_RPG_ONTOLOGY = new Set([
+  'NPC', 'Location', 'Item', 'Faction', 'Contract_Clause', 'Clue', 'Injury', 'Posture_Cue',
+]);
+
+export function pruneOrphanRelations(entities = [], relations = []) {
+  const resolved = new Set(
+    (Array.isArray(entities) ? entities : [])
+      .map(e => String(e?.text || e?.name || e?.value || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const kept = [];
+  const pruned = [];
+  for (const rel of (Array.isArray(relations) ? relations : [])) {
+    const src = String(rel?.source || rel?.head || '').trim().toLowerCase();
+    const dst = String(rel?.target || rel?.tail || '').trim().toLowerCase();
+    if (src && dst && resolved.has(src) && resolved.has(dst)) {
+      kept.push(rel);
+    } else {
+      pruned.push({ ...rel, reason: 'unresolved_endpoint' });
+    }
+  }
+  return { kept, pruned };
+}
+
+export function reconcileGlinerPayload(payload = {}) {
+  const entities = (Array.isArray(payload?.entities) ? payload.entities : [])
+    .filter(e => e && CLOSED_RPG_ONTOLOGY.has(String(e.label || '')));
+  const { kept, pruned } = pruneOrphanRelations(entities, payload?.relations || []);
+  return { entities, relations: kept, prunedRelations: pruned };
+}

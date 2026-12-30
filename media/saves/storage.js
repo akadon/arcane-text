@@ -8,41 +8,14 @@ import { migrate, defaults, SAVE_VERSION } from './schema.js';
 import { restore } from './restore.js';
 import { anchorHistoryPatchForCompaction } from '../../engine/rules/patch-undo.js';
 import { pruneOffers } from '../../engine/world/society/offers.js';
+import {
+  revisionBySlot, broadcastSave, subscribeSaveSync, recordTabRevision,
+  emitPersistStatus, resolveExpectedRev, checkLocalConflict,
+} from './cas-guard.js';
+
+export { subscribeSaveSync };
 
 const PREFIX = 'at_saves_';
-const revisionBySlot = new Map();
-const TAB_ID = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-let syncChannel = null;
-function getSyncChannel() {
-  if (syncChannel || typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return syncChannel;
-  try { syncChannel = new BroadcastChannel('arcane_saves_sync'); syncChannel.unref?.(); } catch { syncChannel = null; }
-  return syncChannel;
-}
-function broadcastSave(username, slot, saveRevision) {
-  try { getSyncChannel()?.postMessage({ tabId: TAB_ID, username, slot, saveRevision }); } catch { /* ignore */ }
-}
-function recordTabRevision(username, slot, saveRevision) {
-  const owner = username || 'default';
-  revisionBySlot.set(`${owner}:${slot}`, saveRevision);
-  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
-    try { window.dispatchEvent(new CustomEvent('arcane-save-revision', { detail: { username: owner, slot, saveRevision } })); } catch { /* ignore */ }
-  }
-}
-export function subscribeSaveSync(handler) {
-  const ch = getSyncChannel();
-  if (!ch || typeof handler !== 'function') return () => {};
-  const listener = (e) => { if (e?.data && e.data.tabId !== TAB_ID) handler(e.data); };
-  ch.addEventListener('message', listener);
-  return () => ch.removeEventListener('message', listener);
-}
-
-function emitPersistStatus(state, detail = '') {
-  const status = { state, detail, at: new Date().toISOString() };
-  Store.lastPersistStatus = status;
-  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
-    try { window.dispatchEvent(new CustomEvent('arcane-persist-status', { detail: status })); } catch { /* ignore */ }
-  }
-}
 
 function compactStateForLocal(packed, lean = false) {
   const isVolatile = (u) => Boolean(u && (u.startsWith('data:') || u.startsWith('blob:')));
@@ -155,6 +128,11 @@ export const Store = {
       pendingDefenses: state.pendingDefenses || [],
       worldOffers: pruneOffers(state.worldOffers || [], 24),
       pinnedClues: (state.pinnedClues || []).slice(0, 500),
+      npcPersonalities: state.npcPersonalities || {},
+      memoryRadarMuted: Array.isArray(state.memoryRadarMuted) ? state.memoryRadarMuted.slice(-60) : [],
+      gearLoad: state.gearLoad || 'normal',
+      biTemporalFacts: (state.biTemporalFacts || []).slice(-200),
+      delveTorch: Number.isFinite(Number(state.delveTorch)) ? Number(state.delveTorch) : 6,
       guidedMode: Boolean(state.guidedMode),
       roleMode: state.roleMode === 'gm' ? 'gm' : 'player',
       seasonalArc: state.seasonalArc || null,
@@ -269,24 +247,11 @@ export const Store = {
   },
 
   _resolveExpectedRev(state, options = {}) {
-    if (options?.force) return null;
-    if (options?.expectedRevision !== undefined && options?.expectedRevision !== null && Number.isFinite(Number(options.expectedRevision))) {
-      return Number(options.expectedRevision);
-    }
-    return Number(state?.saveRevision) > 0 ? Number(state.saveRevision) : null;
+    return resolveExpectedRev(state, options);
   },
 
   _checkLocalConflict(data, slot, expectedRev) {
-    const existingRev = Number(data?.[`slot_${slot}`]?.saveRevision) || 0;
-    if (expectedRev !== null && existingRev > expectedRev) {
-      emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
-      const err = new Error(`Save conflict: stored revision ${existingRev} is newer than expected base ${expectedRev}`);
-      err.code = 'SAVE_CONFLICT';
-      err.existingRevision = existingRev;
-      err.expectedRevision = expectedRev;
-      throw err;
-    }
-    return existingRev;
+    return checkLocalConflict(Store, data, slot, expectedRev);
   },
 
   _writeLocalCompact(username, slot, data, packed) {
@@ -335,7 +300,7 @@ export const Store = {
       saved = this._saveLocal(username, slot, state, options);
     } catch (err) {
       if (err?.code === 'SAVE_CONFLICT') {
-        emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+        emitPersistStatus(Store, 'conflict', 'Another tab saved a newer revision of this adventure.');
         return null;
       }
       throw err;
@@ -344,26 +309,26 @@ export const Store = {
     const id = `${username || 'default'}:${slot}`;
     if (!hasIndexedDb()) {
       putSaveRecord(id, packed, { expectedRevision: expectedRev }).catch((err) => {
-        if (err?.code === 'SAVE_CONFLICT') emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+        if (err?.code === 'SAVE_CONFLICT') emitPersistStatus(Store, 'conflict', 'Another tab saved a newer revision of this adventure.');
       });
       if (!localWritten) {
-        emitPersistStatus('degraded', 'Neither IndexedDB nor local storage accepted the save; changes are in memory only.');
+        emitPersistStatus(Store, 'degraded', 'Neither IndexedDB nor local storage accepted the save; changes are in memory only.');
       } else if (localTruncated) {
-        emitPersistStatus('compact_only', 'Recent pages saved locally; IndexedDB unavailable for full chronicle.');
+        emitPersistStatus(Store, 'compact_only', 'Recent pages saved locally; IndexedDB unavailable for full chronicle.');
       } else {
-        emitPersistStatus('saved', 'Saved locally (IndexedDB unavailable).');
+        emitPersistStatus(Store, 'saved', 'Saved locally (IndexedDB unavailable).');
       }
       return packed;
     }
-    if (localTruncated) emitPersistStatus('compact_only', 'Mirroring full chronicle to IndexedDB…');
+    if (localTruncated) emitPersistStatus(Store, 'compact_only', 'Mirroring full chronicle to IndexedDB…');
     putSaveRecord(id, packed, { expectedRevision: expectedRev })
       .then(() => {
         broadcastSave(username, slot, packed.saveRevision);
-        emitPersistStatus('saved', '');
+        emitPersistStatus(Store, 'saved', '');
       })
       .catch((err) => {
-        if (err?.code === 'SAVE_CONFLICT') emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
-        else emitPersistStatus('degraded', localTruncated ? 'Recent pages saved locally; full history mirror failed.' : 'Local backup active; IndexedDB unavailable.');
+        if (err?.code === 'SAVE_CONFLICT') emitPersistStatus(Store, 'conflict', 'Another tab saved a newer revision of this adventure.');
+        else emitPersistStatus(Store, 'degraded', localTruncated ? 'Recent pages saved locally; full history mirror failed.' : 'Local backup active; IndexedDB unavailable.');
       });
     if (slot === 'auto') requestPersistentStorage().catch(() => {});
     return packed;
@@ -374,7 +339,7 @@ export const Store = {
     try {
       await putSaveRecord(`${username || 'default'}:${slot}`, packed, { expectedRevision: expectedRev });
     } catch (err) {
-      if (err?.code === 'SAVE_CONFLICT') emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+      if (err?.code === 'SAVE_CONFLICT') emitPersistStatus(Store, 'conflict', 'Another tab saved a newer revision of this adventure.');
       throw err;
     }
     recordTabRevision(username, slot, packed.saveRevision);
@@ -382,12 +347,12 @@ export const Store = {
     if (typeof window !== 'undefined' && !await openArcaneDb()) {
       const copy = this.load(username, slot);
       if (!localWritten || copy?.savedAt !== packed.savedAt || copy.history?.length !== packed.history.length) {
-        emitPersistStatus('degraded', 'Persistent storage is unavailable.');
+        emitPersistStatus(Store, 'degraded', 'Persistent storage is unavailable.');
         throw new Error('Persistent storage is unavailable');
       }
     }
     broadcastSave(username, slot, packed.saveRevision);
-    emitPersistStatus('saved', '');
+    emitPersistStatus(Store, 'saved', '');
     if (slot === 'auto') requestPersistentStorage().catch(() => {});
     return packed;
   },

@@ -12,6 +12,8 @@ import { detectBeatLoop, buildWitnessBoundaries } from '../../engine/extraction/
 
 import { STORY_ROUTES } from '../routing/text-providers.js';
 import { inspectModelOutput, recordModelOutcome, rankRoutesForTask } from '../harness/index.js';
+import { stripTrailingAssistantMenus } from '../harness/output-guard.js';
+import { healPromptBoundary } from '../routing/local-control.js';
 import { isProviderCoolingDown, markProviderCooldown } from '../agents/pool.js';
 export const narrateWithRetry = narrate;
 export const narrateStreamWithRetry = narrateStream;
@@ -84,7 +86,7 @@ function sceneFocus(state, action, messages) {
       memory = sentence.trim().slice(0, 240);
     }
   }
-  if (memory) notes.push(`${memoryLabel}: ${memory}`);
+  if (memory) notes.push(`${memoryLabel}: ${healPromptBoundary(memory)}`);
   const beatLoop = detectBeatLoop(state.history);
   if (beatLoop) notes.push(beatLoop);
   const witnessNote = buildWitnessBoundaries(state, action);
@@ -105,7 +107,7 @@ function buildHistoryMessages(history, maxChars = 6000) {
     if (!rawTurns.length && entry.type === 'action') continue;
     const role = entry.type === 'narration' ? 'assistant' : 'user';
     const rawText = role === 'assistant'
-      ? stripNarrativeArtifacts(entry.text || '')
+      ? stripTrailingAssistantMenus(stripNarrativeArtifacts(entry.text || ''))
       : String(entry.text || '').replace(/\s*\[d20: \d+\]$/i, '').trim();
     if (!rawText) continue;
     if (used + rawText.length > maxChars && rawTurns.length > 0) {
@@ -224,6 +226,9 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
   const agentBriefLine = agentBriefs?.briefsText
     ? `\n${agentBriefs.briefsText}\n`
     : '';
+  const dialogueBriefLine = agentBriefs?.dialogueBrief
+    ? `\n${agentBriefs.dialogueBrief}\n`
+    : '';
   const infoQuestionLine = agentBriefs?.results?.intent?.pureInfoQuestion && agentBriefs?.results?.intent?.shouldAdvanceTime === false
     ? '\n[INFO QUESTION — Answer directly without advancing time, inventing threats, or spending resources.]\n'
     : '';
@@ -245,12 +250,12 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
 ${continuity}
 
 [TURN ${turn + 1} · DAY ${day}]${goalsLine ? `\nPlayer goals: ${goalsLine}` : ''}${omitted && sessionRecap ? `\nEarlier chronicle recap: ${sessionRecap}` : ''}${combatLastLine}${readyAction ? `\nReady: ${readyAction.action} when ${readyAction.trigger}.` : ''}${socialCombat ? `\nIn social combat vs ${socialCombat.opponent}: ${socialCombat.progress}/${socialCombat.target} [${socialCombat.phase}].` : ''}${sceneFrame}${checkPrompt(check)}${spellPrompt(spellCast)}${hitLine}${enemyTurnLine}${followUpLine}${directorLine}
-${focus}${agentBriefLine}${infoQuestionLine}
+${focus}${agentBriefLine}${dialogueBriefLine}${infoQuestionLine}
 Player action: ${action}
 
 ${state.deathSaves?.failures >= 3 ? 'The hero officially died earlier. Continue from their latest perspective. Do not replay the death, silently revive them or resume the old fight.' : character.hp <= 0 ? 'The hero has collapsed. Describe what they perceive and honor their action without assuming a recovery.' : ''}
 Start with the immediate effect of the action. Keep the last scene's viewpoint, speaker, distances, possessions and injuries straight. Distinguish an invitation from acceptance and a thought from speech.
-Answer questions in the speaker's own voice. If a fact is withheld, give a specific reason. Let small successes finish something. End on a consequence the player can use, not another approaching sound or recycled warning.
+Answer questions in the speaker's own voice. If a fact is withheld, give a specific reason. Let small successes finish something. End on a concrete sensory detail, spoken line, or NPC action—never on an option menu or question asking what the player does next.
 Give three distinct options tied to visible people, objects or routes in JSON. Include a peaceful option. Write commands from the player's perspective. Only name actual people as NPCs. Change location only on arrival, using a place name.`;
 
   const sampling = resolveTurnSampling({

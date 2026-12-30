@@ -1,7 +1,16 @@
+import { selectProviderForLane, isModelAllowedForLane } from './providers-v2.js';
+
+export function resolveV3ProviderRoute({ lane = 'narrator', deployment = 'hosted', preferredModelId = null } = {}) {
+  if (preferredModelId && !isModelAllowedForLane(preferredModelId, lane).allowed) {
+    return selectProviderForLane({ lane, deployment });
+  }
+  return selectProviderForLane({ lane, deployment, preferredModelId });
+}
+
 export const NARRATOR_MODELS = [
-  { id: 'deepseek-v4.1-flash-1214-uncensored', label: 'DeepSeek V4.1 Flash 1214 (Default)', note: 'Balanced storytelling, fast streaming & crisp JSON' },
+  { id: 'glm-5.3-flash-uncensored', label: 'GLM 5.3 Flash Uncensored (Default)', note: 'Low-slop v3 storytelling, crisp JSON & fast streaming' },
+  { id: 'deepseek-v4.1-flash-1214-uncensored', label: 'DeepSeek V4.1 Flash 1214', note: 'Balanced storytelling & fast fallback' },
   { id: 'deepseek-v4.1-flash-1017-uncensored', label: 'DeepSeek V4.1 Flash 1017', note: 'High-speed creative prose & expressive dialogue' },
-  { id: 'glm-5.3-flash-uncensored', label: 'GLM 5.3 Flash Uncensored', note: 'Strong structured JSON & multi-step state adherence' },
 ];
 
 export const ALLOWED_NARRATOR_MODELS = new Set(NARRATOR_MODELS.map(m => m.id));
@@ -22,6 +31,22 @@ export const UTILITY = {
 export const TIP_PATH = '/api/text/tip';
 export const GEAR_PATH = '/api/text/inventory';
 export const AGENT_PATH = '/api/text/agent';
+export const GLINER_EXTRACT_PATH = '/api/extract/gliner';
+
+export const V3_NARRATOR_TIERS = [
+  { id: 'glm-5.3', role: 'default_narrator', label: 'GLM-5.3', elo: 2077.8, slop: 1.2 },
+  { id: 'kimi-k3.1-pro', role: 'prestige_narrator', label: 'Kimi K3.1 Pro', elo: 2169.8, slop: 1.3 },
+  { id: 'glm-5.3-flash-uncensored', role: 'batched_council', label: 'GLM-5.3-Flash', elo: null, slop: null },
+  { id: 'deepseek-v4.1-flash-1017-uncensored', role: 'archivist_fallback', label: 'DeepSeek V4.1 Flash 1017', elo: 1539.9, slop: 3.1 },
+  { id: 'deepseek-v4-pro-0813', role: 'long_recap', label: 'DeepSeek V4 Pro', elo: 1552.5, slop: 2.7 },
+];
+
+export const BUNDLED_AGENT_IDS = new Set([
+  'world_rules_bundle',
+  'minds_continuity_bundle',
+  'delta_extractor_bundle',
+  'canon_quality_bundle',
+]);
 
 export const ALLOWED_AGENT_IDS = new Set([
   // Pre-turn & adjudication (16)
@@ -84,13 +109,13 @@ export const ALLOWED_AGENT_IDS = new Set([
 // Every new message starts at index zero. IDs are checked again by the local gateway.
 export const STORY_ROUTES = [
   { ...UTILITY, baseUrl: NARRATOR.baseUrl },
-  ...[NARRATOR_MODELS[0], NARRATOR_MODELS[2], NARRATOR_MODELS[1],
+  ...[NARRATOR_MODELS[0], NARRATOR_MODELS[1], NARRATOR_MODELS[2],
     { id: 'deepseek-v4.1-flash-0910-uncensored' },
   ].map(({ id }) => ({ ...NARRATOR, model: id })),
 ];
 export const AGENT_ROUTES = [
   { ...UTILITY, baseUrl: AGENT_PATH },
   { ...NARRATOR, model: NARRATOR_MODELS[0].id, baseUrl: AGENT_PATH },
-  { ...NARRATOR, model: NARRATOR_MODELS[2].id, baseUrl: AGENT_PATH },
+  { ...NARRATOR, model: NARRATOR_MODELS[1].id, baseUrl: AGENT_PATH },
 ];
 ALLOWED_NARRATOR_MODELS.add('deepseek-v4.1-flash-0910-uncensored');

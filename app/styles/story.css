@@ -213,3 +213,89 @@
   color: var(--text);
 }
 .combat-morale-tag { font-style: normal; font-size: 11px; color: var(--gold-bright); text-transform: uppercase; }
+
+/* --- Arcane Text v3.0 Minimalist Telemetry & Controls --- */
+.composer-lane-pill {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+  color: var(--text-muted, #b8b3a8);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.composer-lane-pill.lane-ooc { border-color: #60a5fa; color: #93c5fd; }
+.composer-lane-pill.lane-chat { border-color: #34d399; color: #6ee7b7; }
+.composer-lane-pill.lane-act { border-color: #f59e0b; color: #fcd34d; }
+
+.memory-radar-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.memory-radar-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-muted, #a8a29e);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.memory-radar-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
+.memory-radar-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+  color: var(--text-primary, #e7e5e4);
+  cursor: pointer;
+}
+
+.combat-zone-strip { margin: 6px 0; max-width: 100%; }
+.combat-zone-strip-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+.combat-zone-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+  max-width: 100%;
+}
+.combat-zone-cell {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 11px;
+  min-width: 0;
+}
+.combat-zone-cell.has-surface { border-color: rgba(245, 158, 11, 0.45); }
+.combat-zone-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combat-zone-meta { opacity: 0.78; font-size: 11px; }
+.combat-zone-foes { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.combat-zone-tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; background: rgba(239, 68, 68, 0.2); }
+
+.tooltip-codex-card {
+  position: fixed;
+  z-index: 60;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.18));
+  background: var(--surface-1, #18161a);
+  color: var(--text-primary, #f5f5f4);
+  font-size: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.tooltip-codex-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.tooltip-codex-kind { font-size: 11px; opacity: 0.7; margin-right: auto; text-transform: uppercase; }
+.tooltip-codex-body { margin: 0 0 6px; line-height: 1.4; }
+.tooltip-codex-meta, .tooltip-codex-curse { font-size: 11px; margin-top: 4px; opacity: 0.9; }

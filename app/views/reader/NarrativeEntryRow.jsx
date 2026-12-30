@@ -62,6 +62,7 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
               role="button"
               tabIndex={0}
               onClick={openRef}
+              onMouseEnter={() => window.dispatchEvent(new CustomEvent('arcane-tooltip-hover', { detail: seg }))}
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRef(); } }}
             >
               {seg.text}

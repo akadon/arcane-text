@@ -66,6 +66,8 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
         {subject && <button className="current-quest" onClick={onJournal} title={subject}>{subject}</button>}
         <button className="mmo-story-btn" onClick={() => window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: {} }))} title="Ask without taking a turn">Info</button>
         <button className="mmo-story-btn" onClick={onBoard} title="Guild contracts and trade">{hub}</button>
+        <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'adventure_hub')} title="Mystery Board, Downtime, Mail, Heists, Cartridges & Legacy">World Hub</button>
+        <button className="mmo-story-btn" onClick={() => dispatch('SET_MODAL', 'session_zero')} title="Configure Session Zero tone, crunch & campaign mode">Session 0</button>
         <button className="mmo-story-btn" onClick={onOracle} title="Oracle of Fate (Ctrl+O)">Oracle</button>
         <button className="mmo-story-btn" onClick={() => onPaint()} disabled={state.loading || !state.history.length}
           title="Illustrate this scene with ComfyUI">Paint</button>

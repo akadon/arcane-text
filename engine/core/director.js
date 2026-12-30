@@ -1,6 +1,9 @@
 import { analyzeStoryMomentum } from '../world/action-choices';
 import { createCombatEnemy } from '../rules/tactical-open';
 import { pickCreativeThreat, pickQbnStorylet } from './story-deck';
+import { advanceIntensityFsm, computeThreatPointBudget, selectDramaticBeat } from './intensity-director.js';
+import { selectStorylet } from '../world/ink-storylets.js';
+import { rankUtilityActions } from '../world/tactical-ai.js';
 
 const HOSTILE_ACTION_RE = /\b(attack|fight|strike|slash|stab|ambush|raid|break into|steal|pickpocket|confront|challenge|duel|charge|kill|shoot|cast\b.*\bat)\b/i;
 const NEGATED_HOSTILITY_RE = /\b(?:do not|don't|never|won't|would not|refuse to|not going to)\s+(?:attack|fight|strike|slash|stab|ambush|raid|steal|pickpocket|confront|challenge|duel|charge|kill|shoot)\b/i;
@@ -46,6 +49,61 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
   }
 
   if (isCalmAction(action)) return null;
+
+  const intensityState = advanceIntensityFsm(state.intensityDirector, {
+    hp: state.character?.hp ?? 30,
+    maxHp: state.character?.maxHp ?? 30,
+    strain: state.strain?.body || 0,
+    maxStrain: 6,
+    activeThreats: 0,
+    isCalmAction: false,
+  });
+  if (intensityState.phase === 'relax') return null;
+
+  const threatBudget = computeThreatPointBudget({
+    combatGearValue: (state.inventory?.length || 1) * 25,
+    safehouseDecorValue: (state.safehouse?.level || 0) * 100,
+    partyCount: 1 + (state.companions?.length || 0),
+    partyLevel: state.level || 1,
+    adaptationFactor: adaptation,
+    turnCount: turn,
+    storyteller: state.sessionZero?.storyteller || 'cassandra',
+    varianceRoll: 0.5,
+  });
+
+  // Check active cartridge storylets first
+  const cartridgeCards = (state.activeCartridges || []).flatMap(c => c.storylets || []);
+  if (cartridgeCards.length > 0 && random() < 0.35) {
+    const picked = selectStorylet(cartridgeCards, { options: Object.keys(state.flags || {}).filter(k => state.flags[k]), turn, tension: intensityState.intensity });
+    if (picked.selected) {
+      return {
+        kind: 'cartridge_storylet',
+        intensityState,
+        threatBudget,
+        brief: `CARTRIDGE STORYLET ("${picked.selected.id}"): ${picked.selected.prose || picked.selected.brief || 'Weave this scene beat naturally.'}`,
+      };
+    }
+  }
+
+  const arcBeat = selectDramaticBeat(state.campaignArc?.beats || [], {
+    playedBeats: intensityState.playedBeats,
+    targetTension: intensityState.intensity,
+    flags: state.flags || {},
+  });
+  if (arcBeat.selected && random() < 0.3) {
+    return {
+      kind: 'dramatic_beat',
+      intensityState,
+      threatBudget,
+      brief: `DRAMATIC BEAT ("${arcBeat.selected.id}"): ${arcBeat.selected.brief || arcBeat.selected.title || 'Advance the arc tension naturally.'}`,
+    };
+  }
+  const rankedIntents = rankUtilityActions([
+    { id: 'rumor', considerations: [0.65, 1 - intensityState.intensity] },
+    { id: 'clock', considerations: [0.6, intensityState.intensity + 0.2] },
+    { id: 'encounter', considerations: [danger / 5, intensityState.intensity] },
+  ]);
+  const topDirectorBias = rankedIntents[0]?.id || 'rumor';
 
   const storyStyle = state.combatStyle === 'story';
   const safePlace = danger <= 1 || biome === 'town';
@@ -123,6 +181,8 @@ export function rollDirectorEvent(state = {}, action = '', random = Math.random)
     return {
       kind: 'rumor',
       revealNode: target.name,
+      intensityState,
+      topDirectorBias,
       brief: `WORLD RUMOR: Have an NPC, notice, or clue naturally reveal "${target.name}" (${target.subtitle || target.environment}) — ${target.summary}`,
     };
   }

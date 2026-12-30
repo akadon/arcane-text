@@ -2,6 +2,14 @@ import { effectiveStats, skillBonus, effectiveCharacter } from '../rules/equipme
 import { rollD20, rollSkillCheck } from '../rules/dice-engine';
 import { curseForCheck } from '../rules/curses';
 
+export function classifyThreeBandOutcome(total, dc, { criticalSuccess = false, criticalFailure = false } = {}) {
+  if (criticalSuccess) return 'clean_hit';
+  if (criticalFailure) return 'complication';
+  if (total >= dc) return 'clean_hit';
+  if (total >= dc - 4) return 'costly_hit';
+  return 'complication';
+}
+
 function rollFromActionSpec(spec, state, { bargain = false, sparkEmpowered = false, random = Math.random, fixedNatural = null } = {}) {
   if (!spec || spec.checkKind === 'free') return null;
 
@@ -10,6 +18,7 @@ function rollFromActionSpec(spec, state, { bargain = false, sparkEmpowered = fal
       const nat = Math.max(1, Math.min(20, Math.round(fixedNatural)));
       const total = nat + mod;
       const success = nat === 20 || (nat !== 1 && total >= dc);
+      const band = classifyThreeBandOutcome(total, dc, { criticalSuccess: nat === 20, criticalFailure: nat === 1 });
       return {
         kind: spec.checkKind,
         skill,
@@ -19,6 +28,7 @@ function rollFromActionSpec(spec, state, { bargain = false, sparkEmpowered = fal
         total,
         dc,
         success,
+        band,
         criticalSuccess: nat === 20,
         criticalFailure: nat === 1,
         detail: `${label}: d20(${nat}) ${mod >= 0 ? '+' : ''}${mod} = ${total} vs DC ${dc} (${success ? 'Success' : 'Failure'})`,
@@ -34,11 +44,14 @@ function rollFromActionSpec(spec, state, { bargain = false, sparkEmpowered = fal
     const atkStat = /rogue|ranger/i.test(state.character?.class || '') ? Math.max(strMod, dexMod) : strMod;
     const escBonus = state.combat?.active ? Math.min(6, state.combat.escalation || 0) : 0;
     const totalMod = (spec.modifier !== null && spec.modifier !== undefined ? Number(spec.modifier) : (atkStat + (state.proficiencyBonus || 2) + escBonus)) + (sparkEmpowered ? 2 : 0);
-    const enemyAc = Number(spec.dc) || (state.combat?.enemies || []).find(e => !e.defeated)?.ac || 12;
+    const primaryEnemy = (state.combat?.enemies || []).find(e => !e.defeated);
+    const enemyAc = Number(spec.dc) || primaryEnemy?.ac || 12;
+    const vexAdvantage = Boolean(state.combat?.vexedTargetId && primaryEnemy && state.combat.vexedTargetId === primaryEnemy.id);
     const fixed = rollFixed(totalMod, enemyAc, 'Attack', 'attack');
     if (fixed) return fixed;
-    const atk = rollD20({ mode: bargain ? 'advantage' : 'normal', modifier: totalMod, random });
+    const atk = rollD20({ mode: (bargain || vexAdvantage) ? 'advantage' : 'normal', modifier: totalMod, random });
     const success = atk.critical || (!atk.fumble && atk.total >= enemyAc);
+    const band = classifyThreeBandOutcome(atk.total, enemyAc, { criticalSuccess: atk.critical, criticalFailure: atk.fumble });
     return {
       kind: 'attack',
       label: 'Attack',
@@ -48,6 +61,8 @@ function rollFromActionSpec(spec, state, { bargain = false, sparkEmpowered = fal
       total: atk.total,
       dc: enemyAc,
       success,
+      band,
+      vexAdvantage,
       criticalSuccess: atk.critical,
       criticalFailure: atk.fumble,
       detail: `Attack: d20(${atk.natural}) ${totalMod >= 0 ? '+' : ''}${totalMod} = ${atk.total} vs AC ${enemyAc} (${success ? 'Hit' : 'Miss'})`,
@@ -82,7 +97,8 @@ function rollFromActionSpec(spec, state, { bargain = false, sparkEmpowered = fal
     skillExpertise: state.skillExpertise,
     random,
   });
-  return { ...rolled, checkCurse };
+  const band = classifyThreeBandOutcome(rolled.total, dc, { criticalSuccess: rolled.criticalSuccess, criticalFailure: rolled.criticalFailure });
+  return { ...rolled, band, checkCurse };
 }
 
 export { rollFromActionSpec };

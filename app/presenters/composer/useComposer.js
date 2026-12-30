@@ -1,6 +1,7 @@
 import { useGame } from '../../state/GameContext.jsx';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { isVoiceInputSupported, createSpeechRecognizer } from '../../../media/prompts/media';
+import { selectMoonshineProfile, createVadGate, stepVadGate, estimateVoiceTurnaroundMs } from '../../../media/audio/moonshine-stt.js';
 import { SKILLS, getSkillModifier } from '../../../engine/rules/character-systems';
 import { getTransformationSkillBonus } from '../../../engine/world/transformations';
 
@@ -21,6 +22,9 @@ function useComposer({
   const [voiceSupported] = useState(() => isVoiceInputSupported());
   const [isListening, setIsListening] = useState(false);
   const [voiceText, setVoiceText] = useState('');
+  const vadGateRef = useRef(createVadGate());
+  const moonshineProfile = selectMoonshineProfile({ lowMemory: false });
+  const voiceEstimateMs = estimateVoiceTurnaroundMs({ sttMs: moonshineProfile.expectedLatencyMs }).totalMs;
 
   useEffect(() => {
     if (!disabled && returnFocusRef.current) {
@@ -83,6 +87,7 @@ function useComposer({
       const transcript = Array.from(event.results)
         .map(r => r[0].transcript)
         .join('');
+      vadGateRef.current = stepVadGate(vadGateRef.current, { speechProb: transcript ? 0.85 : 0.1, rms: transcript ? 0.04 : 0.002 }).state;
       setVoiceText(transcript);
       if (event.results[0].isFinal) {
         setInput(prev => prev + transcript);
@@ -303,16 +308,16 @@ function useComposer({
       if (e.key === 'Enter') {
         e.preventDefault();
         const palette = document.querySelector('.slash-palette');
-        if (palette) {
-          const items = palette.querySelectorAll('.slash-item');
+        const items = palette ? palette.querySelectorAll('.slash-item') : [];
+        if (items.length > 0) {
           const idx = Math.max(0, Math.min(slashIdx, items.length - 1));
-          const selected = items[idx];
-          if (selected) {
-            const cmd = selected.querySelector('.slash-cmd')?.textContent;
-            if (cmd) handleSlashSelect(cmd);
+          const cmd = items[idx]?.querySelector('.slash-cmd')?.textContent;
+          if (cmd) {
+            handleSlashSelect(cmd);
+            return;
           }
         }
-        return;
+        return submit(input);
       }
     }
 
@@ -342,9 +347,9 @@ function useComposer({
 
 
   return {
-  state, input, slashMode, slashIdx, picker,
+  state, dispatch, input, slashMode, slashIdx, picker,
   setPicker, editingAction, inputRef, returnFocusRef, voiceSupported,
-  isListening, voiceText, submit, startEditAction, startListening,
+  isListening, voiceText, voiceEstimateMs, submit, startEditAction, startListening,
   stopListening, handleSlashSelect, handleKey, handleChange, preparedSpells,
   skillList,
 };

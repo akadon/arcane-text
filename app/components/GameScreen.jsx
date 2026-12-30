@@ -25,7 +25,10 @@ import { SocialDuel } from '../views/game/SocialDuel.jsx';
 import ActionChoices from './ActionChoices.jsx';
 const GamemasterComposer = lazy(() => import('../views/game/GamemasterComposer.jsx').then(m => ({ default: m.GamemasterComposer })));
 import CommandInput from './CommandInput.jsx';
+import MemoryRadar from './MemoryRadar.jsx';
 import ContextMap from './ContextMap.jsx';
+import { PreviouslyOnBanner } from './PreviouslyOnBanner.jsx';
+import { SceneFramingCard } from './SceneFramingCard.jsx';
 import { GameOverlays } from '../views/game/GameOverlays.jsx';
 
 export default function GameScreen() {
@@ -194,6 +197,8 @@ export default function GameScreen() {
             data-weather={state.weather || 'clear'}
             data-region={state.worldGraph?.nodes?.[state.currentLocation]?.regionStyle || 'isekai_hub'}
             data-danger={(state.character?.hp || 0) <= (state.character?.maxHp || 1) * 0.3 ? 'critical' : 'normal'}
+            data-dyslexia={state.readingPrefs?.dyslexiaFont ? 'true' : 'false'}
+            style={{ lineHeight: state.readingPrefs?.lineHeight || undefined }}
           >
             <StoryBar
               layout={layout} setLayout={setLayout} showMap={showMap}
@@ -220,6 +225,8 @@ export default function GameScreen() {
               onViewingHistoricalChange={setViewingHistoricalPage}
               jumpToLatestSignal={jumpToLatestSignal}
             />
+            <PreviouslyOnBanner state={state} />
+            <SceneFramingCard state={state} dispatch={dispatch} />
 
             <DeathSaves />
             {state.character.hp > 0 && <>
@@ -279,6 +286,11 @@ export default function GameScreen() {
   </Suspense>
 
             ) : (
+            <>
+            <MemoryRadar
+              state={state}
+              onToggleMute={(id) => dispatch('TOGGLE_MEMORY_RADAR_MUTE', id)}
+            />
             <CommandInput
               onCommand={handleCommand}
               onUndo={handleUndo}
@@ -291,6 +303,7 @@ export default function GameScreen() {
               onStop={handleStop}
               isLoading={state.loading}
             />
+            </>
             )}
           </main>
 

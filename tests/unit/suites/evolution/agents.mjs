@@ -23,9 +23,9 @@ export async function runAgents({
     assert.equal(AGENT_ROUTES[0].provider, 'commandcode');
     assert.equal(AGENT_ROUTES[0].model, 'deepseek/deepseek-v4-flash');
     assert.equal(AGENT_ROUTES[1].provider, 'openuncensored');
-    assert.equal(AGENT_ROUTES[1].model, 'deepseek-v4.1-flash-1214-uncensored');
+    assert.equal(AGENT_ROUTES[1].model, 'glm-5.3-flash-uncensored');
     assert.equal(AGENT_ROUTES[2].provider, 'openuncensored');
-    assert.equal(AGENT_ROUTES[2].model, 'glm-5.3-flash-uncensored');
+    assert.equal(AGENT_ROUTES[2].model, 'deepseek-v4.1-flash-1214-uncensored');
   });
 
   test('Pre-turn council fans out Intent, NPC Minds, and Pacing in parallel and keeps frozen system stable', async () => {

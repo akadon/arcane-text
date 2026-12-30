@@ -1,7 +1,12 @@
+import { useState, useEffect } from 'react';
 import { useReader } from '../presenters/reader/useReader.js';
 import { isDayBreak } from '../presenters/reader/sections.js';
 import { NarrativeEntryRow } from '../views/reader/NarrativeEntryRow.jsx';
 import { StreamingPreview } from '../views/reader/StreamingPreview.jsx';
+import TooltipCodex from './TooltipCodex.jsx';
+import { TimelineBeads } from './TimelineBeads.jsx';
+import { VorplePopover } from './VorplePopover.jsx';
+import { listLegalAffordances } from '../../engine/core/affordance-graph.js';
 
 export default function NarrativeDisplay({
   onRegenerateAction,
@@ -10,6 +15,25 @@ export default function NarrativeDisplay({
   onViewingHistoricalChange,
   jumpToLatestSignal = 0,
 }) {
+  const [activeTooltip, setActiveTooltip] = useState(null);
+  const [tooltipPinned, setTooltipPinned] = useState(false);
+  const [vorpleNoun, setVorpleNoun] = useState(null);
+
+  useEffect(() => {
+    const onHover = (e) => {
+      if (!tooltipPinned && e?.detail) setActiveTooltip(e.detail);
+    };
+    const onVorple = (e) => {
+      if (e?.detail?.noun) setVorpleNoun(String(e.detail.noun));
+    };
+    window.addEventListener('arcane-tooltip-hover', onHover);
+    window.addEventListener('arcane-vorple-noun', onVorple);
+    return () => {
+      window.removeEventListener('arcane-tooltip-hover', onHover);
+      window.removeEventListener('arcane-vorple-noun', onVorple);
+    };
+  }, [tooltipPinned]);
+
   const {
     state, dispatch, latestScene, latestSceneSrc,
     displayRef, bottomRef, bindDay, setViewDay, speakingKey,
@@ -289,6 +313,37 @@ export default function NarrativeDisplay({
         </button>
       )}
 
+      <TimelineBeads
+        timeline={state.patchTimeline || []}
+        ironmanLocked={Boolean(state.ironmanLocked)}
+        onToggleIronman={() => dispatch('TOGGLE_IRONMAN')}
+        onRewindToTurn={(turn) => handleFork?.(turn)}
+      />
+      {vorpleNoun && (
+        <VorplePopover
+          noun={vorpleNoun}
+          verbs={(() => {
+            const legal = listLegalAffordances(state.sceneAffordances)
+              .filter(a => String(a.label || '').toLowerCase().includes(String(vorpleNoun).toLowerCase()))
+              .map(a => a.verb[0].toUpperCase() + a.verb.slice(1));
+            return legal.length > 0 ? ['Inspect', ...legal.slice(0, 2)] : ['Inspect', 'Examine', 'Interact'];
+          })()}
+          onSelectVerb={(verb, noun, meta) => {
+            if (meta?.readOnly) {
+              window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: { question: `Tell me about ${noun}` } }));
+            } else {
+              window.dispatchEvent(new CustomEvent('arcane-command', { detail: `${verb.toLowerCase()} ${noun}` }));
+            }
+          }}
+          onClose={() => setVorpleNoun(null)}
+        />
+      )}
+      <TooltipCodex
+        tooltip={activeTooltip}
+        pinned={tooltipPinned}
+        onTogglePin={() => setTooltipPinned(p => !p)}
+        onClose={() => { setTooltipPinned(false); setActiveTooltip(null); }}
+      />
       <div ref={bottomRef} />
     </div>
   );

@@ -10,6 +10,7 @@ import { getWildSurge, getFumbleResult } from '../../ai/index';
 import { rollFromActionSpec } from './rolls.js';
 import { describeCheck } from '../rules/dice-engine';
 import { resolvePreNarrationPlayerAttack, resolvePreNarrationEnemyTurn } from './prepare-combat.js';
+import { applyVolume2TurnSystems } from './prepare-systems.js';
 import { isCalmAction, rollDirectorEvent } from '../core/director';
 
 /**
@@ -309,6 +310,7 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
   const enemyStep = resolvePreNarrationEnemyTurn({ committedState, draftState, events, cmd, check });
   draftState = enemyStep.draftState;
   const { resolvedEnemyTurn, tookEnemyDamage } = enemyStep;
+  draftState = applyVolume2TurnSystems({ draftState, events, cmd, check, isCalm: isCalmAction(cmd) });
 
   // 7. Tick buffs & append player action inside the draft ONLY
   draftState = applyEvent(draftState, events, 'TICK_BUFFS');

@@ -126,8 +126,8 @@ test('Narration tries cheap first on every message, falls through invalid respon
     assert.match(await requestStory(body, undefined, (_, full) => screen.push(full)), /^The oars/);
     assert.equal(screen.at(-2), '');
     assert.match(await requestStory(body), /^The oars/);
-    assert.deepEqual(calls, ['deepseek/deepseek-v4-flash', 'deepseek-v4.1-flash-1214-uncensored',
-      'glm-5.3-flash-uncensored', 'deepseek-v4.1-flash-1017-uncensored', 'deepseek-v4.1-flash-0910-uncensored',
+    assert.deepEqual(calls, ['deepseek/deepseek-v4-flash', 'glm-5.3-flash-uncensored',
+      'deepseek-v4.1-flash-1214-uncensored', 'deepseek-v4.1-flash-1017-uncensored', 'deepseek-v4.1-flash-0910-uncensored',
       'deepseek/deepseek-v4-flash']);
   } finally { globalThis.fetch = saved; }
 });

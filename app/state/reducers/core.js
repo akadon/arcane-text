@@ -177,9 +177,10 @@ export function coreReducer(state, action) {
 
     case 'SET_COMBAT_STYLE': {
       if (state.loading) return state;
-      const story = action.payload === 'story';
+      const nextStyle = ['story', 'tactical', 'crunch'].includes(action.payload) ? action.payload : 'tactical';
+      const story = nextStyle === 'story';
       return {
-        ...state, combatStyle: story ? 'story' : 'tactical',
+        ...state, combatStyle: nextStyle,
         ...(story ? { combat: null, sceneType: state.sceneType === 'combat' ? 'exploration' : state.sceneType } : {}),
       };
     }
@@ -360,6 +361,14 @@ export function coreReducer(state, action) {
         }
       }
       return state;
+    }
+
+    case 'TOGGLE_MEMORY_RADAR_MUTE': {
+      const id = String(action.payload || '');
+      if (!id) return state;
+      const cur = Array.isArray(state.memoryRadarMuted) ? state.memoryRadarMuted : [];
+      const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(-60);
+      return { ...state, memoryRadarMuted: next };
     }
 
     case 'SET_SAVE_REVISION':

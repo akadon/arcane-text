@@ -1,5 +1,6 @@
 // Procedural ambient audio. No assets, no network: filtered noise beds plus
 // sparse event sounds generated with the Web Audio API.
+import { computeAdaptiveAudioMix, computeHrtfCoordinates } from './spatial-foley.js';
 let ctx = null;
 let master = null;
 let targetVolume = 0.5;
@@ -218,10 +219,28 @@ export function setAmbientVolume(value = 0.5) {
   if (master && ctx) master.gain.setTargetAtTime(eff, ctx.currentTime, 0.05);
 }
 
-export function duckAmbient(ducked = false) {
+export function duckAmbient(ducked = false, { phase = 'build_up', intensity = 0.25 } = {}) {
   isDucked = Boolean(ducked);
-  const eff = isDucked ? targetVolume * 0.35 : targetVolume;
+  const mix = computeAdaptiveAudioMix({ phase, intensity, speechActive: isDucked });
+  const eff = targetVolume * mix.duckGain;
   if (master && ctx) master.gain.setTargetAtTime(eff, ctx.currentTime, 0.08);
+  return mix;
+}
+
+export function playCharacterLeitmotif(name = 'NPC', { betrayed = false, zone = 'near' } = {}) {
+  const context = getContext();
+  if (!context || !master) return null;
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  const baseFreq = 260 + (Math.abs(hash) % 180);
+  const notes = betrayed ? [baseFreq, baseFreq * 0.94, baseFreq * 0.75] : [baseFreq, baseFreq * 1.25, baseFreq * 1.5];
+  const coords = computeHrtfCoordinates(zone, (Math.abs(hash) % 90) - 45, 0);
+  notes.forEach((freq, idx) => {
+    setTimeout(() => {
+      if (ctx) ping(ctx, { frequency: freq, duration: 0.22, gain: 0.035, type: betrayed ? 'sawtooth' : 'triangle' });
+    }, idx * 140);
+  });
+  return { name, betrayed, coords };
 }
 
 export function stopAmbient() {

@@ -9,6 +9,11 @@ import { runFourInSixFactionTurns } from '../world/factions';
 import { advanceSimAdventurers } from '../world/companions';
 import { createSeededRng } from '../rules/prng';
 import { advanceWeatherMarkov } from '../world/ecology/ecology.js';
+import { runSleepConsolidation } from '../turn/sleep-consolidation.js';
+import { runFactionAssetTurn, updateRegionalCommodityPrice } from '../world/factions-assets.js';
+import { generateDawnLetters, tickSettlement } from '../world/living-systems.js';
+import { tickInjuryRecovery } from '../rules/encounters-special.js';
+import { triggerTimeLoopReset } from './campaign-modes.js';
 
 export function buildDawnEvents(state = {}, { random = null, includeWorldTick = true } = {}) {
   const currentDay = Number(state.day) || 1;
@@ -64,6 +69,43 @@ export function buildDawnEvents(state = {}, { random = null, includeWorldTick = 
     );
     if (nextWeather && nextWeather !== state.weather) {
       events.push({ type: 'SET_WEATHER', payload: nextWeather });
+    }
+    if (Array.isArray(state.biTemporalFacts) && state.biTemporalFacts.length > 0) {
+      const consolidated = runSleepConsolidation({ ...state, day: nextDay });
+      events.push({ type: 'SET_BITEMPORAL_FACTS', payload: consolidated.biTemporalFacts });
+    }
+    // Volume 2 + Living World dawn updates: faction assets, settlements, letters, injuries, time-loop
+    if (Array.isArray(state.factions) && state.factions.length >= 2) {
+      const clash = runFactionAssetTurn(
+        { id: state.factions[0].id || 'f1', force: 3, cunning: 3, wealth: 3, hp: 12, facCreds: 5 },
+        { id: state.factions[1].id || 'f2', force: 3, cunning: 3, wealth: 3, hp: 12, facCreds: 5 }
+      );
+      if (clash.incomeEarned > 0 && state.settlements && Object.keys(state.settlements).length > 0) {
+        const nextSettlements = {};
+        for (const [name, s] of Object.entries(state.settlements)) {
+          const updated = tickSettlement(s, { warDisruption: clash.winner === 'tie' ? 0 : 0.1 });
+          const econ = updateRegionalCommodityPrice({ basePrice: 100, oldPrice: updated.priceIndex, supply: updated.prosperity, demand: 70 });
+          nextSettlements[name] = { ...updated, priceIndex: econ.price };
+        }
+        events.push({ type: 'SET_SETTLEMENTS', payload: nextSettlements });
+      }
+    }
+    const mail = generateDawnLetters(state, nextDay);
+    for (const letter of mail.delivered) {
+      events.push({ type: 'ADD_LETTER', payload: letter });
+      events.push({ type: 'ADD_SYSTEM', payload: { text: `✉ Dawn Letter from ${letter.from}: ${letter.subject}` } });
+    }
+    if ((state.lingeringInjuries || []).length > 0) {
+      const rec = tickInjuryRecovery(state.lingeringInjuries);
+      events.push({ type: 'SET_LINGERING_INJURIES', payload: rec.remaining });
+      for (const h of rec.healed) {
+        events.push({ type: 'ADD_SYSTEM', payload: { text: `🩹 Recovered from lingering injury: ${h.name}.` } });
+      }
+    }
+    if (state.timeLoop?.active && nextDay > (state.timeLoop.dayAnchor || 1) + 2) {
+      const reset = triggerTimeLoopReset(state);
+      events.push({ type: 'UPDATE_TIME_LOOP', payload: reset.timeLoop });
+      events.push({ type: 'ADD_SYSTEM', payload: { text: reset.notice } });
     }
   }
 

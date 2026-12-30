@@ -142,7 +142,7 @@ test('Hosted defaults ignore old local provider settings, strip reasoning and pr
   const body = buildChatBody(config, { messages: [], temperature: 0.65 });
   assert.equal(body.temperature, 0.65);
   assert.equal(body.chat_template_kwargs, undefined);
-  assert.equal(body.model, 'deepseek-v4.1-flash-1214-uncensored');
+  assert.equal(body.model, 'glm-5.3-flash-uncensored');
 
   const stripped = stripNarrativeArtifacts('<think>planning furry ambush</think>\nMoonlight spills through cedar branches.');
   assert.equal(stripped, 'Moonlight spills through cedar branches.');

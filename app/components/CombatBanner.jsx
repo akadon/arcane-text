@@ -2,6 +2,7 @@ import { useGame } from '../state/GameContext.jsx';
 import { getEnemyNextIntent } from '../../engine/rules/tactical-open';
 import { buildActionSpec } from '../../engine/world/action-spec';
 import { summarizeZoneChemistry } from '../../engine/rules/zone-chemistry';
+import CombatStrip from './CombatStrip.jsx';
 
 export default function CombatBanner({ onAction, disabled }) {
   const { state } = useGame();
@@ -52,6 +53,18 @@ export default function CombatBanner({ onAction, disabled }) {
         )}
       </div>
 
+      <CombatStrip
+        combat={combat}
+        location={state.currentLocation}
+        zoneChemistry={state.zoneChemistry}
+        intensityPhase={state.intensityDirector?.phase}
+        reactor={state.locationEnvironment === 'scifi' ? state.reactor : null}
+        disabled={disabled}
+        onCleanFlee={() => onAction('/clean flee')}
+        onStartChase={() => onAction('/chase')}
+        onOvercharge={() => onAction('/overcharge')}
+        onStabilize={() => onAction('/stabilize')}
+      />
       {activeEnemies.length > 0 && (
         <div className="combat-banner-foes">
           {activeEnemies.map((enemy) => {

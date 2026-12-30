@@ -386,6 +386,12 @@ export function worldReducer(state, action) {
       };
     }
 
+    case 'SET_BITEMPORAL_FACTS':
+      return {
+        ...state,
+        biTemporalFacts: Array.isArray(action.payload) ? action.payload.slice(-200) : (state.biTemporalFacts || []),
+      };
+
     default:
       return socialMemoryReducer(state, action);
   }

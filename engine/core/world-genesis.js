@@ -6,6 +6,10 @@ import { applyActiveModPacks } from '../rules/mod-loader';
 import { hydrateTemplate } from './story-deck';
 import { pickSeasonalArc } from './seasonal-arcs';
 import { randomSpeciesCoat } from '../../media/prompts/media';
+import { simulateWorldLegends, createHeroHooks } from '../world/legends-nemesis.js';
+import { createFactionEntity } from '../world/factions-assets.js';
+import { createAffordanceWorld } from './affordance-graph.js';
+import { generateReligionsFromLegends, buildNpcSchedules, tickSettlement } from '../world/living-systems.js';
 
 function seededRng(seedInput = 1337) {
   return createSeededRng(seedInput);
@@ -344,13 +348,48 @@ THE LIVING WORLD:
     'Helios-9 Arcology': 'rift_checkpoint',
   };
 
+  const worldLegends = simulateWorldLegends({
+    seed,
+    ticks: 24,
+    factions: factions.map(f => f.name),
+  });
+  const religions = generateReligionsFromLegends(worldLegends);
+  const heroHooks = createHeroHooks('Wanderer').hooks;
+  const factionAssets = factions.map((f, i) => createFactionEntity({ id: f.id || `fac_${i + 1}`, name: f.name, force: 3 + (i % 3), cunning: 3, wealth: 3 }));
+  const settlements = {
+    [DEFAULT_HUB_LOCATION]: tickSettlement({ name: DEFAULT_HUB_LOCATION, population: 640, prosperity: 65, safety: 72, priceIndex: 100 }),
+    'Vespera Port': tickSettlement({ name: 'Vespera Port', population: 480, prosperity: 58, safety: 45, priceIndex: 105 }),
+    'Helios-9 Arcology': tickSettlement({ name: 'Helios-9 Arcology', population: 1200, prosperity: 80, safety: 75, priceIndex: 112 }),
+  };
+  const sceneAffordances = createAffordanceWorld(
+    { [DEFAULT_HUB_LOCATION]: { name: DEFAULT_HUB_LOCATION } },
+    {
+      bounty_board: { id: 'bounty_board', name: 'Guild Bounty Board', location: DEFAULT_HUB_LOCATION, portable: false, epistemicTopics: ['harbor_contracts'] },
+      lantern_post: { id: 'lantern_post', name: 'Brass Lantern Post', location: DEFAULT_HUB_LOCATION, portable: false },
+      sealed_satchel: { id: 'sealed_satchel', name: 'Courier Satchel', location: DEFAULT_HUB_LOCATION, portable: true, container: true, open: false },
+    },
+    DEFAULT_HUB_LOCATION
+  );
+  const npcSchedules = buildNpcSchedules([
+    { name: 'Ottilie', role: 'clerk' },
+    { name: 'Hask', role: 'guard' },
+    { name: 'Voss', role: 'merchant' },
+  ]);
+
   return {
     story,
     worldGraph,
     factions,
+    factionAssets,
     worldClocks,
     simAdventurers,
     zoneStates,
+    worldLegends,
+    religions,
+    heroHooks,
+    settlements,
+    sceneAffordances,
+    npcSchedules,
     seasonalArc: pickSeasonalArc(seed),
     startLocation: DEFAULT_HUB_LOCATION,
     locationEnvironment: 'town',

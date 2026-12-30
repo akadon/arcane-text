@@ -1,7 +1,7 @@
 {
   "name": "arcane-text",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "node tools/dev-server.mjs",
@@ -21,6 +21,8 @@
     "eval:writer": "node tests/evals/eval-writer.mjs",
     "eval:extraction": "node tests/evals/eval-extraction.mjs",
     "eval:harness": "node tests/evals/eval-harness.mjs",
+    "eval:router": "node tests/evals/eval-router.mjs",
+    "eval:bots": "node tests/evals/playtest-bots.mjs",
     "replay": "node tests/evals/replay-campaign.mjs",
     "setup:text": "node tools/configure-text.mjs",
     "setup:commandcode": "node tools/configure-text.mjs commandcode",

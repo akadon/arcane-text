@@ -5,8 +5,11 @@ import { createSeededRng } from '../rules/prng';
 import { rollExpression } from '../rules/dice-engine';
 import { effectiveStats } from '../rules/equipment';
 import { evaluateEnemyMorale, resolveEnemyTurn } from '../rules/tactical-open';
-import { resolveWeaponMasteryEffect } from '../rules/srd52';
+import { applyWeaponMasteryInCombat } from '../rules/combat/masteries.js';
+import { applyMookOverflowDamage, rollStuntDeed } from '../rules/combat/intents.js';
+import { createBattlefieldZones } from '../rules/combat/zones.js';
 import { settleCombatVictoryDraft } from './rewards.js';
+import { applyRuleElementsToDraft, applyVolume2CombatSystems } from './prepare-systems.js';
 
 function pickEnemyTarget(enemies = [], cmd = '') {
   const live = enemies.filter(e => !e.defeated && e.hp > 0);
@@ -25,15 +28,36 @@ export function resolvePreNarrationPlayerAttack({ draftState, events, check, tur
     const target = pickEnemyTarget(draftState.combat.enemies, cmd);
     if (target) {
       const weapon = draftState.equipment?.mainhand;
+      const offhandWeapon = draftState.equipment?.offhand;
       const dmgDie = weapon?.damageDie || '1d8';
       const strMod = Math.floor(((effectiveStats(draftState).str || 10) - 10) / 2);
       const bonusDmg = Number(weapon?.stats?.damage || 0) + Math.max(0, strMod);
       const rolled = rollExpression(dmgDie, turnRand);
       const critExtra = check.criticalSuccess ? rollExpression(dmgDie, turnRand).total : 0;
-      const dmg = Math.max(1, rolled.total + critExtra + bonusDmg);
-      const newHp = Math.max(0, target.hp - dmg);
-      const defeatedNow = newHp <= 0 ? 1 : 0;
-      let enemies = draftState.combat.enemies.map(e => (e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e));
+      const ruleEval = applyRuleElementsToDraft(draftState, events, check);
+      draftState = ruleEval.draftState;
+      const dmg = Math.max(1, rolled.total + critExtra + bonusDmg + (ruleEval.bonus || 0));
+      draftState = applyVolume2CombatSystems({ draftState, events, check, target, cmd, dmg });
+      const overflow = applyMookOverflowDamage(draftState.combat.enemies, target.id, dmg);
+      let enemies = overflow.enemies;
+      const zones = draftState.combat.zones || createBattlefieldZones(draftState.currentLocation, draftState.zoneChemistry);
+      const masteryRes = applyWeaponMasteryInCombat({
+        weapon,
+        hit: true,
+        abilityMod: strMod,
+        profBonus: draftState.proficiencyBonus || 2,
+        target,
+        enemies,
+        combat: draftState.combat,
+        zones,
+        offhandWeapon,
+        random: turnRand,
+      });
+      enemies = masteryRes.enemies;
+      const stunt = rollStuntDeed(cmd, draftState.level || 1, turnRand);
+      const updatedTarget = enemies.find(e => e.id === target.id) || target;
+      const newHp = updatedTarget.hp;
+      const defeatedNow = overflow.defeatedIds.length || (newHp <= 0 ? 1 : 0);
       if (!enemies.every(e => e.defeated || e.hp <= 0)) {
         const moraleRes = evaluateEnemyMorale(enemies, defeatedNow, turnRand);
         enemies = moraleRes.enemies;
@@ -41,36 +65,37 @@ export function resolvePreNarrationPlayerAttack({ draftState, events, check, tur
           draftState = applyEvent(draftState, events, 'ADD_SYSTEM', { text: `⚑ Morale: ${msg}` });
         });
       }
-      const masteryRes = resolveWeaponMasteryEffect(weapon, {
-        hit: true,
-        abilityMod: strMod,
-        profBonus: draftState.proficiencyBonus || 2,
-        targetName: target.name,
-      });
-      const masteryNote = masteryRes?.note || '';
-      preResolvedPlayerHit = { target: target.name, damage: dmg, remainingHp: newHp, defeated: newHp <= 0, ...(masteryNote ? { masteryNote } : {}) };
+      const masteryNote = [masteryRes?.note, stunt?.note].filter(Boolean).join(' ');
+      preResolvedPlayerHit = { target: target.name, damage: dmg + (masteryRes.extraDamage || 0), remainingHp: newHp, defeated: newHp <= 0, ...(masteryNote ? { masteryNote } : {}) };
       draftState = applyEvent(draftState, events, 'ADD_SYSTEM', {
         text: `⚔ Your strike hits ${target.name} for ${dmg} damage (${newHp}/${target.maxHp} HP).${masteryNote ? ` ${masteryNote}` : ''}`,
       });
+      const combatUpdate = { enemies, zones, ...(masteryRes.combatPatch || {}) };
+      if (draftState.combat.vexedTargetId === target.id && !masteryRes.combatPatch?.vexedTargetId) {
+        combatUpdate.vexedTargetId = null;
+      }
       if (enemies.every(e => e.defeated || e.hp <= 0)) {
-        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies });
+        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', combatUpdate);
         draftState = settleCombatVictoryDraft(draftState, events, { random: turnRand });
       } else {
-        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies });
+        draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', combatUpdate);
       }
     }
   } else if (check?.skill === 'attack' && !check.success && draftState.combat?.active) {
     const target = pickEnemyTarget(draftState.combat.enemies, cmd);
     const weapon = draftState.equipment?.mainhand;
     const strMod = Math.floor(((effectiveStats(draftState).str || 10) - 10) / 2);
-    const graze = target ? resolveWeaponMasteryEffect(weapon, { hit: false, abilityMod: strMod, targetName: target.name }) : null;
-    if (graze?.grazeDamage > 0) {
-      const newHp = Math.max(0, target.hp - graze.grazeDamage);
-      const enemies = draftState.combat.enemies.map(e => (e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e));
+    const zones = draftState.combat.zones || createBattlefieldZones(draftState.currentLocation, draftState.zoneChemistry);
+    const graze = target ? applyWeaponMasteryInCombat({
+      weapon, hit: false, abilityMod: strMod, target, enemies: draftState.combat.enemies, combat: draftState.combat, zones, random: turnRand,
+    }) : null;
+    if (graze?.extraDamage > 0) {
+      const enemies = graze.enemies;
+      const updatedTarget = enemies.find(e => e.id === target.id) || target;
       draftState = applyEvent(draftState, events, 'ADD_SYSTEM', {
-        text: `⚔ ${graze.note} (${newHp}/${target.maxHp} HP).`,
+        text: `⚔ ${graze.note} (${updatedTarget.hp}/${target.maxHp} HP).`,
       });
-      draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies });
+      draftState = applyEvent(draftState, events, 'UPDATE_COMBAT', { enemies, zones });
       if (enemies.every(e => e.defeated || e.hp <= 0)) {
         draftState = settleCombatVictoryDraft(draftState, events, { random: turnRand });
       }

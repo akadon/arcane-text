@@ -4,6 +4,8 @@ import {
 } from './registry.js';
 import { runPooledTasks } from './pool.js';
 import { combineSignals, computeTurnChangeMask } from './shared.js';
+import { runBundledPreTurnCouncil, runBundledPostTurnCouncil } from './bundles.js';
+import { auditCanonLocally, selectNliQuantization } from '../harness/local-nli.js';
 import { getLocalTtsSettings } from '../../media/audio/tts-local.js';
 import { compilePrioritySections } from '../harness/index.js';
 import {
@@ -75,6 +77,9 @@ export async function runPreTurnCouncil(state, command, {
 } = {}) {
   if (state?.guidedMode || !prefs?.enabled) {
     return { enabled: false, briefsText: '', results: {} };
+  }
+  if (prefs?.preset === 'bundled') {
+    return runBundledPreTurnCouncil(state, command, { signal, timeoutMs, prefs });
   }
   const mask = computeTurnChangeMask(state, command);
   const smartShed = prefs?.preset === 'economy' || (prefs?.preset === 'balanced' && mask.tier === 'quiet');
@@ -259,6 +264,18 @@ export async function runPostTurnCouncil(state, turnPayload = {}, callbacks = {}
     callbacks.onArtReady?.(null);
     return { active: [] };
   }
+  if (prefs?.preset === 'bundled') {
+    const res = await runBundledPostTurnCouncil(state, turnPayload.prose || '', { signal, prefs });
+    if (res.canon?.imageTags) callbacks.onArtReady?.({ imageTags: res.canon.imageTags, shouldPaint: true });
+    else callbacks.onArtReady?.(null);
+    if (res.delta) callbacks.onContinuityReady?.(res.delta);
+    if (res.canon) {
+      callbacks.onFactCheckReady?.(res.canon);
+      callbacks.onHostilityReady?.(res.canon);
+      callbacks.onProseCriticReady?.(res.canon);
+    }
+    return { active: ['delta_extractor_bundle', 'canon_quality_bundle'], bundled: true, ...res };
+  }
   const active = [];
   const taskFns = [];
 
@@ -279,7 +296,23 @@ export async function runPostTurnCouncil(state, turnPayload = {}, callbacks = {}
   }
   schedule('continuity', true, () => runContinuityAuditor(state, turnPayload, { signal, prefs }), callbacks.onContinuityReady);
   schedule('extraction_verifier', shouldRunExtractionVerifier(turnPayload), () => runExtractionVerifierAgent(state, turnPayload, { signal, prefs }), callbacks.onExtractionVerifyReady);
-  schedule('fact_checker', true, () => runFactCheckerAgent(state, turnPayload, { signal, prefs }), callbacks.onFactCheckReady);
+  const localNli = auditCanonLocally(turnPayload.prose || '', {
+    deadNpcs: Object.entries(state?.npcMemory || {}).filter(([, m]) => m?.dead).map(([n]) => n),
+    hiddenSecrets: Object.keys(state?.visibilityTags?.curses || {}).filter(k => state.visibilityTags.curses[k] === 'hidden'),
+  });
+  const nliProfile = selectNliQuantization({ hasShaderF16: false });
+  if (!localNli.passed) {
+    callbacks.onFactCheckReady?.({
+      severity: 'major',
+      localNli: true,
+      profile: nliProfile,
+      violations: localNli.violations.map(v => ({ fixHint: v.detail, ...v })),
+    });
+  } else {
+    // Local NLI passed cleanly — skip the 6,000 ms external fact_checker LLM call!
+    callbacks.onFactCheckReady?.({ severity: 'none', localNli: true, profile: nliProfile, violations: [] });
+  }
+  schedule('fact_checker', !localNli.passed, () => runFactCheckerAgent(state, turnPayload, { signal, prefs }), callbacks.onFactCheckReady);
   schedule('hostility_safety_auditor', true, () => runHostilitySafetyAuditor(state, turnPayload, { signal, prefs }), callbacks.onHostilityReady);
   schedule('visual_continuity_auditor', true, () => runVisualContinuityAuditor(state, turnPayload, { signal, prefs }), callbacks.onVisualContinuityReady);
   // Priority 2: Social, Body, Clues, Vows, Atlas, Loot, Voices

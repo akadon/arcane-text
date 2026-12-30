@@ -137,8 +137,12 @@ export function resolveEnemyTurn(state = {}, intent = null, random = Math.random
   let interceptUsed = false;
   const results = [];
   for (const enemy of foes) {
+    if (enemy.intentDisrupted) {
+      results.push({ enemy: enemy.name, attack: 'Disrupted', type: '', roll: { total: 0 }, hit: false, crit: false, damage: 0, disrupted: true });
+      continue;
+    }
     const attack = lookupEnemyAttack(enemy);
-    const roll = rollD20({ modifier: attack.hit, random });
+    const roll = rollD20({ mode: enemy.sapped ? 'disadvantage' : 'normal', modifier: attack.hit, random });
     const hit = !roll.fumble && (roll.critical || roll.total >= playerAc);
     let damage = 0;
     let interceptedBy = null;
@@ -162,6 +166,14 @@ export function resolveEnemyTurn(state = {}, intent = null, random = Math.random
     ? `${r.enemy} ${r.crit ? 'CRITS' : 'hits'} you with ${r.attack} (${r.roll.total} vs AC ${playerAc}) for ${r.damage}${r.type ? ` ${r.type}` : ''} damage${r.interceptedBy ? ` [${r.interceptedBy}]` : ''}`
     : `${r.enemy}'s ${r.attack} misses (${r.roll.total} vs AC ${playerAc})`)).join('; ');
   return { hits: results, totalDamage, anyCrit: results.some(r => r.crit && r.hit), summary };
+}
+
+export function rollReaction2d6(random = Math.random) {
+  const d1 = Math.floor(random() * 6) + 1;
+  const d2 = Math.floor(random() * 6) + 1;
+  const total = d1 + d2;
+  const attitude = total <= 5 ? 'hostile' : total <= 8 ? 'wary_negotiable' : 'friendly_curious';
+  return { total, dice: [d1, d2], attitude };
 }
 
 /**

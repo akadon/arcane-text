@@ -4,6 +4,9 @@ import {
   detectAcquiredGold, detectCharacterForm,
 } from '../extraction/narrative-parser';
 import { reconcileTurnExtraction } from '../extraction/reconciler.js';
+import { transactDatoms } from '../memory/datalog-store.js';
+import { composeJournalEntry } from '../world/living-systems.js';
+import { scoreRlvrRollout } from './rlvr-oracle.js';
 import { applyEvent } from './events.js';
 import { computePassivePerception, getRandomVoice } from '../world/systems';
 import { effectiveStats, skillBonus } from '../rules/equipment';
@@ -327,6 +330,18 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
     state: nextState,
     declaredUpdates: updates,
   });
+
+  // Live Datalog EAVT commit, diegetic hero journal, and RLVR rollout quality score
+  if (!options.isOpening && cleanProse) {
+    const nextDatalog = transactDatoms(nextState.datalog, [
+      { e: nextState.character?.name || 'Hero', a: 'visited', v: nextState.currentLocation || 'Aurelia Crossing' },
+    ], nextState.turn || 1);
+    nextState = applyEvent(nextState, events, 'SET_DATALOG', nextDatalog);
+    const jEntry = composeJournalEntry(nextState, cleanProse.split(/(?<=[.!?])\s+/)[0] || cleanProse);
+    if (jEntry) nextState = applyEvent(nextState, events, 'APPEND_JOURNAL', jEntry);
+    const rlvr = scoreRlvrRollout({ parseOk: true, prose: cleanProse, clampedFieldCount: 0 });
+    nextState = applyEvent(nextState, events, 'RECORD_RLVR_SCORE', { turn: nextState.turn || 1, reward: rlvr.reward, clicheHits: rlvr.clicheHits });
+  }
 
   return {
     committedState: nextState,

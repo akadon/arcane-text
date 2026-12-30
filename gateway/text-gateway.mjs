@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
-  NARRATOR, ALLOWED_NARRATOR_MODELS, UTILITY, GEAR_PATH, TIP_PATH, AGENT_PATH, ALLOWED_AGENT_IDS,
+  NARRATOR, ALLOWED_NARRATOR_MODELS, UTILITY, GEAR_PATH, TIP_PATH, AGENT_PATH,
+  GLINER_EXTRACT_PATH, ALLOWED_AGENT_IDS, BUNDLED_AGENT_IDS,
 } from '../ai/routing/text-providers.js';
 import { gearSnapshot } from '../engine/rules/gear-review.js';
 import { readKeys } from './credentials.mjs';
@@ -72,7 +73,7 @@ async function parseRequest(req, model) {
   }
   if (req.url === AGENT_PATH) {
     const { agentId, messages, max_tokens, temperature } = input;
-    if (typeof agentId !== 'string' || !ALLOWED_AGENT_IDS.has(agentId)) return null;
+    if (typeof agentId !== 'string' || (!ALLOWED_AGENT_IDS.has(agentId) && !BUNDLED_AGENT_IDS.has(agentId))) return null;
     if (!Array.isArray(messages) || messages.length < 1 || messages.length > 12 ||
         !messages.every(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string')) return null;
     const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
@@ -116,7 +117,7 @@ async function parseRequest(req, model) {
 
 export function textMiddleware({ keys = readKeys(), request = fetch, light = lightConfig(process.env, keys) } = {}) {
   return async function handleText(req, res, next) {
-    if (!req.url.startsWith('/api/text/')) return next();
+    if (!req.url.startsWith('/api/text/') && req.url !== GLINER_EXTRACT_PATH) return next();
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     function send(status, value = { error: 'Request failed' }) {
@@ -126,6 +127,29 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
       res.end(JSON.stringify(value));
     }
     if (!sameMachine(req)) return send(403, { error: 'forbidden' });
+    if (req.url === GLINER_EXTRACT_PATH) {
+      if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' });
+      const parts = [];
+      let sz = 0;
+      for await (const p of req) {
+        sz += p.length;
+        if (sz > 64 * 1024) return send(413, { error: 'payload_too_large' });
+        parts.push(p);
+      }
+      const glinerUrl = process.env.ARCANE_GLINER_URL || 'http://127.0.0.1:8788/extract';
+      try {
+        const up = await request(glinerUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: Buffer.concat(parts).toString('utf8'),
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!up.ok) return send(503, { error: 'gliner_unavailable' });
+        return send(200, await up.json());
+      } catch {
+        return send(503, { error: 'gliner_unavailable' });
+      }
+    }
     if (req.url === '/api/text/status' && req.method === 'GET') {
       return send(200, { openuncensored: !!keys.openuncensored, light: !!light, utility: light?.provider || null });
     }

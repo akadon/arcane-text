@@ -17,19 +17,21 @@ const onwards = option('Risk the next floor', 'descend deeper');
 const inspect = option('Read the portal markings', 'inspect the portal');
 const outside = [home, port, camp];
 
-function progress(step, shards, rope) {
+function progress(step, shards, rope, torch = 6) {
   return [
     { key: 'rift_step', value: step },
     { key: 'rift_shards', value: shards },
     { key: 'rift_rope', value: rope },
+    { key: 'rift_torch', value: Math.max(0, torch) },
   ];
 }
 
 // Odd steps are rooms. Even steps after floors 2, 4 and 6 are safe landings.
-function describe(step, shards, rope, lead = '') {
+function describe(step, shards, rope, lead = '', torch = 6) {
   const floor = Math.ceil(step / 2);
-  const title = `Floor ${floor} of 6 · ${shards} shards · ${rope} rope left`;
-  const changes = { flags: progress(step, shards, rope) };
+  const torchTag = torch <= 1 ? ' · torch guttering' : ` · torch ${torch}`;
+  const title = `Floor ${floor} of 6 · ${shards} shards · ${rope} rope left${torchTag}`;
+  const changes = { flags: progress(step, shards, rope, torch) };
   if (step % 2 === 0) {
     const next = floor === 6 ? home : onwards;
     return scene(`${lead}${title}\n\nA portal burns in the rock. Bank your haul here for ${shards * 3} gp. ${floor === 6 ? 'Beyond the arch is daylight. The rift ends here.' : 'Beyond the arch, the stair keeps falling.'}`,
@@ -62,7 +64,7 @@ export function resolveDelve(draft) {
     const gold = kept * 3;
     const exit = emergency ? 'The rescue line whips you back to the surface. Half your haul falls into the dark.' : 'You step through the portal with your prize.';
     return scene(`${exit} The guide buys ${kept} shards for ${gold} gp. Your gear is safe. The stair seals behind you.`, outside, {
-      gold, flags: [...progress(0, 0, 0), { key: 'rift_closed', value: true }],
+      gold, flags: [{ key: 'rift_closed', value: true }, ...progress(0, 0, 0)],
     });
   };
   if (landing) {

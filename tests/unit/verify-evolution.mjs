@@ -11,6 +11,8 @@ import { runAgentsWave6 } from './suites/evolution/agents-wave6.mjs';
 import { runWave2 } from './suites/evolution/wave2.mjs';
 import { runWave3 } from './suites/evolution/wave3.mjs';
 import { runWave4 } from './suites/evolution/wave4.mjs';
+import { runCombatV3 } from './suites/evolution/combat-v3.mjs';
+import { runVolume2 } from './suites/evolution/vol2.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
@@ -71,6 +73,41 @@ const { createAnatomyGraph, applyAnatomyMutation, computeAveragedLimbAc, compile
 const { createSocialDuel, resolveSocialExchange, getSignatureTraits, getPracticeAffordances } = await server.ssrLoadModule('/engine/rules/social-duel.js');
 const { interpretFreeTextIntent } = await server.ssrLoadModule('/engine/world/action-spec.js');
 const { followIdentity, restoreIdentity } = await server.ssrLoadModule('/engine/world/hero-continuity.js');
+const { createBattlefieldZones, moveEntityZone, shoveEntityZone } = await server.ssrLoadModule('/engine/rules/combat/zones.js');
+const { applyWeaponMasteryInCombat } = await server.ssrLoadModule('/engine/rules/combat/masteries.js');
+const { generateTelegraphedIntent, checkIntentDisruption, applyMookOverflowDamage, tickCombatObjective, resolveCleanFlee, rollStuntDeed } = await server.ssrLoadModule('/engine/rules/combat/intents.js');
+const { classifyThreeBandOutcome } = await server.ssrLoadModule('/engine/turn/rolls.js');
+const { rollReaction2d6 } = await server.ssrLoadModule('/engine/rules/tactical-open.js');
+const { resolveFlashback, computeZoneClaimBonuses } = await server.ssrLoadModule('/engine/rules/flashbacks.js');
+const { mergePreTurnBriefs } = await server.ssrLoadModule('/engine/turn/merge-briefs.js');
+const { buildSharedScenePrefix } = await server.ssrLoadModule('/ai/agents/bundles.js');
+const { buildLocalSamplerConfig, validateLocalQuantization } = await server.ssrLoadModule('/ai/routing/local-adapters.js');
+const { recordBiTemporalFact, invalidateBiTemporalFact, queryEvidenceAtTurn, queryWitnessBelief } = await server.ssrLoadModule('/engine/memory/evidence-graph.js');
+const { rankNodesWithPPR, queryAssociativeMemories } = await server.ssrLoadModule('/engine/memory/ppr-ranker.js');
+const { runSleepConsolidation } = await server.ssrLoadModule('/engine/turn/sleep-consolidation.js');
+const { createIntensityDirectorState, advanceIntensityFsm, computeThreatPointBudget, selectDramaticBeat } = await server.ssrLoadModule('/engine/core/intensity-director.js');
+const { createAffordanceWorld, executeAffordanceAction, listLegalAffordances, generateDungeonGrid, computeShadowcastFov } = await server.ssrLoadModule('/engine/core/affordance-graph.js');
+const { evaluateRuleElements, applyBattleFormRules, detectDecisiveModifiers } = await server.ssrLoadModule('/engine/rules/rule-elements.js');
+const { selectStorylet, selectNextTopic, buildSkeinHeatmap, createInkBridge } = await server.ssrLoadModule('/engine/world/ink-storylets.js');
+const { simulateWorldLegends, promoteNemesis } = await server.ssrLoadModule('/engine/world/legends-nemesis.js');
+const { buildControlVectorArgs, buildSpeculativeConfig, buildSafeLoraSlotRequest, healPromptBoundary } = await server.ssrLoadModule('/ai/routing/local-control.js');
+const { isModelAllowedForLane, selectProviderForLane } = await server.ssrLoadModule('/ai/routing/providers-v2.js');
+const { scoreRlvrRollout, computeGroupAdvantages } = await server.ssrLoadModule('/engine/turn/rlvr-oracle.js');
+const { computeExpectedAttackEv, resolveRecallKnowledge } = await server.ssrLoadModule('/engine/rules/pf2e-actions.js');
+const { resolveMythrasDifferential, createPostureState, applyPostureDamage } = await server.ssrLoadModule('/engine/rules/mythras-effects.js');
+const { resolveCairnAutoHit, applyDeprivationFatigue } = await server.ssrLoadModule('/engine/rules/cairn-odd.js');
+const { createReactorState, applyReactorHeat, triggerOvercharge } = await server.ssrLoadModule('/engine/rules/helios-heat.js');
+const { computeMaxStaminaTurns, resolveBlindDuelScript } = await server.ssrLoadModule('/engine/rules/stamina-cards.js');
+const { resolveSpontaneousSpell, rollBrindlewoodTheorize } = await server.ssrLoadModule('/engine/rules/spontaneous-magic.js');
+const { createFactionEntity, runFactionAssetTurn, updateRegionalCommodityPrice } = await server.ssrLoadModule('/engine/world/factions-assets.js');
+const { evaluateUtilityCurve, rankUtilityActions, planGoapActions } = await server.ssrLoadModule('/engine/world/tactical-ai.js');
+const { createFloorState, selectNextNpcSpeaker } = await server.ssrLoadModule('/engine/world/society/floor-control.js');
+const { resolveStanceModifier } = await server.ssrLoadModule('/engine/world/society/stances.js');
+const { selectConsistencyAdapter, buildDmd2FastSampler } = await server.ssrLoadModule('/media/comfy/consistency.js');
+const { selectLocalTtsBackend, planVramBudget } = await server.ssrLoadModule('/media/audio/paralinguistic-tts.js');
+const { computeHrtfCoordinates, computeAdaptiveAudioMix } = await server.ssrLoadModule('/media/audio/spatial-foley.js');
+const { createVadGate, stepVadGate, estimateVoiceTurnaroundMs } = await server.ssrLoadModule('/media/audio/moonshine-stt.js');
+const { validateCartridgeManifest, auditCartridgeScript } = await server.ssrLoadModule('/engine/world/cartridge-sandbox.js');
 const { prepareTurnDraft, commitTurnDraft, claimEligibleReward, buildStructuredRecap, buildSpellPreEvents, buildLocalFallbackReply } = await server.ssrLoadModule('/engine/core/turn-engine.js');
 const { buildDawnEvents } = await server.ssrLoadModule('/engine/core/dawn.js');
 const { evaluateTransformationDefense } = await server.ssrLoadModule('/engine/turn/transformation.js');
@@ -355,6 +392,39 @@ await runWave4({
   putSaveRecord, getSaveRecord, resolveDockClerkGuidedTurn,
   followIdentity, restoreIdentity, prepareTurnDraft, commitTurnDraft,
   upsertOffer, summarizeOffersForPrompt,
+});
+await runCombatV3({
+  test, assert, base,
+  createBattlefieldZones, moveEntityZone, shoveEntityZone,
+  applyWeaponMasteryInCombat, generateTelegraphedIntent, checkIntentDisruption,
+  applyMookOverflowDamage, tickCombatObjective, resolveCleanFlee, rollStuntDeed,
+  classifyThreeBandOutcome, rollReaction2d6, resolveEnemyTurn,
+  resolveFlashback, computeZoneClaimBonuses,
+  mergePreTurnBriefs, buildSharedScenePrefix, buildLocalSamplerConfig, validateLocalQuantization,
+  recordBiTemporalFact, invalidateBiTemporalFact, queryEvidenceAtTurn, queryWitnessBelief,
+  rankNodesWithPPR, queryAssociativeMemories, runSleepConsolidation,
+});
+await runVolume2({
+  test, assert, base,
+  createIntensityDirectorState, advanceIntensityFsm, computeThreatPointBudget, selectDramaticBeat,
+  createAffordanceWorld, executeAffordanceAction, listLegalAffordances, generateDungeonGrid, computeShadowcastFov,
+  evaluateRuleElements, applyBattleFormRules, detectDecisiveModifiers,
+  selectStorylet, selectNextTopic, buildSkeinHeatmap, createInkBridge,
+  simulateWorldLegends, promoteNemesis, retrieveRelevantMemories,
+  buildControlVectorArgs, buildSpeculativeConfig, buildSafeLoraSlotRequest, healPromptBoundary,
+  isModelAllowedForLane, selectProviderForLane, scoreRlvrRollout, computeGroupAdvantages,
+  computeExpectedAttackEv, resolveRecallKnowledge,
+  resolveMythrasDifferential, createPostureState, applyPostureDamage,
+  resolveCairnAutoHit, applyDeprivationFatigue,
+  createReactorState, applyReactorHeat, triggerOvercharge,
+  computeMaxStaminaTurns, resolveBlindDuelScript,
+  resolveSpontaneousSpell, rollBrindlewoodTheorize,
+  createFactionEntity, runFactionAssetTurn, updateRegionalCommodityPrice,
+  evaluateUtilityCurve, rankUtilityActions, planGoapActions,
+  createFloorState, selectNextNpcSpeaker, resolveStanceModifier,
+  selectConsistencyAdapter, buildDmd2FastSampler, selectLocalTtsBackend, planVramBudget,
+  computeHrtfCoordinates, computeAdaptiveAudioMix, createVadGate, stepVadGate, estimateVoiceTurnaroundMs,
+  validateCartridgeManifest, auditCartridgeScript,
 });
 let passed = 0;
 for (const [name, fn] of tests) {

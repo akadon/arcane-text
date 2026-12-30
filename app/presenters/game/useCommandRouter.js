@@ -6,6 +6,8 @@ import { canCastSpell, getSpell } from '../../../engine/rules/spellbook';
 import { generateShop, getBuyPrice, canAfford, buildPurchasedItem, getSellPrice } from '../../../engine/world/economy';
 import { getZoneMarketMultiplier, getSpeciesAttitudeMarketMultiplier } from '../../../engine/world/salvage-forge';
 import { getRandomPlace } from '../../../engine/catalog/content/index';
+import { classifyThreeLaneIntent } from '../../../engine/turn/intent-router.js';
+import { stepDialogueSubloop } from '../../../engine/turn/dialogue-subloop.js';
 import { tryHandleLocalCommand } from './localCommands.js';
 
 function useCommandRouter({
@@ -131,6 +133,18 @@ function useCommandRouter({
     }
 
     const bargainNow = Boolean(cmdOptions?.bargain ?? bargainArmedRef.current);
+    let dialogueSubloop = null;
+    if (!isChoicePick) {
+      const route = classifyThreeLaneIntent(rawInput, current);
+      if (route.lane === 'OOC') {
+        setSubject({ question: cmd });
+        return;
+      }
+      if (!current.guidedMode && route.lane === 'IC_DIALOGUE' && route.targetNpc) {
+        const sub = stepDialogueSubloop(current, cmd, { npcName: route.targetNpc });
+        if (!sub.promoted) dialogueSubloop = sub;
+      }
+    }
     const prepared = prepareTurnDraft({
       committedState: current,
       command: cmd,
@@ -142,6 +156,7 @@ function useCommandRouter({
         bargain: bargainNow,
         retryWhiteCheck: cmdOptions?.retryWhiteCheck,
         restoreCommand: cmd,
+        ...(dialogueSubloop ? { skipDirector: true, dialogueBrief: dialogueSubloop.groundingBrief } : {}),
       },
     });
     if (!prepared.ok) {

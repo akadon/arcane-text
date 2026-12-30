@@ -13,7 +13,7 @@ const VISUAL_CONTINUITY_KEY = 'at_agent_visual_continuity';
 const MAX_TRACES = 160;
 
 function defaultPrefs() {
-  return { enabled: true, preset: 'full', agents: { ...ALL_ON } };
+  return { enabled: true, preset: 'bundled', agents: { ...ALL_ON } };
 }
 
 export function getAgentCouncilPrefs() {
@@ -47,7 +47,7 @@ export function setAgentCouncilPrefs(patch = {}) {
   };
   if (patch.preset && COUNCIL_PRESETS[patch.preset]) {
     next.preset = patch.preset;
-    if (patch.preset === 'full') { next.enabled = true; next.agents = { ...ALL_ON }; }
+    if (patch.preset === 'full' || patch.preset === 'bundled') { next.enabled = true; next.agents = { ...ALL_ON }; }
     else if (patch.preset === 'balanced') { next.enabled = true; next.agents = { ...BALANCED_ON }; }
     else if (patch.preset === 'economy') { next.enabled = true; next.agents = { ...ECONOMY_ON }; }
     else if (patch.preset === 'light') { next.enabled = true; next.agents = { ...LIGHT_ON }; }

@@ -1,6 +1,10 @@
 // Pass-4 Formal Social Combat, Exalted Intimacies, Drama Tokens, Pendragon Traits & Versu Practices
 // Pure deterministic JavaScript engine for tense verbal duels, court hearings, auctions, and romance.
 
+import { resolveStanceModifier } from '../world/society/stances.js';
+import { resolveBlindDuelScript } from './stamina-cards.js';
+import { selectNextNpcSpeaker, createFloorState } from '../world/society/floor-control.js';
+
 export const SOCIAL_MOVES = {
   press_point: {
     id: 'press_point',
@@ -191,14 +195,28 @@ export function resolveSocialExchange(duel, playerMoveId = 'press_point', {
   playerBonus = 2,
   npcBonus = 2,
   spendDramaToken = false,
+  attitude = 'distanced',
+  useBlindScript = false,
   random = Math.random,
 } = {}) {
   if (!duel || !duel.active) return duel;
   const move = SOCIAL_MOVES[playerMoveId] || SOCIAL_MOVES.press_point;
+  const stanceMod = resolveStanceModifier(attitude, { skill: move.skill || 'persuasion' });
   const npcMoveId = duel.nextNpcMove || ['press_point', 'rebuttal', 'feint'][duel.exchange % 3];
   const npcMove = SOCIAL_MOVES[npcMoveId] || SOCIAL_MOVES.press_point;
+  if (useBlindScript) {
+    const blind = resolveBlindDuelScript({ playerBody: duel.playerResolve, opponentBody: duel.npcResolve });
+    const floor = selectNextNpcSpeaker(createFloorState([duel.opponent]), [{ id: duel.opponent, name: duel.opponent, urgency: 0.7 }]);
+    return {
+      ...duel,
+      active: false,
+      playerResolve: blind.playerBody,
+      npcResolve: blind.opponentBody,
+      outcome: { winner: blind.winner, compromise: blind.compromise, summary: `${floor.winner?.name || duel.opponent} blind-script duel resolved (${blind.winner}, ${blind.compromise} compromise).` },
+    };
+  }
 
-  const pRoll = Math.floor(random() * 20) + 1 + playerBonus + (spendDramaToken ? 5 : 0);
+  const pRoll = Math.floor(random() * 20) + 1 + playerBonus + (stanceMod.modifier || 0) + (spendDramaToken ? 5 : 0);
   const nRoll = Math.floor(random() * 20) + 1 + npcBonus;
 
   let playerResolve = duel.playerResolve;

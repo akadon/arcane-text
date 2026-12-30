@@ -1,6 +1,6 @@
 # Arcane Text — System Architecture Handbook
 
-> **Version:** `2.0.0` · **Runtime Stack:** React `19.2.6`, Vite `8.0.12`, Node ESM Gateway, IndexedDB `v8`, ComfyUI (SDXL Illustrious / Nova Furry XL), Kokoro / Web Speech TTS, Procedural Web Audio · **Checked Codebase:** `359` source files (`284` loadable ESM modules across `app/`, `engine/`, `ai/`, `media/`) · **Hard Size Cap:** `<= 500` physical lines per code file · **Zero-Cycle Enforcement:** `media/` & `app/state/reducers/`.
+> **Version:** `3.0.0` · **Runtime Stack:** React `19.2.6`, Vite `8.0.12`, Node ESM Gateway, IndexedDB (`SAVE_VERSION = 9`) + CAS Guard, Service Worker `arcane-text-v6`, ComfyUI (SDXL Illustrious / Nova Furry XL + CLIP IP-Adapter Plus / DMD2), Optional Local CPU GLiNER2.5 Sidecar, Kokoro / Orpheus / Qwen3-TTS, Web Audio HRTF Spatial Foley & Moonshine v2 STT · **Checked Codebase:** `423` source files (`<= 500` physical lines per code file, largest `app/styles/home.css` `491/500`) · **Zero-Cycle Enforcement:** `media/` & `app/state/reducers/`.
 
 This handbook is the complete, authoritative engineering specification for **Arcane Text**. Every module path, symbol, reducer action, HTTP endpoint, ComfyUI node ID, agent contract, migration step, and invariant documented here reflects the verified implementation in the repository.
 
@@ -31,7 +31,7 @@ Every `npm run lint` executes ESLint across three environment-scoped blocks foll
 
 | Rule | Enforced Scope | Exact Constraint |
 | --- | --- | --- |
-| **Physical Line Cap** | All `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.css`, `.py`, `.ps1`, `.html`, `.sh` files (`359` checked; excluding `node_modules/`, `dist/`, `.git/`, `__pycache__/`) | Strictly `<= 500` physical lines per file. Current largest file: `media/saves/storage.js` (`497/500`). |
+| **Physical Line Cap** | All `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.css`, `.py`, `.ps1`, `.html`, `.sh` files (`423` checked; excluding `node_modules/`, `dist/`, `.git/`, `__pycache__/`) | Strictly `<= 500` physical lines per file. Current largest file: `app/styles/home.css` (`491/500`). |
 | **Zero React in Core Layers** | `engine/`, `ai/`, `media/`, `app/state/reducers/` | Importing `react` or `react-dom` fails the build. |
 | **Engine Isolation** | `engine/` | May **not** import anything under `app/` except the pure reducer entry (`app/state/reducer.js`). Zero DOM or network calls. |
 | **AI & Media Isolation** | `ai/`, `media/` | May **not** import any file under `app/`. |
@@ -66,7 +66,7 @@ flowchart TD
     GATEWAY["gateway/ (2 files) — Local Node HTTP Proxy & Windows DPAPI Vault"]
     COMFY["Local ComfyUI Server (127.0.0.1:8188 via Vite /comfy HTTP+WS Proxy)"]
     UPSTREAM["Hosted Text APIs (Command Code / OpenUncensored via /api/text/*)"]
-    SW["public/sw.js — Offline PWA Service Worker (arcane-text-v5)"]
+    SW["public/sw.js — Offline PWA Service Worker (arcane-text-v6)"]
 
     APP --> ENGINE
     APP --> AI
@@ -109,7 +109,7 @@ flowchart TD
 
 ### 3.1 Canonical Game State Schema (`app/state/initialState.js`)
 
-The entire campaign state is a plain serializable JSON tree rooted in `initialState` (mirrored by `SAVE_VERSION = 8` in `media/saves/schema.js` and `media/saves/restore.js`):
+The entire campaign state is a plain serializable JSON tree rooted in `initialState` (mirrored by `SAVE_VERSION = 9` in `media/saves/schema.js` and `media/saves/restore.js`):
 
 | Domain | Key Fields & Default Shapes |
 | --- | --- |
@@ -489,7 +489,7 @@ flowchart TD
   - **Obsidian Vault ZIP (`campaign-export.js`):** Markdown binder for Hero, NPCs, Locations, Quests, and interactive `Canvas/Realm-Map.canvas` JSON graph + Foundry payload export.
   - **Book Studio HTML/PDF (`chronicle-export.js`):** Print-ready `@page` illustrated chronicle (`buildPrintableChronicleHtmlAsync`) with async IndexedDB `mediaHash` inlining and HTML escaping.
   - **SillyTavern CCv3/CCv2 PNG Cards (`card-interop.js`):** Reads/writes `ccv3` and `chara` PNG text chunks for hero & companion import/export.
-- **PWA Service Worker (`public/sw.js`):** Cache name `arcane-text-v5`, serving offline shell assets cleanly.
+- **PWA Service Worker (`public/sw.js`):** Cache name `arcane-text-v6`, serving offline shell assets cleanly.
 
 ---
 
@@ -519,6 +519,27 @@ flowchart TD
 | `tools/dev-server.mjs` | `npm run dev` | Starts Vite dev server with mounted `hostedText()` gateway & `/comfy` proxy on `http://localhost:5173`. |
 | `tools/configure-text.mjs` | `npm run setup:commandcode`, `npm run setup:text` | Interactive CLI encrypting provider API keys into Windows DPAPI (`gateway/credentials.mjs`). |
 | `tools/setup-comfy.ps1` / `start-comfy.ps1` | `npm run setup:comfy`, `npm run comfy` | Sets up and launches local ComfyUI server on `127.0.0.1:8188`. |
+| `tools/gliner-sidecar.py` | `python tools/gliner-sidecar.py` | Optional local CPU GLiNER2.5 sidecar (`127.0.0.1:8788`, closed RPG ontology) behind `POST /api/extract/gliner`. |
 | `tools/bench-local.mjs` | `npm run bench:local` | Benchmarks local endpoint latency. |
 | `tools/mock-llm.mjs` | — | Local mock OpenAI-compatible SSE server for offline UI testing. |
 | `tools/download-models.py` / `start-qwen.ps1` | — | Local model download and optional local Qwen runner helpers. |
+
+---
+
+## 11. Arcane Text v3.0 Upgrades Summary
+
+- **Split-Model Routing, Local Backends & 4-Batch Council:** Added `V3_NARRATOR_TIERS` & `BUNDLED_AGENT_IDS` (`ai/routing/text-providers.js`), `llama-server`/`KoboldCpp` sampler adapters with `DRY -> Min-P -> Temp -> XTC` ordering, non-zero DRY range, XTC-off JSON lanes, and quantization guards (`ai/routing/local-adapters.js`), 4 shared-prefix Domain Bundles (`ai/agents/bundles.js`, `'bundled'` preset) with deterministic Stage-2 `mergePreTurnBriefs` (`engine/turn/merge-briefs.js`), reasoning-first `evidence`-before-verdict schema validation (`ai/harness/contracts.js`), Refusal-in-Valid-JSON + blank-after-`<think>` + `stripTrailingAssistantMenus` guards (`ai/harness/output-guard.js`).
+- **Three-Lane Intent Router & IC Dialogue Sub-Loop:** Added sub-1ms `classifyThreeLaneIntent` & `detectDialogueEscalation` (`engine/turn/intent-router.js`), optional sidecar bridge (`gateway/semantic-router.mjs`), clock-pausing IC Dialogue Sub-Loop with deferred consolidation (`engine/turn/dialogue-subloop.js`), 3-Layer NPC Personality + `conflictActive` betrayal lock + 3-Tier Deterministic Wants (`engine/world/society/npc-personality.js`), multi-step benign batching & danger-halted Auto-Advance delves (`engine/turn/multi-step.js`), and the compact `Auto/Act/Chat/OOC` composer pill (`app/components/CommandInput.jsx`).
+- **Tactical 4-Zone Combat & Non-Combat Mechanics:** Added 4-Zone Theatre-of-the-Mind (`engine/rules/combat/zones.js`), mechanical execution of all 8 D&D 2024 Weapon Masteries (`engine/rules/combat/masteries.js`), telegraphed enemy intents with `Push`/`Sap`/`Topple` counterplay interrupts, Mook Squad overflow kills, Dynamic Objectives, Clean Flee Campaign Loss, and Mighty Deed Stunt Die (`engine/rules/combat/intents.js`), 3-Band Resolution (`clean_hit` / `costly_hit` / `complication` in `engine/turn/rolls.js`), 2d6 Reaction Checks (`engine/rules/tactical-open.js`), and Blades-inspired Abstract Load, Flashbacks & Zone Claims (`engine/rules/flashbacks.js`).
+- **Bi-Temporal HippoRAG 2 PPR, GLiNER2.5 & Calm Minimalist UI:** Extracted `media/saves/cas-guard.js`, added bi-temporal fact windows & witness belief queries (`engine/memory/evidence-graph.js`), pure-JS Personalized PageRank (`engine/memory/ppr-ranker.js`), append/invalidate-only Sleep-Time Consolidation (`engine/turn/sleep-consolidation.js`), optional `POST /api/extract/gliner` + `tools/gliner-sidecar.py` + `pruneOrphanRelations` (`engine/extraction/reconciler.js`), plus `TooltipCodex.jsx`, `CombatStrip.jsx`, and `MemoryRadar.jsx`.
+
+---
+
+## 12. Volume 2 Runtime Integration & Live Gameplay Features (`v3.1`)
+
+All **41/41** Volume 2 and new gameplay modules are wired directly into the live game loop, prompt compiler, reducers (`app/state/reducers/features.js`), media pipelines, and calm UI (zero orphan library modules):
+
+- **Fixed & Wired Volume 2 UI:** `TimelineBeads.jsx` passes numeric `turn` to `handleFork(turn)` with persisted `state.ironmanLocked`; `AttitudePill.jsx` dispatches `SET_ATTITUDE` into live state, narrator depth-0 cues (`ai/narrator/prompt-context-v3.js`), and `social-duel.js`; `VorplePopover.jsx` mounts inside `NarrativeDisplay.jsx` backed by `listLegalAffordances(state.sceneAffordances)`.
+- **Engine & World Simulation Live Wiring:** `director.js` runs L4D 4-state `intensity-director.js` FSM + RimWorld `<=25%` decor ThreatPts + cartridge QBN `ink-storylets.js` + `tactical-ai.js` Utility ranking; `world-genesis.js` seeds `legends-nemesis.js`, procedural religions, settlements, NPC schedules, and `affordance-graph.js`; `dawn.js` runs `factions-assets.js` + Bannerlord regional prices, Dawn Letters & Letters to the Future, injury recovery, and Time-Loop resets; `delta-policies.js` runs `scope-srl.js` + `coref-lite.js` live; `prepare-systems.js` bridges PF2e Crunch/Mythras/Posture, Cairn Scars, Helios-9 Lancer Reactor Heat, Gloomhaven Stamina Cards, GOAP, Nemesis promotion, Spontaneous Magic/Omens/GUMSHOE, Chases, Heists, Sieges, and Companion Banter; `commit.js` writes immutable `datalog-store.js` datoms, diegetic Hero Journal entries, and `rlvr-oracle.js` quality scores.
+- **AI & Media Live Wiring:** `ai/agents/orchestrator.js` runs `local-nli.js` before `fact_checker` (skipping the external LLM call on clean pass); `local-adapters.js` and `ai-narrate.js` wire `local-control.js` (clamped control vectors, workload-split speculation, LoRA `id_slot`, `healPromptBoundary`); `text-providers.js` wires `providers-v2.js`; `media/comfy/workflow.js` wires `consistency.js`; `tts-local.js` wires `paralinguistic-tts.js`; `ambient.js` wires `spatial-foley.js` + `playCharacterLeitmotif`; `useComposer.js` wires `moonshine-stt.js`.
+- **New Playable Modes & Calm UI:** `SessionZeroModal.jsx` (6-question onboarding + One-Shot 5-Room, Daily Seed, Time-Loop, Inverted Dungeon, Helios-9 Guided modes), `AdventureHubModal.jsx` (Mystery Board + Brindlewood Bay Theorize, 2-action Downtime, Dawn Mail & Letters to the Future, Campfire Mode, Chase/Heist/Siege/Logic Puzzle/Reactor/Stamina Deck, `.arcane.zip` Cartridge Sandbox Validator, Play-by-Post signed turn packets, Generational Legacy +20y, Campaign Epilogue & Stats), `PreviouslyOnBanner.jsx`, `SceneFramingCard.jsx`, diegetic Hero Journal & Dyslexia/line-height prefs in `UnifiedDrawer.jsx`, and `/session0`, `/hub`, `/mystery`, `/downtime`, `/heist`, `/chase`, `/siege`, `/puzzle`, `/campfire`, `/letters`, `/future`, `/rumors`, `/schedule`, `/oneshot`, `/daily`, `/timeloop`, `/legacy`, `/epilogue`, `/overcharge`, `/stabilize`, `/omen`, `/spontaneous`, `/pbp`, `/seed`, `/helios`, `/voice` via `app/presenters/game/featureCommands.js`.

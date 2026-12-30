@@ -1,10 +1,17 @@
+import { useState, useMemo } from 'react';
 import { useComposer } from '../presenters/composer/useComposer.js';
 import { getSpell, canCastSpell } from '../../engine/rules/spellbook';
+import { classifyThreeLaneIntent } from '../../engine/turn/intent-router.js';
 import SlashCommandPalette from './SlashCommandPalette.jsx';
+import { AttitudePill } from './AttitudePill.jsx';
+
+const LANE_CYCLE = ['auto', 'act', 'chat', 'ooc'];
+const LANE_LABELS = { auto: 'Auto', act: 'Act', chat: 'Chat', ooc: 'OOC' };
 
 export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegenerate, editAction, restoreCommand, lastActionText, disabled, onStop, isLoading }) {
+  const [laneOverride, setLaneOverride] = useState('auto');
   const {
-    state, input, slashMode, slashIdx, picker,
+    state, dispatch, input, slashMode, slashIdx, picker,
     setPicker, editingAction, inputRef, returnFocusRef, voiceSupported,
     isListening, voiceText, submit, startListening,
     stopListening, handleSlashSelect, handleKey, handleChange, preparedSpells,
@@ -13,6 +20,22 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
     onCommand, onUndo, canUndo, onEditRegenerate, editAction,
     restoreCommand, lastActionText, disabled,
   });
+
+  const detectedLane = useMemo(() => {
+    if (!input.trim()) return laneOverride === 'auto' ? 'auto' : laneOverride;
+    const res = classifyThreeLaneIntent(input, state, { laneOverride });
+    return res.lane === 'OOC' ? 'ooc' : res.lane === 'IC_DIALOGUE' ? 'chat' : 'act';
+  }, [input, laneOverride, state]);
+
+  const submitWithLane = (text) => {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return;
+    if (laneOverride === 'ooc' && !/^(?:\/|\(\s*ooc\s*:|\(\()/i.test(trimmed)) {
+      submit(`(OOC: ${trimmed})`);
+      return;
+    }
+    submit(trimmed);
+  };
 
   return (
     <div className="command-area">
@@ -37,6 +60,11 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
         >
           🎲 Skills
         </button>
+        <AttitudePill
+          value={state.attitude || 'distanced'}
+          onChange={(next) => dispatch('SET_ATTITUDE', next)}
+          disabled={disabled}
+        />
 
         {picker === 'spells' && (
           <div className="composer-picker-popover" role="dialog" aria-label="Quick spell picker">
@@ -102,6 +130,15 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
       )}
 
       <div className="input-row">
+        <button
+          type="button"
+          className={`composer-lane-pill lane-${detectedLane}`}
+          disabled={disabled}
+          onClick={() => setLaneOverride(cur => LANE_CYCLE[(LANE_CYCLE.indexOf(cur) + 1) % LANE_CYCLE.length])}
+          title={`Three-Lane Router: ${LANE_LABELS[laneOverride]} (detected: ${LANE_LABELS[detectedLane]}). Click to cycle Auto / Act / Chat / OOC.`}
+        >
+          {laneOverride === 'auto' ? (input.trim() ? `Auto·${LANE_LABELS[detectedLane]}` : 'Auto') : LANE_LABELS[laneOverride]}
+        </button>
         {canUndo && (
           <button
             className="undo-mini-btn"
@@ -147,7 +184,7 @@ export default function CommandInput({ onCommand, onUndo, canUndo, onEditRegener
         ) : (
           <button
             className="btn-submit"
-            onClick={() => submit(input)}
+            onClick={() => submitWithLane(input)}
             disabled={disabled || !input.trim()}
             title={/^\/info(?:\s|$)/i.test(input.trim()) ? 'Time paused · Read-only' : 'Submit command'}
             aria-label={/^\/info(?:\s|$)/i.test(input.trim()) ? 'Ask info (time paused)' : 'Submit command'}

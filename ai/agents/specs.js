@@ -322,6 +322,7 @@ export const LIGHT_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
 
 export const COUNCIL_PRESETS = {
   full: { id: 'full', label: 'Deep Council (50)', desc: 'All 50 specialist micro-agents + per-NPC fan-outs + Stage-2 synthesizer.' },
+  bundled: { id: 'bundled', label: 'v3 4-Batch Council (4)', desc: '2 shared-prefix pre-turn bundles + deterministic JS merger + 2 async post-turn bundles (~74% lower cost).' },
   balanced: { id: 'balanced', label: 'Balanced (16)', desc: 'Core intent, emotion, staging, per-NPC minds, visual ID, hostility guard & oracle.' },
   economy: { id: 'economy', label: 'Economy (8)', desc: 'Low-latency core: Intent, NPC Minds, Rules, Art, Continuity, Fact Check, Hostility & Oracle.' },
   light: { id: 'light', label: 'Light (4)', desc: 'Fast minimal set: Intent, Art Director, Oracle & Hints.' },

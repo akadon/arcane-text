@@ -4,6 +4,13 @@
 import { speakNarration, stopSpeaking } from '../prompts/media';
 import { KOKORO_VOICE_MAP } from '../../ai/agents/shared.js';
 import { duckAmbient } from './ambient.js';
+import { selectLocalTtsBackend, planVramBudget } from './paralinguistic-tts.js';
+
+export function getRecommendedLocalTtsProfile(vramGb = 12) {
+  const budget = planVramBudget(vramGb);
+  const backend = selectLocalTtsBackend({ freeVramGb: budget.ttsVramGb + 0.5, wantParalinguistic: vramGb >= 16 });
+  return { budget, backend };
+}
 
 const KEY_ENABLED = 'at_local_tts_enabled';
 const KEY_URL = 'at_local_tts_url';

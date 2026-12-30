@@ -1,4 +1,16 @@
 import { DEFAULT_NOVA_CHECKPOINT, DEFAULT_SDXL_VAE, DEFAULT_UPSCALE_MODEL, IDE_GGUF, IDE_TEXT_ENCODER, IDE_VAE } from './presets.js';
+import { selectConsistencyAdapter, buildDmd2FastSampler, buildDifferentialEditWorkflow, buildQwenEditWorkflow } from './consistency.js';
+
+export function buildConsistencyMetadata(prompt = '', options = {}) {
+  const adapter = selectConsistencyAdapter(prompt);
+  const fastSampler = options.fastDistilled ? buildDmd2FastSampler({ seed: options.seed }) : null;
+  const editPlan = options.maskImageRef
+    ? buildDifferentialEditWorkflow({ baseImageRef: options.sourceImageFilename, maskImageRef: options.maskImageRef, positivePrompt: prompt, characterDescription: prompt })
+    : options.editInstruction
+      ? buildQwenEditWorkflow({ baseImageRef: options.sourceImageFilename, editInstruction: options.editInstruction })
+      : null;
+  return { adapter, fastSampler, editPlan };
+}
 
 function clampDimension(value, fallback) {
   const n = Math.round(Number(value) || fallback);

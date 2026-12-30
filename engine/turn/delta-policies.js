@@ -2,6 +2,15 @@
 // Keeps resolve-delta.js and commit.js grounded: questions, greetings, refusals,
 // and quoted NPC speech never bind the player or authorize rewards/transformations.
 
+import { analyzeScopedSrl } from '../extraction/scope-srl.js';
+import { resolvePronounCoref } from '../extraction/coref-lite.js';
+
+export function preprocessPlayerUtterance(command = '', sceneEntities = []) {
+  const coref = sceneEntities.length > 0 ? resolvePronounCoref(command, sceneEntities) : { rewritten: command, resolutions: [] };
+  const srl = analyzeScopedSrl(coref.rewritten);
+  return { rewritten: coref.rewritten, resolutions: coref.resolutions, srl };
+}
+
 export function stripQuotedSpeech(text = '') {
   return String(text || '').replace(/[“"][^”"\n]*[”"]/g, ' ');
 }
@@ -20,7 +29,10 @@ const REFUSE_EXPOSURE_RE = /\b(?:leave (?:the |it )?(?:case |box |cylinder |latc
 
 export function classifyPlayerSpeechAct(command = '', { isOpening = false, guidedMode = false } = {}) {
   const unquoted = stripQuotedSpeech(command).trim();
-  const isNegated = !guidedMode && NEGATION_RE.test(unquoted);
+  const srl = analyzeScopedSrl(unquoted);
+  const srlNegatedOnly = srl.hasNegation && !srl.hasAssertedMutation;
+  const srlHypotheticalOnly = srl.hasHypothetical && !srl.hasAssertedMutation;
+  const isNegated = !guidedMode && (NEGATION_RE.test(unquoted) || srlNegatedOnly || srlHypotheticalOnly);
   const isQuestion = !guidedMode && QUESTION_RE.test(unquoted);
   const isPureGreeting = !guidedMode && GREETING_RE.test(unquoted);
   const acceptsWork = Boolean(guidedMode) || (!isNegated && !isQuestion && !isPureGreeting && ACCEPT_WORK_RE.test(unquoted));

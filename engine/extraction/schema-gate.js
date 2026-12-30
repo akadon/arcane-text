@@ -270,7 +270,7 @@ export function sanitizeStateDelta(raw) {
   if (Array.isArray(raw.flags)) {
     const flags = raw.flags
       .filter(f => f && typeof f === 'object' && clipString(f.key, 48))
-      .slice(0, 4)
+      .slice(0, 6)
       .map(f => ({
         key: clipString(f.key, 48),
         value: typeof f.value === 'boolean' || typeof f.value === 'number' ? f.value : clipString(f.value, 120),
