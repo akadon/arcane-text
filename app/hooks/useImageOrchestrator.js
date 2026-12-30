@@ -89,7 +89,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       previousProse: prevMeta?.prose || '',
       state: baseState,
       previousMeta: prevMeta,
-      cadence: settings.sceneCadence || 'dynamic',
+      cadence: settings.sceneCadence || 'every_turn',
       milestoneMeta,
     });
     if (!trigger.shouldPaint) return;

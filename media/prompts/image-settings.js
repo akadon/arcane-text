@@ -29,15 +29,19 @@ export function getImageCooldown() { return 0; }
 export function getImageSettings() {
   try {
     const stored = JSON.parse(localStorage.getItem(IMAGE_SETTINGS_KEY) || '{}');
+    const rawCadence = stored.sceneCadence;
+    const cadence = stored.cadenceDefaultV !== 2 && (!rawCadence || rawCadence === 'dynamic')
+      ? 'every_turn'
+      : (['dynamic', 'every_turn', 'milestones', 'manual'].includes(rawCadence) ? rawCadence : 'every_turn');
     return {
-      // Automatic by default: story-reactive art appears continuously without manual prompts.
+      // Automatic every turn by default: fresh story-matched art appears continuously without manual prompts.
       autoIllustrate: localStorage.getItem(AUTO_IMAGE_KEY) !== '0',
-      sceneCadence: ['dynamic', 'every_turn', 'milestones', 'manual'].includes(stored.sceneCadence) ? stored.sceneCadence : 'dynamic',
+      sceneCadence: cadence,
       style: IMAGE_STYLES.some(s => s.id === stored.style) ? stored.style : 'painterly',
       aspect: IMAGE_ASPECTS.some(a => a.id === stored.aspect) ? stored.aspect : 'landscape',
     };
   } catch {
-    return { autoIllustrate: true, sceneCadence: 'dynamic', style: 'painterly', aspect: 'landscape' };
+    return { autoIllustrate: true, sceneCadence: 'every_turn', style: 'painterly', aspect: 'landscape' };
   }
 }
 
@@ -49,7 +53,8 @@ export function setImageSettings(patch) {
   localStorage.setItem(IMAGE_SETTINGS_KEY, JSON.stringify({
     style: next.style,
     aspect: next.aspect,
-    sceneCadence: next.sceneCadence || 'dynamic',
+    sceneCadence: next.sceneCadence || 'every_turn',
+    cadenceDefaultV: 2,
   }));
   return next;
 }

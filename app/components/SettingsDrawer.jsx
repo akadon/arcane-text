@@ -26,7 +26,7 @@ export default function SettingsDrawer({ onClose, onSave, onExport, onHome, leav
   const [readFont, setReadFont] = useState(() => {
     try { return localStorage.getItem('at_read_font') || 'serif'; } catch { return 'serif'; }
   });
-  const [sceneCadence, setSceneCadence] = useState(() => getImageSettings().sceneCadence || 'dynamic');
+  const [sceneCadence, setSceneCadence] = useState(() => getImageSettings().sceneCadence || 'every_turn');
   const [comfyCfg, setComfyCfgState] = useState(() => getComfySettings());
   const [narratorPrefs, setNarratorPrefsState] = useState(() => getNarratorPrefs());
   const [modeOverrides, setModeOverridesState] = useState(() => getModeOverrides());

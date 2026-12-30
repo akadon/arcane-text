@@ -12,6 +12,7 @@ import {
 import {
   resolveQuestUpdateDelta, resolveFlagDelta, resolveResourceDelta, resolveLootDelta,
 } from './resolve-resources.js';
+import { advanceDaylightClock } from './daylight.js';
 
 function resolveDelta({ nextState, events, draft, options, updates, cleanProse }) {
   const intent = draft.command || '';
@@ -57,6 +58,8 @@ function resolveDelta({ nextState, events, draft, options, updates, cleanProse }
       ctx.nextState = applyEvent(ctx.nextState, events, ev.type, ev.payload);
     }
   };
+  ctx.runDawnOnce = runDawnOnce;
+  let explicitTimeChanged = false;
 
   if (!draft.skipStateUpdates) {
     for (const u of updates) {
@@ -192,6 +195,7 @@ function resolveDelta({ nextState, events, draft, options, updates, cleanProse }
         case 'TIME': {
           if (!scriptedScene && !options.isOpening && !draft.locationChanged && speechAct.isPureGreeting) break;
           const prevTime = ctx.nextState.timeOfDay;
+          explicitTimeChanged = true;
           if (prevTime === 'night' && u.value === 'morning' && !updates.some(other => other.type === 'DAY_BREAK')) {
             runDawnOnce();
           } else {
@@ -297,6 +301,7 @@ function resolveDelta({ nextState, events, draft, options, updates, cleanProse }
   }
 
   resolveZoneChemistryTurn(ctx);
+  advanceDaylightClock(ctx, { explicitTimeChanged, explicitDawnRan: ctx.dawnRan });
 
   const threatHandled = updates.some(u => u.type === 'THREAT_STAGE' || u.type === 'COMBAT_END');
   if (!threatHandled && !ctx.formChanged && ctx.nextState.combat?.active && ctx.nextState.combat?.threatTrait &&

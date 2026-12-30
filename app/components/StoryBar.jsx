@@ -20,6 +20,16 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
   const canResume = Boolean(state.flags?.rift_step || state.flags?.dock_clerk_paid || state.flags?.cylinder_clue_found ||
     state.quests?.active?.some(quest => quest.title === 'The Missing Dock Clerk'));
   const lastNarration = [...(state.history || [])].reverse().find(e => e?.type === 'narration') || null;
+  const timeOfDay = state.timeOfDay || 'morning';
+  const timeLabel = timeOfDay.charAt(0).toUpperCase() + timeOfDay.slice(1);
+  const nightTurns = Number(state.flags?.night_turns_awake || 0);
+  const daylightBadge = timeOfDay === 'night'
+    ? (nightTurns >= 3
+      ? { cls: 'late-night', label: '⚠ Late Night · Rest!', tip: 'You have been awake deep into the night. Click to open Camp and take a Long Rest before exhaustion hits.' }
+      : { cls: 'night', label: '🌙 Night · Rest soon', tip: 'Night has fallen. Click to open Camp when you are ready to rest.' })
+    : timeOfDay === 'evening'
+      ? { cls: 'evening', label: '🌆 Dusk soon', tip: 'Evening is setting in — nightfall is only a few turns away.' }
+      : null;
 
   const hoverTip = (title, body, badge = '') => ({
     onMouseEnter: (e) => setHoverInfo({
@@ -61,7 +71,19 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
     <header className="mmo-story-bar">
       <HoverInfoCard info={hoverInfo} />
       <div className="chapter">
-        <span className="kicker">{modeLabel} · Day {state.day || 1} · Turn {state.turn || 0}</span>
+        <span className="kicker">
+          {modeLabel} · Day {state.day || 1} · {timeLabel} · Turn {state.turn || 0}
+          {daylightBadge && (
+            <button
+              type="button"
+              className={`daylight-pill ${daylightBadge.cls}`}
+              onClick={() => window.dispatchEvent(new CustomEvent('arcane-panel', { detail: { tab: 'camp' } }))}
+              {...hoverTip(daylightBadge.label, daylightBadge.tip, 'Clock')}
+            >
+              {daylightBadge.label}
+            </button>
+          )}
+        </span>
         <h2>{place}</h2>
       </div>
       <div className="reading-buttons">
