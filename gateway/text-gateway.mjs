@@ -78,7 +78,7 @@ async function parseRequest(req, model) {
         !messages.every(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string')) return null;
     const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
     if (totalChars > 48000) return null;
-    if (!Number.isInteger(max_tokens) || max_tokens < 16 || max_tokens > 600) return null;
+    if (!Number.isInteger(max_tokens) || max_tokens < 16 || max_tokens > 1800) return null;
     if (!Number.isFinite(temperature) || temperature < 0 || temperature > 0.8) return null;
     const resolvedModel = input.model === UTILITY.model || (typeof input.model === 'string' && ALLOWED_NARRATOR_MODELS.has(input.model))
       ? input.model
@@ -92,10 +92,10 @@ async function parseRequest(req, model) {
       stream: false,
     };
   }
-  const { messages, max_tokens, temperature, stream, top_p, frequency_penalty, presence_penalty } = input;
+  const { messages, max_tokens, temperature, stream, top_p, frequency_penalty, presence_penalty, reasoning_effort } = input;
   if (!Array.isArray(messages) || !messages.length || messages.length > 200 ||
       !messages.every(m => m && ['system','user','assistant'].includes(m.role) && typeof m.content === 'string') ||
-      !Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 4096 ||
+      !Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 6144 ||
       !Number.isFinite(temperature) || temperature < 0 || temperature > 2) return null;
   const resolvedModel = input.model === UTILITY.model || typeof input.model === 'string' && ALLOWED_NARRATOR_MODELS.has(input.model)
     ? input.model
@@ -105,6 +105,9 @@ async function parseRequest(req, model) {
     messages: messages.map(({role, content}) => ({role, content})),
     max_tokens, temperature, stream: stream === true,
   };
+  if (typeof reasoning_effort === 'string' && ['none', 'minimal', 'low', 'medium', 'high'].includes(reasoning_effort)) {
+    bodyOut.reasoning_effort = reasoning_effort;
+  }
   if (Number.isFinite(top_p) && top_p >= 0.1 && top_p <= 1) bodyOut.top_p = Number(top_p.toFixed(3));
   if (Number.isFinite(frequency_penalty) && frequency_penalty >= -2 && frequency_penalty <= 2) {
     bodyOut.frequency_penalty = Number(frequency_penalty.toFixed(3));

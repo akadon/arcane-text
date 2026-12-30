@@ -29,7 +29,7 @@ export async function enrichSubjectCanon(
 
   const raw = await requestStory({
     stream: false,
-    max_tokens: 460,
+    max_tokens: 1800,
     temperature: 0.65,
     messages: [
       { role: 'system', content: systemPrompt },

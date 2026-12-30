@@ -131,7 +131,7 @@ export default function StoryInfo({ state, subject, close }) {
       if (request.signal.aborted) return;
       const text = await requestStory({
         stream: false,
-        max_tokens: 550,
+        max_tokens: 1800,
         temperature: 0.25,
         messages: [
           { role: 'system', content: 'Answer out of character from visible evidence only. Time is paused. No new events, dialogue, secrets, rolls, consequences, actions, choices or state changes. Identify unknowns honestly. Plain prose only.' },

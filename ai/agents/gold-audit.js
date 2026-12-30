@@ -24,7 +24,7 @@ export async function scanChatForMissedGold(state, signal = null) {
   const currentGold = Number(state?.resources?.gold || 0);
   const raw = await requestStory({
     stream: false,
-    max_tokens: 320,
+    max_tokens: 1600,
     temperature: 0.1,
     messages: [
       {

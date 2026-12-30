@@ -139,7 +139,7 @@ function buildHistoryMessages(history, maxChars = 6000) {
   return { messages: merged, omitted };
 }
 
-const VERBOSITY_MAX_TOKENS = { classic: 1100, enhanced: 1900, literary: 2600 };
+const VERBOSITY_MAX_TOKENS = { classic: 2200, enhanced: 3400, literary: 4000 };
 const SCENE_BASE_TEMPS = { combat: 0.72, social_duel: 0.76, exploration: 0.8, dialogue: 0.85, downtime: 0.86 };
 const DIFFICULTY_TEMP_SHIFT = { Easy: 0.04, Medium: 0, Hard: -0.04 };
 
@@ -285,14 +285,14 @@ export async function readNarration(response, onChunk, { chunkStallMs = 25000 } 
     if (data.error) throw new Error('The provider interrupted this turn.');
     usage = data.usage || usage;
     const choice = data.choices?.[0];
-    const substantive = text.trim().length >= 160;
+    const substantive = text.trim().length >= 40;
     checkCompletion(choice, { allowLength: substantive });
     const chunk = choice?.delta?.content ?? choice?.message?.content;
     if (typeof chunk === 'string' && chunk.length) {
       text += chunk;
       onChunk?.(chunk, text);
     }
-    if (choice?.finish_reason === 'stop' || (choice?.finish_reason === 'length' && text.trim().length >= 160)) complete = true;
+    if (choice?.finish_reason === 'stop' || (choice?.finish_reason === 'length' && text.trim().length >= 40)) complete = true;
   }
   if (response.headers.get('content-type')?.includes('application/json')) {
     consume(await response.json());
@@ -341,6 +341,7 @@ export async function requestStory(body, signal, onChunk, options = {}) {
   const nonCooling = ranked.filter(r => !r.provider || !isProviderCoolingDown(r.provider, 'story'));
   const routes = nonCooling.length ? nonCooling : ranked;
   let failure;
+  let attemptBody = { ...body };
   for (const route of routes) {
     signal?.throwIfAborted();
     if (route.provider && skippedProviders.has(route.provider)) continue;
@@ -353,7 +354,7 @@ export async function requestStory(body, signal, onChunk, options = {}) {
     const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const attemptStart = Date.now();
     try {
-      const response = await requestChat(route, body, attempt);
+      const response = await requestChat(route, attemptBody, attempt);
       const { text, usage } = await readNarration(response, onChunk);
       attempt.throwIfAborted();
       const guard = inspectModelOutput(text, { expectJson: false });
@@ -387,10 +388,16 @@ export async function requestStory(body, signal, onChunk, options = {}) {
         durationMs: elapsed,
       });
       if (failure?.retryable === false) throw failure;
+      if (/did not finish|no narration/i.test(String(failure?.message || ''))) {
+        attemptBody = {
+          ...attemptBody,
+          max_tokens: Math.min(4096, Math.round((Number(attemptBody.max_tokens) || 1800) * 1.5)),
+        };
+      }
       if (failure?.skipProvider && route.provider) {
         skippedProviders.add(route.provider);
         if (failure?.status === 402 || failure?.status === 401 || ['insufficient_credits', 'invalid_api_key', 'upgrade_required'].includes(failure?.code)) {
-          markProviderCooldown(route.provider, 90000);
+          markProviderCooldown(route.provider, 600000);
         }
       }
       onChunk?.('', '');
