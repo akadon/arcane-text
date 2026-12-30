@@ -52,20 +52,52 @@ export function resolveFlagDelta(ctx, u) {
   ctx.nextState = nextState;
 }
 
+const QUOTE_ONLY_RE = /\b(?:costs?|worth|price(?:d)?|asks?\s+for|demands?|wants?|offers?\s+to\s+pay|reward\s+of|bounty\s+of|would\s+cost)\s+\d+/i;
+
+export function extractProseGoldDelta(cleanProse = '', intent = '', speechAct = {}) {
+  if (speechAct.isPureGreeting || speechAct.isQuestion || speechAct.isNegated) return null;
+  const text = String(cleanProse || '');
+  if (!text || QUOTE_ONLY_RE.test(text)) return null;
+
+  const spendMatch = text.match(/\byou\s+(?:pay|paid|hand(?:ed)?\s+over|slide|slid|drop(?:ped)?|toss(?:ed)?|count(?:ed)?\s+out|spend|spent)\s+(\d{1,4})\s*(?:gp|gold(?:\s+(?:pieces?|coins?))?)\b/i);
+  if (spendMatch) {
+    const amt = parseInt(spendMatch[1], 10);
+    if (amt > 0 && amt <= 5000) return { delta: -amt, cause: 'prose_payment' };
+  }
+  const gainMatch = text.match(/\b(?:hands?\s+you|slides?\s+(?:you|across)|presses?\s+(?:into\s+your\s+(?:hand|palm))|you\s+(?:receive|received|pocket(?:ed)?|collect(?:ed)?|claim(?:ed)?|earn(?:ed)?))\s+(\d{1,4})\s*(?:gp|gold(?:\s+(?:pieces?|coins?))?)\b/i);
+  if (gainMatch) {
+    const amt = parseInt(gainMatch[1], 10);
+    if (amt > 0 && amt <= 5000) return { delta: amt, cause: 'prose_payout' };
+  }
+  if (/\b(?:pay|buy|tip|bribe)\b/i.test(String(intent || ''))) {
+    const intentSpend = String(intent).match(/\b(\d{1,4})\s*(?:gp|gold(?:\s+coins?)?)\b/i);
+    if (intentSpend && /\b(?:accepts?|takes?|pockets?|clinks?|nods?|thanks?)\b/i.test(text)) {
+      const amt = parseInt(intentSpend[1], 10);
+      if (amt > 0 && amt <= 5000) return { delta: -amt, cause: 'intent_payment' };
+    }
+  }
+  return null;
+}
+
 export function resolveResourceDelta(ctx, u) {
   let { nextState } = ctx;
   const { events, draft, intent, scriptedScene, speechAct, smallTalk } = ctx;
   if (u.name === 'gold') {
-    if (u.delta > 0 && !scriptedScene && (smallTalk || speechAct.isQuestion || speechAct.isNegated || (isCalmAction(intent) && !speechAct.hasTransferIntent && !speechAct.acceptsWork))) return;
-    if (u.delta < 0 && !scriptedScene && !draft.locationChanged && (speechAct.isPureGreeting || speechAct.isQuestion || speechAct.isNegated || !speechAct.hasPaymentSpendIntent)) return;
+    const explicitTx = u.cause === 'prose_payment' || u.cause === 'prose_payout' || u.cause === 'intent_payment';
+    if (!explicitTx) {
+      if (u.delta > 0 && !scriptedScene && (smallTalk || speechAct.isQuestion || speechAct.isNegated || (isCalmAction(intent) && !speechAct.hasTransferIntent && !speechAct.acceptsWork))) return;
+      if (u.delta < 0 && !scriptedScene && !draft.locationChanged && (speechAct.isPureGreeting || speechAct.isQuestion || speechAct.isNegated || !speechAct.hasPaymentSpendIntent)) return;
+    }
     if (u.delta > 0 && ctx.goldSettledThisTurn && !u.cause && !u.sourceId) return;
   }
   const causeKey = String(u.cause || u.sourceId || 'turn_gold');
-  const txId = u.name === 'gold' && Number(u.delta) > 0 ? `res_${causeKey}_t${nextState.turn}_${u.delta}` : null;
+  const txId = u.name === 'gold' && Number(u.delta) !== 0 ? `res_${causeKey}_t${nextState.turn}_${u.delta}` : null;
   if (txId && nextState.claimedRewards?.[txId]) return;
   if (txId) {
     ctx.goldSettledThisTurn = true;
-    nextState = applyEvent(nextState, events, 'CLAIM_REWARD', { id: txId, source: causeKey, gold: u.delta });
+    if (Number(u.delta) > 0) {
+      nextState = applyEvent(nextState, events, 'CLAIM_REWARD', { id: txId, source: causeKey, gold: u.delta });
+    }
   }
   ctx.nextState = applyEvent(nextState, events, 'ADJUST_RESOURCE', { resource: u.name, delta: u.delta });
 }

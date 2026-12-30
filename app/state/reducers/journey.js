@@ -102,13 +102,8 @@ function journeyReducer(state, action) {
     }
 
     case 'CONSUME_RESOURCES': {
-      // Daily resource consumption (rations, torches per day)
-      const newResources = { ...state.resources };
-      newResources.rations = Math.max(0, newResources.rations - 1);
-      if (state.sceneType !== 'exploration' && state.sceneType !== 'downtime') {
-        newResources.torches = Math.max(0, newResources.torches - 0.5);
-      }
-      return { ...state, resources: newResources };
+      // Rations, torches & ammo tracking removed from active play; kept as a safe no-op for save compatibility.
+      return state;
     }
 
     // --- Conditions (#4) ---

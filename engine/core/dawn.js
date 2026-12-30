@@ -24,6 +24,9 @@ export function buildDawnEvents(state = {}, { random = null, includeWorldTick = 
   events.push({ type: 'SET_FLAG', payload: { key: 'factions_ticked_day', value: nextDay } });
   events.push({ type: 'SET_FLAG', payload: { key: 'day_phase_turns', value: 0 } });
   events.push({ type: 'SET_FLAG', payload: { key: 'night_turns_awake', value: 0 } });
+  events.push({ type: 'SET_FLAG', payload: { key: 'skill_focus', value: 3 } });
+  events.push({ type: 'SET_FLAG', payload: { key: 'skill_cooldowns', value: {} } });
+  events.push({ type: 'SET_FLAG', payload: { key: 'active_channel', value: null } });
   events.push({ type: 'INCREMENT_DAY' });
   events.push({ type: 'ADD_DAY_BREAK_MARKER' });
   events.push({ type: 'SET_TIME', payload: 'morning' });

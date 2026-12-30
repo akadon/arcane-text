@@ -10,9 +10,10 @@ import {
   resolveCharacterFormDelta, resolveZoneChemistryTurn,
 } from './resolve-combat.js';
 import {
-  resolveQuestUpdateDelta, resolveFlagDelta, resolveResourceDelta, resolveLootDelta,
+  resolveQuestUpdateDelta, resolveFlagDelta, resolveResourceDelta, resolveLootDelta, extractProseGoldDelta,
 } from './resolve-resources.js';
 import { advanceDaylightClock } from './daylight.js';
+import { tickSkillCooldownsAndChannel } from '../rules/skill-costs.js';
 
 function resolveDelta({ nextState, events, draft, options, updates, cleanProse }) {
   const intent = draft.command || '';
@@ -300,8 +301,16 @@ function resolveDelta({ nextState, events, draft, options, updates, cleanProse }
     ctx.nextState = applyEvent(ctx.nextState, events, 'SET_ACTION_CHOICES', fallbackActionChoices(ctx.nextState, cleanProse, ctx.nextState.actionChoices || []));
   }
 
+  if (!draft.skipStateUpdates && !ctx.goldSettledThisTurn && !options.isOpening && !scriptedScene) {
+    const proseGold = extractProseGoldDelta(cleanProse, intent, speechAct);
+    if (proseGold && proseGold.delta !== 0) {
+      resolveResourceDelta(ctx, { name: 'gold', delta: proseGold.delta, cause: proseGold.cause });
+    }
+  }
+
   resolveZoneChemistryTurn(ctx);
   advanceDaylightClock(ctx, { explicitTimeChanged, explicitDawnRan: ctx.dawnRan });
+  tickSkillCooldownsAndChannel(ctx);
 
   const threatHandled = updates.some(u => u.type === 'THREAT_STAGE' || u.type === 'COMBAT_END');
   if (!threatHandled && !ctx.formChanged && ctx.nextState.combat?.active && ctx.nextState.combat?.threatTrait &&

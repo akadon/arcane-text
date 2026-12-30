@@ -5,11 +5,15 @@ import { characterPortraitSignature } from '../../media/prompts/media';
 import { useMediaSrc } from '../hooks/useMediaSrc';
 import { Store } from '../../media/saves/storage';
 import { translateRealmContext } from '../../engine/world/realm-lens.js';
+import { scanChatForMissedGold } from '../../ai/agents/gold-audit.js';
+import HoverInfoCard from './HoverInfoCard.jsx';
 
 export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = null, onRetryArt = null }) {
   const { state, dispatch } = useGame();
   const [persistStatus, setPersistStatus] = useState(() => Store.lastPersistStatus || { state: 'idle' });
   const [agentActivity, setAgentActivity] = useState(null);
+  const [scanningGold, setScanningGold] = useState(false);
+  const [hoverInfo, setHoverInfo] = useState(null);
   useEffect(() => {
     const onStatus = (e) => setPersistStatus(e.detail || { state: 'idle' });
     const onAgent = (e) => setAgentActivity(e.detail?.label ? e.detail : null);
@@ -57,8 +61,34 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
     { label: 'Save', onClick: () => dispatch('SET_MODAL', 'save') },
   ];
 
+  const handleGoldScan = async () => {
+    if (scanningGold || state.loading) return;
+    setHoverInfo(null);
+    setScanningGold(true);
+    try {
+      const res = await scanChatForMissedGold(state);
+      dispatch('SET_FLAG', { key: 'gold_scanned_turn', value: res.latestTurn });
+      if (res.ok && res.netDelta !== 0) {
+        dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: res.netDelta });
+        const detail = res.entries.map(e => `${e.delta > 0 ? '+' : ''}${e.delta} gp (${e.reason})`).join(', ');
+        const msg = `🪙 AI Gold Audit: ${detail} → ${res.netDelta > 0 ? '+' : ''}${res.netDelta} gp applied.`;
+        dispatch('ADD_SYSTEM', { text: msg });
+        dispatch('SET_TOAST', msg);
+      } else {
+        dispatch('SET_TOAST', res.summary || '🪙 Gold matches recent story — no missed changes.');
+      }
+      setTimeout(() => dispatch('SET_TOAST', null), 3500);
+    } catch {
+      dispatch('SET_TOAST', '🪙 Could not scan chat for gold right now.');
+      setTimeout(() => dispatch('SET_TOAST', null), 2600);
+    } finally {
+      setScanningGold(false);
+    }
+  };
+
   return (
     <aside className="mmo-sidebar" aria-label="Character, status and actions">
+      <HoverInfoCard info={hoverInfo} />
       <div
         className="mmo-portrait-frame clickable"
         role="button"
@@ -182,11 +212,23 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
       </div>
 
       <div className="mmo-wallet">
-        <span title="Gold"><em aria-hidden="true">🪙</em> Gold <b>{resources.gold || 0}</b></span>
+        <button
+          type="button"
+          className="mmo-gold-btn"
+          disabled={scanningGold || state.loading}
+          onClick={handleGoldScan}
+          onMouseEnter={(e) => setHoverInfo({
+            rect: e.currentTarget.getBoundingClientRect(),
+            title: '🪙 Gold Purse · AI Sync',
+            badge: `${resources.gold || 0} gp`,
+            body: 'Gold normally updates automatically. Click anytime to scan recent chat with AI for any missed payments or rewards.',
+            footer: 'Tracks already-scanned turns so clicking twice never double-counts.',
+          })}
+          onMouseLeave={() => setHoverInfo(null)}
+        >
+          <em aria-hidden="true">🪙</em> {scanningGold ? 'Scanning…' : 'Gold'} <b>{resources.gold || 0}</b>
+        </button>
         {showCredits && <span title="Helios-9 Credits"><em aria-hidden="true">💠</em> Credits <b>{state.credits || 0}</b></span>}
-        <span className={(resources.rations || 0) <= 2 ? 'low' : undefined} title="Rations"><em aria-hidden="true">🍖</em> Rations <b>{resources.rations || 0}</b></span>
-        <span className={(resources.torches || 0) === 0 ? 'low' : undefined} title="Torches"><em aria-hidden="true">🔥</em> Torches <b>{resources.torches || 0}</b></span>
-        <span title="Ammunition"><em aria-hidden="true">🏹</em> Ammo <b>{resources.ammo || 0}</b></span>
       </div>
 
       <details className="preference-fold hero-tools">

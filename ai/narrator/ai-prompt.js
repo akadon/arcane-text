@@ -112,6 +112,10 @@ export function compressWorldState(state, { compactForTurn = false } = {}) {
   }
   const clocks = (state.worldClocks || []).filter(c => c.progress < c.max);
   if (clocks.length > 0) parts.push(`World clocks: ${clocks.map(c => `${c.name} (${c.progress}/${c.max} @ ${c.location})`).join('; ')}`);
+  const ch = state.flags?.active_channel;
+  if (ch?.name) {
+    parts.push(`ACTIVE CHANNEL: ${ch.name} (${ch.ready ? 'FULLY CHARGED & READY TO UNLEASH' : `charging, ready in ${ch.turnsLeft || 1} turn`})${ch.targetHint ? ` aimed at ${ch.targetHint}` : ''} — NPCs can visibly see and react to this buildup`);
+  }
   return parts.join(' | ');
 }
 

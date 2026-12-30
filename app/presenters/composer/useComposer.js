@@ -4,6 +4,7 @@ import { isVoiceInputSupported, createSpeechRecognizer } from '../../../media/pr
 import { selectMoonshineProfile, createVadGate, stepVadGate, estimateVoiceTurnaroundMs } from '../../../media/audio/moonshine-stt.js';
 import { SKILLS, getSkillModifier } from '../../../engine/rules/character-systems';
 import { getTransformationSkillBonus } from '../../../engine/world/transformations';
+import { buildSkillSpendPreEvents, buildStartChannelPreEvents } from '../../../engine/rules/skill-costs.js';
 
 function useComposer({
   onCommand, onEditRegenerate, editAction,
@@ -73,12 +74,28 @@ function useComposer({
       setSlashIdx(0);
       setEditingAction(false);
       returnFocusRef.current = true;
+      if (skill?.isAbility && skill.ability) {
+        const ab = skill.ability;
+        const baseCmd = choice ? `${choice.command} while I ${ab.chargePrompt}` : ab.chargePrompt;
+        const finalCmd = trimmed ? `${baseCmd} — ${trimmed}` : baseCmd;
+        onCommand(finalCmd, {
+          fromChoice: true,
+          preEvents: buildStartChannelPreEvents(state, ab, trimmed || (choice?.label || '')),
+          actionSpec: {
+            skill: ab.skill || 'arcana',
+            checkKind: 'free',
+            label: `Channel ${ab.name}`,
+          },
+        });
+        return;
+      }
       if (choice && skill) {
         const finalCmd = trimmed ? `${choice.command} — ${trimmed}` : choice.command;
         const baseSpec = choice.options?.actionSpec || {};
         onCommand(finalCmd, {
           ...(choice.options || {}),
           fromChoice: true,
+          preEvents: [...(choice.options?.preEvents || []), ...buildSkillSpendPreEvents(state, skill.key)],
           actionSpec: {
             ...baseSpec,
             skill: skill.key,
@@ -98,6 +115,7 @@ function useComposer({
       if (skill) {
         if (trimmed) {
           onCommand(trimmed, {
+            preEvents: buildSkillSpendPreEvents(state, skill.key),
             actionSpec: { skill: skill.key, check: skill.key, checkKind: 'skill', skillOverride: true, label: skill.name, kind: 'skill_check' },
           });
         } else {
@@ -118,7 +136,7 @@ function useComposer({
     } else {
       onCommand(trimmed);
     }
-  }, [onCommand, onEditRegenerate, editingAction, stagedChoice, stagedSkill, clearStaged]);
+  }, [onCommand, onEditRegenerate, editingAction, stagedChoice, stagedSkill, clearStaged, state]);
 
   const startEditAction = useCallback(() => {
     if (lastActionText) {
