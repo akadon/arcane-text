@@ -1,6 +1,7 @@
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { sanitizeGmImageTags } from '../../media/prompts/media.js';
 import { scoreSceneVisualDelta } from '../../media/prompts/scene.js';
+import { stripProperNamesFromTags } from '../../media/prompts/prompt-tuner.js';
 import { buildActionChoices } from '../../engine/world/action-choices.js';
 import { filterVisibleSecrets, isNpcVisible } from '../../engine/memory/chronicle-memory.js';
 import { runSpecialistAgent } from './client.js';
@@ -85,25 +86,40 @@ export async function runArtDirector(state, payload = {}, opts = {}) {
     .find(c => c?.name && String(prose).toLowerCase().includes(String(c.name).toLowerCase()));
 
   const visualLock = [state.character?.visualNotes, getVisualContinuity()?.outfitTags, getVisualContinuity()?.visualLockNote].filter(Boolean).join('; ');
+  const injuries = (state.lingeringInjuries || []).slice(0, 2).map(i => i.name).join(', ') || 'none';
+  const specialMode = [
+    state.activeChase?.active ? 'chase' : '',
+    state.activeHeist?.active ? 'heist' : '',
+    state.activeSiege?.active ? 'siege' : '',
+  ].filter(Boolean).join(', ') || 'none';
   const messages = [
     {
       role: 'system',
-      content: 'You are a Nova Furry XL (ComfyUI) Art Director. Convert the scene into concise Danbooru booru tags (spaces not underscores). Keep quadruped feral forms strictly four-legged. Return ONLY JSON: {"shouldIllustrate":true,"visualDeltaScore":0.8,"imageMode":"default|feral|duo|scifi","imageTags":"tag1, tag2, ...","imageNegTags":"extra negative tags","expression":"","lighting":"","reason":"short visual reason"}.',
+      content: 'You are a Nova Furry XL (ComfyUI) Cinematography & Art Director. Convert the scene into pure Danbooru booru visual tags (spaces not underscores, NO proper character names, NO full sentences). Keep quadruped feral forms strictly four-legged with zero clothing. Return ONLY JSON: {"shouldIllustrate":true,"visualDeltaScore":0.8,"imageMode":"default|feral|duo|scifi","cameraShot":"wide_establishing|medium_action|close_up|dutch_combat|overhead_tactical","imageTags":"tag1, tag2, ...","imageNegTags":"extra negative tags","expression":"short visual expression tag","lighting":"short lighting palette tag","reason":"short visual reason"}.',
     },
     {
       role: 'user',
-      content: `Hero: ${state.character?.name || 'Wanderer'} | Race: ${state.character?.race || 'Human'} | Form: ${state.character?.form || 'baseline'} | Feral: ${isFeral} | BodyPref: ${state.character?.bodyPreference || 'auto'}\nIdentity: ${String(state.character?.portraitIdentity || '').slice(0, 220)}\nVisual continuity: ${visualLock || 'standard'}\nCompanion present: ${activeCompanion ? activeCompanion.name : 'none'}\nLocation: ${state.currentLocation || 'Aurelia Crossing'} | Weather: ${state.weather || 'clear'} | Time: ${state.timeOfDay || 'morning'}\nLocation changed: ${Boolean(locationChanged)} | Form changed: ${Boolean(formChanged)}\nProse:\n${String(prose).slice(0, 1400)}`,
+      content: `Hero: ${state.character?.race || 'Human'} | Form: ${state.character?.form || 'baseline'} | Feral: ${isFeral} | BodyPref: ${state.character?.bodyPreference || 'auto'}\nIdentity: ${String(state.character?.portraitIdentity || '').slice(0, 220)}\nVisual continuity: ${visualLock || 'standard'} | Injuries: ${injuries}\nCompanion present: ${activeCompanion ? activeCompanion.species || 'companion' : 'none'}\nLocation: ${state.currentLocation || 'Aurelia Crossing'} | Weather: ${state.weather || 'clear'} | Time: ${state.timeOfDay || 'morning'} | Pacing: ${state.intensityDirector?.phase || 'build_up'} | Encounter: ${specialMode}\nLocation changed: ${Boolean(locationChanged)} | Form changed: ${Boolean(formChanged)}\nProse:\n${String(prose).slice(0, 1400)}`,
     },
   ];
 
   const result = await runSpecialistAgent('art_director', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
   if (result.ok && result.data) {
+    const properNames = [
+      state.character?.name,
+      ...(state.companions || []).map(c => c?.name),
+      ...(state.codex?.npcs || []).slice(-8).map(n => n?.name),
+    ].filter(Boolean);
     const rawTags = typeof result.data.imageTags === 'string' ? result.data.imageTags : narratorImageTags;
+    const scrubbedTags = stripProperNamesFromTags(rawTags || '', properNames);
     result.data = {
       ...result.data,
       shouldIllustrate: typeof result.data.shouldIllustrate === 'boolean' ? result.data.shouldIllustrate : delta.shouldPaint,
       imageMode: isFeral ? 'feral' : (['default', 'feral', 'duo', 'scifi'].includes(result.data.imageMode) ? result.data.imageMode : (narratorImageMode || 'default')),
-      imageTags: sanitizeGmImageTags(rawTags || '').slice(0, 280),
+      cameraShot: ['wide_establishing', 'medium_action', 'close_up', 'dutch_combat', 'overhead_tactical'].includes(result.data.cameraShot) ? result.data.cameraShot : '',
+      expression: String(result.data.expression || '').trim().slice(0, 60),
+      lighting: String(result.data.lighting || '').trim().slice(0, 70),
+      imageTags: sanitizeGmImageTags(scrubbedTags || rawTags || '', { feralMode: isFeral, hasDuo: Boolean(activeCompanion) }).slice(0, 280),
       imageNegTags: String(result.data.imageNegTags || narratorImageNegTags || '').slice(0, 160),
     };
   }

@@ -107,7 +107,7 @@ Every code file is enforced at `<= 500` physical lines with strict layer boundar
 
 | Command | Scope | Verified Status |
 | --- | --- | --- |
-| `npm run lint` | ESLint (`app/`, `engine/`, `ai/`, `media/`, `gateway/`, `public/sw.js`) + Architecture DAG & 500-line cap | `423` files, 0 errors/warnings |
+| `npm run lint` | ESLint (`app/`, `engine/`, `ai/`, `media/`, `gateway/`, `public/sw.js`) + Architecture DAG & 500-line cap | `424` files, 0 errors/warnings |
 | `npm run verify:modules` | Clean ESM import load of every module across `app/`, `engine/`, `ai/`, `media/` | Passed (100% modules) |
 | `npm run verify` | Core deterministic engine, rules, continuity & integration checks | `60/60` passed |
 | `npm run verify:boost` | Contracts, prompt prefix stability & extended rules | `19/19` passed |
@@ -119,5 +119,5 @@ Every code file is enforced at `<= 500` physical lines with strict layer boundar
 | `npm run eval:router` | Three-Lane Intent Router, OOC isolation, IC dialogue escalation, 3-layer NPC personality & multi-step batching | `50/50` passed |
 | `npm run eval:bots` | Headless adversarial QA playtest bots (4 personas) & Dendryscope skein heatmap | `4/4` personas passed |
 | `npm run replay` | Deterministic 7-turn campaign replay (`seed=4242`) | Passed (`finalHash=cd8d8e67`) |
-| `npm run build` | Production Vite client bundle (`353` modules) | Passed |
+| `npm run build` | Production Vite client bundle (`354` modules) | Passed |
 | `npm run test:ui` | Live Playwright browser E2E (`ui-smoke.py` + `ui-guided.py` against `:5173`) | Passed |

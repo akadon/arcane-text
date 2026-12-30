@@ -5,6 +5,7 @@ import { inferSpeciesTags, inferSpeciesTexture, finalizePromptTags } from './spe
 import { proseToBooruTags } from './composition.js';
 import { compileAnatomyBooruTags } from '../../engine/world/anatomy-graph';
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
+import { buildCinematographyTags, enforceClipTokenBudget, computeProseVisualNovelty } from './prompt-tuner.js';
 
 const PRESERVE_UNDERSCORE_RE = /^(?:score_\d(?:_up)?|source_(?:furry|anime|cartoon|pony)|rating_(?:safe|questionable))$/i;
 const FERAL_CONFLICT_TAG_RE = /\b(anthro|bipedal|humanoid|standing|upright|1boy|1girl|hooded|cloak|tunic|armor|boots|pants|robe|clothes|clothing|attire)\b/i;
@@ -58,6 +59,12 @@ export function scoreSceneVisualDelta({
   clockClimax = false,
   combatActive = false,
   hasCompanion = false,
+  weatherChanged = false,
+  timeChanged = false,
+  injuryGained = false,
+  specialEncounter = false,
+  prose = '',
+  previousProse = '',
   imageChanged = undefined,
   isOpening = false,
 } = {}) {
@@ -68,9 +75,17 @@ export function scoreSceneVisualDelta({
   if (formChanged) { score += 4; reasons.push('form'); }
   if (clockClimax) { score += 3; reasons.push('climax'); }
   if (combatActive) { score += 2; reasons.push('combat'); }
+  if (specialEncounter) { score += 2; reasons.push('encounter'); }
+  if (weatherChanged) { score += 1; reasons.push('weather'); }
+  if (timeChanged) { score += 1; reasons.push('time'); }
+  if (injuryGained) { score += 2; reasons.push('injury'); }
   if (hasCompanion) { score += 1; reasons.push('companion'); }
   if (imageChanged === true) { score += 2; reasons.push('gm_flag'); }
   if (imageChanged === false) { score -= 4; reasons.push('static'); }
+  if (prose && previousProse && !isOpening && !locationChanged && !formChanged) {
+    const novelty = computeProseVisualNovelty(prose, previousProse);
+    if (novelty < 0.28) { score -= 2; reasons.push('low_novelty'); }
+  }
   return { score, shouldPaint: score >= 2, reasons };
 }
 
@@ -131,6 +146,19 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
     });
     if (cleanVisualNotes) parts.push(cleanVisualNotes);
   }
+  const cinemaTags = buildCinematographyTags({
+    cameraShot: extra?.cameraShot,
+    expression: extra?.expression,
+    lighting: extra?.lighting,
+    intensityPhase: extra?.intensityPhase,
+    combat: extra?.combat,
+    socialDuel: extra?.socialDuel,
+    activeChase: extra?.activeChase,
+    activeHeist: extra?.activeHeist,
+    activeSiege: extra?.activeSiege,
+    lingeringInjuries: extra?.lingeringInjuries,
+  });
+  if (cinemaTags) parts.push(cinemaTags);
   if (cleanCustomTags) parts.push(cleanCustomTags);
   if (textureTags) parts.push(textureTags);
   if (activeDuo) {
@@ -144,7 +172,8 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
   if (location) parts.push(`scenery, ${location}`);
   parts.push('detailed background, depth of field, volumetric lighting');
 
-  return finalizePromptTags(parts, { explicitTags: cleanCustomTags });
+  const finalized = finalizePromptTags(parts, { explicitTags: cleanCustomTags });
+  return enforceClipTokenBudget([finalized], { maxTokens: 110, feralMode: fullFeral, hasDuo: Boolean(activeDuo) });
 }
 
 export function currentScenePrompt(state, styleId = 'painterly') {

@@ -7,7 +7,10 @@ import {
   buildMicroRepairMessages,
   rankRoutesForTask,
   recordModelOutcome,
+  inspectModelOutput,
 } from '../harness/index.js';
+import { getProviderCapabilities } from '../routing/ai-adapters.js';
+import { healPromptBoundary } from '../routing/local-control.js';
 
 const BREAKER_COOLDOWN_MS = 20000;
 let breakerOpenUntil = 0;
@@ -87,6 +90,13 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
     const timeout = AbortSignal.timeout(Math.max(800, timeoutMs));
     const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
+    const healedMessages = (messages || []).map((m, idx) => (
+      idx === (messages.length - 1) && m?.content
+        ? { ...m, content: healPromptBoundary(m.content) }
+        : m
+    ));
+    const caps = getProviderCapabilities(route.provider);
+
     try {
       const res = await fetchImpl(AGENT_PATH, {
         method: 'POST',
@@ -98,9 +108,10 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
         body: JSON.stringify({
           agentId,
           model: route.model,
-          messages,
+          messages: healedMessages,
           max_tokens: maxTokens,
           temperature,
+          ...(caps?.supportsJsonObject ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal: attemptSignal,
       });
@@ -133,6 +144,12 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
 
       const payload = await res.json().catch(() => null);
       const rawContent = String(payload?.content || '');
+      const guard = inspectModelOutput(rawContent, { expectJson: true });
+      if (guard.refusal || guard.blankAfterThink) {
+        recordModelOutcome({ model: route.model, provider: route.provider, ok: false, jsonValid: false, durationMs: Date.now() - startedAt });
+        lastError = guard.refusalInJson ? 'refusal_in_json' : (guard.blankAfterThink ? 'blank_after_think' : 'refusal');
+        continue;
+      }
       let checked = parseAndValidateAgentOutput(rawContent, agentId);
       let data = checked.ok ? checked.data : parseAgentJson(rawContent);
       let healed = checked.healed;

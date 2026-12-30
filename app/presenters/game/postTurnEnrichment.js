@@ -145,8 +145,9 @@ export function dispatchPostTurnEnrichment({
     },
     onSpeechPlanReady(voiceRes) {
       if (!isStillCurrent()) return;
-      if (Array.isArray(voiceRes?.segments) && voiceRes.segments.length > 0) {
-        dispatch('UPDATE_LAST_NARRATION_SPEECH_PLAN', voiceRes.segments);
+      const segs = Array.isArray(voiceRes) ? voiceRes : voiceRes?.segments;
+      if (Array.isArray(segs) && segs.length > 0) {
+        dispatch('UPDATE_LAST_NARRATION_SPEECH_PLAN', segs);
       }
     },
     onWorldSimReady(simRes) {

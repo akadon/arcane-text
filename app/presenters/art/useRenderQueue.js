@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { isLocalImageProvider, getImageCooldown, getComfySettings, requestImage } from '../../../media/prompts/media';
 import { isComfyReachable, uploadComfyImageBlob } from '../../../media/comfy/comfyui';
+import { buildConsistencyMetadata } from '../../../media/comfy/workflow.js';
 import { pickNextBatchedJob, resolveRenderProfile, adaptPromptForFamily } from '../../../media/comfy/render-profiles';
 import { getMediaBlobRecord, storeMediaBlob } from '../../../media/saves/db';
 import { findTransformationStage } from '../../../engine/world/transformations';
@@ -131,7 +132,8 @@ function useRenderQueue({
         }
       }
       const adaptedPrompt = adaptPromptForFamily(job.prompt, profile.promptFamily);
-      return requestImage(adaptedPrompt, finalOpts);
+      const consistencyMeta = buildConsistencyMetadata(adaptedPrompt, finalOpts);
+      return requestImage(adaptedPrompt, { ...finalOpts, consistencyMeta });
     })().then(async result => {
       if (activeAbortRef?.current === abortCtrl) activeAbortRef.current = null;
       if (!result || result.aborted) {

@@ -21,7 +21,7 @@ export const AGENT_CONTRACTS = {
   scene_director: { required: [] },
   companion_mind: { required: [] },
   npc_agenda_simulator: { required: [] },
-  art_director: { required: [], enums: { imageMode: ['default', 'feral', 'duo', 'scifi'] } },
+  art_director: { required: [], enums: { imageMode: ['default', 'feral', 'duo', 'scifi'], cameraShot: ['wide_establishing', 'medium_action', 'close_up', 'dutch_combat', 'overhead_tactical', ''] } },
   visual_continuity_auditor: { required: [] },
   hostility_safety_auditor: { required: ['hostilityDrift'], reasoningFirst: true, fieldOrder: ['evidence', 'hostilityDrift', 'severity'], enums: { severity: ['none', 'mild', 'high'] } },
   vow_goal_tracker: { required: [] },
@@ -59,7 +59,7 @@ export const BUNDLED_CONTRACTS = {
   world_rules_bundle: { required: [], reasoningFirst: true, fieldOrder: ['evidence', 'staging', 'paceMode'], enums: { paceMode: ['calm', 'steady', 'escalate', 'resolve'] } },
   minds_continuity_bundle: { required: [], reasoningFirst: true, fieldOrder: ['evidence', 'playerTone', 'npcNotes'] },
   delta_extractor_bundle: { required: [], reasoningFirst: true, fieldOrder: ['evidence', 'npcs', 'offers', 'clues'] },
-  canon_quality_bundle: { required: ['passed', 'severity'], reasoningFirst: true, fieldOrder: ['evidence', 'passed', 'severity', 'hostilityDrift'], enums: { severity: ['none', 'minor', 'major'] } },
+  canon_quality_bundle: { required: ['passed', 'severity'], reasoningFirst: true, fieldOrder: ['evidence', 'passed', 'severity', 'hostilityDrift'], enums: { severity: ['none', 'minor', 'major'], imageMode: ['default', 'feral', 'duo', 'scifi', ''], cameraShot: ['wide_establishing', 'medium_action', 'close_up', 'dutch_combat', 'overhead_tactical', ''] } },
 };
 
 export function validateReasoningFirstSchema(keys = [], contract = null) {
@@ -89,8 +89,14 @@ export function validateAgainstContract(data, contract) {
     }
   }
   for (const [field, allowed] of Object.entries(contract.enums || {})) {
-    if (normalized[field] !== undefined && !allowed.includes(normalized[field])) {
-      errors.push(`Invalid enum value for "${field}": ${String(normalized[field])}`);
+    if (normalized[field] !== undefined) {
+      if (typeof normalized[field] === 'string' && !allowed.includes(normalized[field])) {
+        const lower = normalized[field].trim().toLowerCase();
+        if (allowed.includes(lower)) normalized[field] = lower;
+      }
+      if (!allowed.includes(normalized[field])) {
+        errors.push(`Invalid enum value for "${field}": ${String(normalized[field])}`);
+      }
     }
   }
   return { valid: errors.length === 0, errors, normalized };

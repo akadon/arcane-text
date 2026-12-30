@@ -1,5 +1,6 @@
 import { DEFAULT_NOVA_CHECKPOINT, DEFAULT_SDXL_VAE, DEFAULT_UPSCALE_MODEL, IDE_GGUF, IDE_TEXT_ENCODER, IDE_VAE } from './presets.js';
 import { selectConsistencyAdapter, buildDmd2FastSampler, buildDifferentialEditWorkflow, buildQwenEditWorkflow } from './consistency.js';
+import { buildSmartNegativePrompt } from '../prompts/prompt-tuner.js';
 
 export function buildConsistencyMetadata(prompt = '', options = {}) {
   const adapter = selectConsistencyAdapter(prompt);
@@ -63,10 +64,11 @@ export function buildNovaFurryWorkflow(prompt, options = {}) {
   const width = clampDimension(options.width, 1024);
   const height = clampDimension(options.height, 1024);
   const seed = Math.max(0, Math.min(Math.floor(Number(options.seed) || 0), 0xffffffff));
-  const steps = Math.max(12, Math.min(48, Math.round(Number(options.steps) || 26)));
-  const cfg = Math.max(2.5, Math.min(8.5, Number(options.cfg) || 4.8));
-  const samplerName = options.sampler || 'euler_ancestral';
-  const scheduler = options.scheduler || 'karras';
+  const fastDmd2 = options.fastDistilled ? buildDmd2FastSampler({ seed }) : null;
+  const steps = fastDmd2 ? fastDmd2.steps : Math.max(12, Math.min(48, Math.round(Number(options.steps) || 26)));
+  const cfg = fastDmd2 ? fastDmd2.cfg : Math.max(2.5, Math.min(8.5, Number(options.cfg) || 4.8));
+  const samplerName = fastDmd2 ? fastDmd2.samplerName : (options.sampler || 'euler_ancestral');
+  const scheduler = fastDmd2 ? fastDmd2.scheduler : (options.scheduler || 'karras');
   const checkpoint = options.checkpoint || DEFAULT_NOVA_CHECKPOINT;
   const vaeName = options.useBakedVae ? null : (options.vae || DEFAULT_SDXL_VAE);
   const useLora = Boolean(options.loraName && options.loraName !== 'none');
@@ -83,7 +85,16 @@ export function buildNovaFurryWorkflow(prompt, options = {}) {
 
   const baseNegPrompt = options.negativePrompt || buildNovaFurryNegativePrompt(prompt);
   const extraNeg = String(options.extraNegativePrompt || '').replace(/[()[\]{}:]/g, ' ').replace(/\s+/g, ' ').trim();
-  const negPrompt = extraNeg ? `${baseNegPrompt}, ${extraNeg}` : baseNegPrompt;
+  const negPrompt = buildSmartNegativePrompt(
+    extraNeg ? `${baseNegPrompt}, ${extraNeg}` : baseNegPrompt,
+    {
+      feralMode: /\b(feral|quadruped)\b/i.test(String(prompt || '')),
+      hasDuo: Boolean(options.duoSubjects),
+      anatomyMismatch: Boolean(options.anatomyMismatch),
+      correctiveNegTags: options.correctiveNegTags || '',
+      worldMap: Boolean(options.worldMap),
+    },
+  );
 
   const workflow = {
     1: {

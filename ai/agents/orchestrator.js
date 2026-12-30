@@ -266,13 +266,34 @@ export async function runPostTurnCouncil(state, turnPayload = {}, callbacks = {}
   }
   if (prefs?.preset === 'bundled') {
     const res = await runBundledPostTurnCouncil(state, turnPayload.prose || '', { signal, prefs });
-    if (res.canon?.imageTags) callbacks.onArtReady?.({ imageTags: res.canon.imageTags, shouldPaint: true });
-    else callbacks.onArtReady?.(null);
+    if (res.canon && (res.canon.imageTags || res.canon.cameraShot || res.canon.shouldIllustrate !== undefined)) {
+      callbacks.onArtReady?.({
+        imageTags: res.canon.imageTags || '',
+        imageNegTags: res.canon.imageNegTags || '',
+        imageMode: res.canon.imageMode || '',
+        cameraShot: res.canon.cameraShot || '',
+        expression: res.canon.expression || '',
+        lighting: res.canon.lighting || '',
+        shouldIllustrate: res.canon.shouldIllustrate ?? Boolean(res.canon.imageTags),
+      });
+    } else {
+      callbacks.onArtReady?.(null);
+    }
     if (res.delta) callbacks.onContinuityReady?.(res.delta);
     if (res.canon) {
       callbacks.onFactCheckReady?.(res.canon);
       callbacks.onHostilityReady?.(res.canon);
       callbacks.onProseCriticReady?.(res.canon);
+      if (res.canon.outfitTags || res.canon.persistentDetails || res.canon.anatomyMismatch) {
+        callbacks.onVisualContinuityReady?.({
+          outfitTags: res.canon.outfitTags || '',
+          persistentDetails: res.canon.persistentDetails || '',
+          anatomyMismatch: Boolean(res.canon.anatomyMismatch),
+        });
+      }
+      if (Array.isArray(res.canon.speechPlan) && res.canon.speechPlan.length > 0) {
+        callbacks.onSpeechPlanReady?.(res.canon.speechPlan);
+      }
     }
     return { active: ['delta_extractor_bundle', 'canon_quality_bundle'], bundled: true, ...res };
   }

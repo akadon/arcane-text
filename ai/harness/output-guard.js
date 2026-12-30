@@ -64,7 +64,7 @@ export function inspectModelOutput(text = '', { expectJson = false } = {}) {
 export function stripTrailingAssistantMenus(text = '') {
   let out = String(text || '').trim();
   if (!out) return '';
-  out = out.replace(/\n+(?:(?:here are )?(?:your |some )?(?:options|choices|possible actions|next steps)\s*:?)\s*\n(?:[ \t]*(?:[-*•]|\d+[.)])\s+[^\n]+\n?){1,6}$/i, '');
-  out = out.replace(/(?:\n+|[ \t]+)(?:what (?:do|will|would) you (?:like to )?do(?: next)?|how (?:do|will|would) you (?:like to )?(?:proceed|respond|react)|the choice is yours|would you like to [^.!?]{3,80})\?\s*$/i, '');
+  out = out.replace(/\n+(?:\*{0,2}(?:(?:here are )?(?:your |some )?(?:options|choices|possible actions|next steps)|you could)\*{0,2}\s*:?)\s*\n(?:[ \t]*(?:[-*•]|\d+[.)])\s+[^\n]+\n?){1,6}$/i, '');
+  out = out.replace(/(?:\n+|[ \t]+)(?:what (?:do|will|would) you (?:like to )?do(?: next)?|how (?:do|will|would) you (?:like to )?(?:proceed|respond|react)|the choice is yours|would you like (?:to|me to) [^.!?]{3,90}|feel free to [^.!?]{3,80}|let me know (?:what|how|if) [^.!?]{3,80})[.?]\s*$/i, '');
   return out.trim();
 }

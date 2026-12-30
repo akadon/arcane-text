@@ -10,6 +10,7 @@ import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { findTransformationStage } from '../../engine/world/transformations';
 import { buildDynamicWorldMapPrompt } from '../../media/prompts/composition.js';
 import { scoreSceneVisualDelta } from '../../media/prompts/scene.js';
+import { getVisualContinuity } from '../../ai/agents/registry.js';
 
 export function useImageOrchestrator({ state, dispatch, stateRef, turnGenerationRef, saveGenerationRef }) {
   const queueRef = useRef([]);
@@ -86,6 +87,9 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       formChanged: Boolean(milestoneMeta.formChanged),
       clockClimax: Boolean(milestoneMeta.clockClimax),
       combatActive: Boolean(baseState.combat?.active),
+      specialEncounter: Boolean(baseState.activeChase?.active || baseState.activeHeist?.active || baseState.activeSiege?.active),
+      injuryGained: Boolean((baseState.lingeringInjuries || []).length > 0),
+      prose,
       imageChanged: milestoneMeta.imageChanged,
     });
     if (milestoneMeta.imageChanged === false && !milestoneMeta.force && !isOpening && !isMilestone) return;
@@ -98,6 +102,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     const duoSubjects = activeCompanion
       ? buildDuoSubjectConditioning({ ...(baseState.character || {}), form: formOverride || baseState.character?.form }, activeCompanion, style.prompt)
       : null;
+    const visLock = getVisualContinuity();
     const sceneMode = heroIsFeral(baseState.character) ? 'feral' : milestoneMeta.imageMode;
     const prompt = generateSceneImagePrompt(
       prose,
@@ -117,11 +122,21 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         visualNotes: baseState.character?.visualNotes || '',
         bodyAnatomy: baseState.bodyAnatomy,
         combat: baseState.combat,
+        socialDuel: baseState.socialDuel,
+        activeChase: baseState.activeChase,
+        activeHeist: baseState.activeHeist,
+        activeSiege: baseState.activeSiege,
+        intensityPhase: baseState.intensityDirector?.phase || '',
+        lingeringInjuries: baseState.lingeringInjuries || [],
+        cameraShot: milestoneMeta.cameraShot || '',
+        expression: milestoneMeta.expression || '',
+        lighting: milestoneMeta.lighting || '',
         zoneChemistry: baseState.zoneChemistry,
         imageMode: sceneMode || '',
       },
     );
     const deterministicSeed = Math.abs(((baseState.rngSeed || 1337) + (baseState.turn || 0) * 7919) >>> 0);
+    const mergedNeg = [milestoneMeta.imageNegTags, visLock?.correctiveNegTags].filter(Boolean).join(', ');
     enqueueImage({
       kind: 'scene',
       background: true,
@@ -144,7 +159,8 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         width: aspect.width,
         height: aspect.height,
         seed: deterministicSeed,
-        ...(milestoneMeta.imageNegTags ? { extraNegativePrompt: milestoneMeta.imageNegTags } : {}),
+        ...(mergedNeg ? { extraNegativePrompt: mergedNeg } : {}),
+        ...(visLock?.anatomyMismatch ? { anatomyMismatch: true } : {}),
         ...(duoSubjects ? { duoSubjects } : {}),
       },
     });

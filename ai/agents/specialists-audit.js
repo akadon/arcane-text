@@ -99,14 +99,19 @@ export async function runVisualContinuityAuditor(state, { prose = '', narratorIm
   ];
   const res = await runSpecialistAgent('visual_continuity_auditor', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });
   if (res.ok && res.data) {
+    const anatomyMismatch = Boolean(res.data.anatomyMismatch);
+    const correctiveNegTags = anatomyMismatch
+      ? (feral ? 'anthro, humanoid, bipedal, standing upright, clothing, human hands' : 'mismatched species, extra limbs, distorted anatomy')
+      : '';
     const clean = {
       outfitTags: String(res.data.outfitTags || '').trim().slice(0, 140),
       persistentDetails: String(res.data.persistentDetails || '').trim().slice(0, 160),
-      anatomyMismatch: Boolean(res.data.anatomyMismatch),
+      anatomyMismatch,
+      correctiveNegTags,
       visualLockNote: String(res.data.visualLockNote || '').trim().slice(0, 140),
       turn: state.turn || 0,
     };
-    if (clean.outfitTags || clean.persistentDetails || clean.visualLockNote) {
+    if (clean.outfitTags || clean.persistentDetails || clean.visualLockNote || clean.anatomyMismatch) {
       setVisualContinuity(clean);
     }
     res.data = clean;

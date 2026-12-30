@@ -102,6 +102,9 @@ function useTurnRunner({
               imageMode,
               imageChanged,
               imageNegTags,
+              cameraShot: art?.cameraShot || '',
+              expression: art?.expression || '',
+              lighting: art?.lighting || '',
             },
           );
         } catch { /* ignore */ }

@@ -4,11 +4,12 @@ import { getComfySettings } from './render-settings.js';
 import { compileAnatomyBooruTags } from '../../engine/world/anatomy-graph';
 import { findSpeciesEntry, inferSpeciesTags, inferSpeciesTexture, finalizePromptTags } from './species-tags.js';
 
-export function characterPortraitSignature(character = {}, bodyAnatomy = null) {
+export function characterPortraitSignature(character = {}, bodyAnatomy = null, lingeringInjuries = []) {
   const anatomy = bodyAnatomy || character.bodyAnatomy || null;
   const mutSig = anatomy
     ? [...(anatomy.mutations || []).map(m => m.id), ...(anatomy.scars || [])].join(',')
     : '';
+  const injSig = Array.isArray(lingeringInjuries) ? lingeringInjuries.map(i => i?.name || '').filter(Boolean).join(',') : '';
   return [
     character.name,
     character.race,
@@ -21,6 +22,7 @@ export function characterPortraitSignature(character = {}, bodyAnatomy = null) {
     character.bodyPreference || 'auto',
     character.storyBody || '',
     mutSig,
+    ...(injSig ? [injSig] : []),
     heroIsFeral(character) ? 'quadruped-v2' : 'upright',
   ].map(value => String(value || '')).join('|');
 }
