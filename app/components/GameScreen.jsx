@@ -1,5 +1,5 @@
 import { useGame } from '../state/GameContext.jsx';
-import { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { createNarrationStream } from '../../ai/narrator/narration-stream';
 import { useImageOrchestrator } from '../hooks/useImageOrchestrator';
 import { usePanels } from '../presenters/game/usePanels.js';
@@ -31,7 +31,7 @@ import { PreviouslyOnBanner } from './PreviouslyOnBanner.jsx';
 import { SceneFramingCard } from './SceneFramingCard.jsx';
 import { GameOverlays } from '../views/game/GameOverlays.jsx';
 
-export default function GameScreen() {
+export default function GameScreen({ skillsEditMode = false, onToggleSkillsEdit = null }) {
   const { state, dispatch } = useGame();
   const panels = usePanels();
   const {
@@ -52,13 +52,28 @@ export default function GameScreen() {
   const [duelDramaBoost, setDuelDramaBoost] = useState(false);
   const [viewingHistoricalPage, setViewingHistoricalPage] = useState(false);
   const viewingHistoricalPageRef = useRef(false);
-  const [rawStagedAction, setRawStagedAction] = useState(null);
-  const stagedAction = (!viewingHistoricalPage && rawStagedAction && rawStagedAction.turn === state.turn) ? rawStagedAction : null;
-  const setStagedAction = (next) => {
-    if (!next) { setRawStagedAction(null); return; }
-    setRawStagedAction({ ...next, turn: stateRef.current?.turn ?? state.turn });
-  };
-  const stagedActionRef = useRef(null);
+  const [rawStaged, setRawStaged] = useState({ choice: null, skill: null, turn: -1 });
+  const stagedChoice = (!viewingHistoricalPage && rawStaged.turn === state.turn) ? rawStaged.choice : null;
+  const stagedSkill = (!viewingHistoricalPage && rawStaged.turn === state.turn) ? rawStaged.skill : null;
+  const setStagedChoice = useCallback((next) => {
+    const turn = state.turn;
+    setRawStaged(prev => ({
+      choice: typeof next === 'function' ? next(prev.turn === turn ? prev.choice : null) : next,
+      skill: prev.turn === turn ? prev.skill : null,
+      turn,
+    }));
+  }, [state.turn]);
+  const setStagedSkill = useCallback((next) => {
+    const turn = state.turn;
+    setRawStaged(prev => ({
+      choice: prev.turn === turn ? prev.choice : null,
+      skill: typeof next === 'function' ? next(prev.turn === turn ? prev.skill : null) : next,
+      turn,
+    }));
+  }, [state.turn]);
+  const clearStaged = useCallback(() => setRawStaged({ choice: null, skill: null, turn: -1 }), []);
+  const stagedChoiceRef = useRef(null);
+  const stagedSkillRef = useRef(null);
   const [jumpToLatestSignal, setJumpToLatestSignal] = useState(0);
   const isGmMode = state.roleMode === 'gm';
   const [gmInput, setGmInput] = useState('');
@@ -106,8 +121,9 @@ export default function GameScreen() {
   }, [viewingHistoricalPage]);
 
   useEffect(() => {
-    stagedActionRef.current = stagedAction;
-  }, [stagedAction]);
+    stagedChoiceRef.current = stagedChoice;
+    stagedSkillRef.current = stagedSkill;
+  }, [stagedChoice, stagedSkill]);
 
   const images = useImageOrchestrator({
     state,
@@ -146,7 +162,7 @@ export default function GameScreen() {
     stateRef, images, checkAchievement,
   });
 
-  useShortcuts({ ...panels, state, dispatch, bargainArmedRef, viewingHistoricalPageRef, stateRef, stagedActionRef, setStagedAction });
+  useShortcuts({ ...panels, state, dispatch, bargainArmedRef, viewingHistoricalPageRef, stateRef, stagedChoiceRef, stagedSkillRef, setStagedChoice, clearStaged });
 
   const { handleStop, handleSpellCast, handleItemUse } = useTurnActions({
     dispatch, stream, setRestoreCommand, setTurnNotice, streamRef,
@@ -269,8 +285,10 @@ export default function GameScreen() {
               disabled={state.loading}
               rollDetails={rollDetails}
               bargainArmed={bargainArmed}
-              stagedAction={stagedAction}
-              setStagedAction={setStagedAction}
+              stagedChoice={stagedChoice}
+              setStagedChoice={setStagedChoice}
+              stagedSkill={stagedSkill}
+              clearStaged={clearStaged}
               viewingHistoricalPage={viewingHistoricalPage}
               onJumpToLatest={() => setJumpToLatestSignal(s => s + 1)}
               onToggleBargain={(nextVal) => {
@@ -328,8 +346,13 @@ export default function GameScreen() {
               disabled={state.loading}
               onStop={handleStop}
               isLoading={state.loading}
-              stagedAction={stagedAction}
-              setStagedAction={setStagedAction}
+              stagedChoice={stagedChoice}
+              setStagedChoice={setStagedChoice}
+              stagedSkill={stagedSkill}
+              setStagedSkill={setStagedSkill}
+              clearStaged={clearStaged}
+              skillsEditMode={skillsEditMode}
+              onToggleSkillsEdit={onToggleSkillsEdit}
             />
             </>
             )}

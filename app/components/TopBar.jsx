@@ -4,13 +4,15 @@ import { getEngineHealthSnapshot } from '../../media/comfy/comfyui';
 import { getComfySettings } from '../../media/prompts/media';
 import { RESOLUTION_LOCKS } from '../../media/comfy/render-profiles';
 import { getConfig } from '../../ai/routing/ai-config';
+import HoverInfoCard from './HoverInfoCard.jsx';
 
-export default function TopBar({ onOpenSettings, onHome, leaving }) {
+export default function TopBar({ onOpenSettings, onHome, leaving, skillsEditMode = false, onToggleSkillsEdit = null }) {
   const { state, dispatch } = useGame();
   const { theme, screen } = state;
   const diagnostics = screen === 'game' && !state.guidedMode;
   const [health, setHealth] = useState(null);
   const [showHealth, setShowHealth] = useState(false);
+  const [hoverInfo, setHoverInfo] = useState(null);
 
   const lastProbeAtRef = useRef(0);
 
@@ -110,6 +112,38 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
           )}
         </div>}
 
+        {screen === 'game' && onToggleSkillsEdit && (
+          <button
+            type="button"
+            className={`topbar-btn topbar-edit-skills-btn${skillsEditMode ? ' active' : ''}`}
+            onMouseEnter={(e) => setHoverInfo({
+              rect: e.currentTarget.getBoundingClientRect(),
+              preferBelow: true,
+              title: skillsEditMode ? 'Finish Editing Skills' : 'Edit Skills Bar',
+              badge: skillsEditMode ? 'Active' : 'Customize',
+              body: skillsEditMode
+                ? 'Click to exit edit mode and return to normal skill rolling.'
+                : 'Hide skills you rarely use or click dimmed skills to re-enable them anytime.',
+            })}
+            onMouseLeave={() => setHoverInfo(null)}
+            onFocus={(e) => setHoverInfo({
+              rect: e.currentTarget.getBoundingClientRect(),
+              preferBelow: true,
+              title: skillsEditMode ? 'Finish Editing Skills' : 'Edit Skills Bar',
+              badge: skillsEditMode ? 'Active' : 'Customize',
+              body: skillsEditMode
+                ? 'Click to exit edit mode and return to normal skill rolling.'
+                : 'Hide skills you rarely use or click dimmed skills to re-enable them anytime.',
+            })}
+            onBlur={() => setHoverInfo(null)}
+            onClick={() => { setHoverInfo(null); onToggleSkillsEdit(); }}
+            aria-pressed={skillsEditMode ? 'true' : 'false'}
+            aria-label="Edit visible skills"
+          >
+            {skillsEditMode ? '✓' : '✎'}
+          </button>
+        )}
+
         {screen === 'game' && (
           <button
             className="topbar-btn"
@@ -132,6 +166,7 @@ export default function TopBar({ onOpenSettings, onHome, leaving }) {
           </button>
         )}
       </div>
+      <HoverInfoCard info={hoverInfo} />
     </header>
   );
 }

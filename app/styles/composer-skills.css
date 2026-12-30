@@ -1,0 +1,182 @@
+/* Dual Choice + Skill Staging & TopBar Skill Edit Mode */
+.topbar-edit-skills-btn.active {
+  border-color: var(--border-gold);
+  background: var(--illuminated);
+  color: var(--gold-bright);
+}
+
+.skills-edit-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-gold);
+  background: rgba(232, 192, 118, 0.08);
+  font-size: 11.5px;
+  color: var(--gold-bright);
+}
+.skills-edit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.composer-skills-strip.editing {
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px dashed var(--border-gold);
+  background: rgba(232, 192, 118, 0.04);
+}
+.composer-skill-chip.editable-on {
+  border-color: rgba(232, 192, 118, 0.45);
+}
+.composer-skill-chip.editable-on:hover {
+  border-color: rgba(224, 108, 108, 0.7);
+  color: #f4a4a4;
+}
+.composer-skill-chip.editable-off {
+  opacity: 0.48;
+  border-style: dashed;
+  text-decoration: line-through;
+}
+.composer-skill-chip.editable-off:hover {
+  opacity: 0.95;
+  border-color: #4ade80;
+  color: #86efac;
+  text-decoration: none;
+}
+.skill-edit-mark {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 10px;
+  margin-left: 2px;
+  opacity: 0.85;
+}
+
+.staged-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 6px 2px 4px;
+  border-radius: 7px;
+  border: 1px solid var(--border-gold);
+  background: var(--bg2);
+}
+.staged-pill-skill {
+  border-color: rgba(125, 211, 252, 0.55);
+}
+.staged-plus {
+  color: var(--gold-bright);
+  font-weight: 800;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.staged-pill-x {
+  background: none;
+  border: 0;
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.staged-pill-x:hover { color: var(--text); }
+
+@media (max-width: 760px) {
+  .composer-skills-strip {
+    max-height: 76px;
+    overflow-y: auto;
+    padding-bottom: 2px;
+  }
+}
+
+/* Rich Hover Info Menus (Skills, OOC/Lanes, Choices, TopBar Edit) */
+.hover-info-card {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-gold);
+  background: var(--bg2);
+  color: var(--text);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  animation: hoverCardFade 0.12s ease-out;
+}
+@keyframes hoverCardFade {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hover-info-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hover-info-head strong {
+  color: var(--gold-bright);
+  font-size: 12.5px;
+}
+.hover-info-badge {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-gold);
+  background: var(--illuminated);
+  color: var(--gold-bright);
+  white-space: nowrap;
+}
+.hover-info-sub {
+  font-size: 11px;
+  color: var(--text2);
+}
+.hover-info-body {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+}
+.hover-info-example {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text2);
+}
+.hover-info-example em {
+  color: var(--gold);
+  font-style: normal;
+  font-weight: 600;
+}
+.hover-info-list {
+  margin: 2px 0 0;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text2);
+}
+.hover-info-list li.active {
+  color: var(--text);
+}
+.hover-info-list li.active b {
+  color: var(--gold-bright);
+}
+.hover-info-foot {
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  font-size: 10.5px;
+  color: var(--text2);
+}

@@ -11,7 +11,7 @@ function useShortcuts({
   setShowHints, showOracle, setShowOracle, showContext, setShowContext,
   showHubBoard, setShowHubBoard, bargainArmedRef, shopPanel, setShopPanel,
   viewingHistoricalPageRef, stateRef, openPanel, closeDrawer,
-  stagedActionRef = null, setStagedAction = null,
+  stagedChoiceRef = null, stagedSkillRef = null, setStagedChoice = null, clearStaged = null,
 }) {
   // Global keyboard shortcuts (Escape always closes open modals/drawers; all other hotkeys are opt-in and OFF by default)
   useEffect(() => {
@@ -64,10 +64,9 @@ function useShortcuts({
             actionSpec: chosen,
             ...(bargainArmedRef.current ? { bargain: true } : {}),
           };
-          const alreadyStaged = stagedActionRef?.current?.kind === 'choice' && stagedActionRef.current.index === idx;
-          if (setStagedAction && !alreadyStaged) {
-            setStagedAction({
-              kind: 'choice',
+          const alreadyStaged = stagedChoiceRef?.current?.index === idx;
+          if (setStagedChoice && !alreadyStaged) {
+            setStagedChoice({
               index: idx,
               label: chosen.label,
               command: chosen.command,
@@ -79,12 +78,17 @@ function useShortcuts({
             window.dispatchEvent(new CustomEvent('arcane-focus-composer'));
             return;
           }
-          if (setStagedAction) setStagedAction(null);
+          const activeSkill = stagedSkillRef?.current;
+          const finalSpec = activeSkill
+            ? { ...chosen, skill: activeSkill.key, check: activeSkill.key, checkKind: 'skill', skillOverride: true }
+            : chosen;
+          if (clearStaged) clearStaged();
+          else if (setStagedChoice) setStagedChoice(null);
           window.dispatchEvent(new CustomEvent('arcane-command', {
             detail: {
               command: chosen.command,
               actionId: chosen.id,
-              actionSpec: chosen,
+              actionSpec: finalSpec,
               bargain: bargainArmedRef.current,
             },
           }));
@@ -147,7 +151,7 @@ function useShortcuts({
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [state.activeModal, dispatch, drawerOpen, drawerTab, closeDrawer, openPanel, showHints, showOracle, showContext, showHubBoard, shopPanel, stateRef, setShowHubBoard, setShowHints, setShowOracle, setShowContext, setShopPanel, viewingHistoricalPageRef, bargainArmedRef, stagedActionRef, setStagedAction]);
+  }, [state.activeModal, dispatch, drawerOpen, drawerTab, closeDrawer, openPanel, showHints, showOracle, showContext, showHubBoard, shopPanel, stateRef, setShowHubBoard, setShowHints, setShowOracle, setShowContext, setShopPanel, viewingHistoricalPageRef, bargainArmedRef, stagedChoiceRef, stagedSkillRef, setStagedChoice, clearStaged]);
 
 }
 

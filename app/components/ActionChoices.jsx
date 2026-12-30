@@ -3,6 +3,8 @@ import { useGame } from '../state/GameContext.jsx';
 import { fallbackActionChoices, getChoiceOddsLabel } from '../../engine/world/action-choices';
 import { buildActionSpec } from '../../engine/world/action-spec';
 import { derivePositionAndEffect } from '../../engine/rules/tactical-open';
+import { POSITION_GUIDES, EFFECT_GUIDES } from '../presenters/composer/skillGuides.js';
+import HoverInfoCard from './HoverInfoCard.jsx';
 
 function latestNarration(history) {
   const entry = [...(history || [])].reverse().find(item => item?.type === 'narration');
@@ -15,13 +17,16 @@ export default function ActionChoices({
   rollDetails,
   bargainArmed: controlledBargain,
   onToggleBargain,
-  stagedAction = null,
-  setStagedAction = null,
+  stagedChoice = null,
+  setStagedChoice = null,
+  stagedSkill = null,
+  clearStaged = null,
   viewingHistoricalPage = false,
   onJumpToLatest,
 }) {
   const { state, dispatch } = useGame();
   const [localBargain, setLocalBargain] = useState(false);
+  const [hoverInfo, setHoverInfo] = useState(null);
   const bargainArmed = controlledBargain !== undefined ? Boolean(controlledBargain) : localBargain;
   const toggleBargain = () => {
     if (onToggleBargain) onToggleBargain();
@@ -52,11 +57,10 @@ export default function ActionChoices({
       actionSpec: choice,
       ...(bargainArmed ? { bargain: true } : {}),
     };
-    const isAlreadyStaged = stagedAction?.kind === 'choice' && stagedAction.index === idx;
-    if (setStagedAction && !isAlreadyStaged) {
+    const isAlreadyStaged = stagedChoice?.index === idx;
+    if (setStagedChoice && !isAlreadyStaged) {
       const odds = choice.oddsLabel || getChoiceOddsLabel(choice, state) || 'Free';
-      setStagedAction({
-        kind: 'choice',
+      setStagedChoice({
         index: idx,
         label: choice.label,
         command: choice.command,
@@ -68,12 +72,16 @@ export default function ActionChoices({
       window.dispatchEvent(new CustomEvent('arcane-focus-composer'));
       return;
     }
-    if (setStagedAction) setStagedAction(null);
+    const finalOpts = stagedSkill
+      ? { ...opts, actionSpec: { ...(opts.actionSpec || {}), skill: stagedSkill.key, check: stagedSkill.key, checkKind: 'skill', skillOverride: true, label: choice.label } }
+      : opts;
+    if (clearStaged) clearStaged();
+    else if (setStagedChoice) setStagedChoice(null);
     if (bargainArmed) {
       if (controlledBargain === undefined) setLocalBargain(false);
       else if (onToggleBargain) onToggleBargain(false);
     }
-    onChoose(choice.command, opts);
+    onChoose(choice.command, finalOpts);
   };
 
   const spendSparkPush = () => {
@@ -83,8 +91,26 @@ export default function ActionChoices({
     dispatch('SET_FLAG', { key: 'spark_empowers_next', value: true });
   };
 
+  const showChoiceHover = (e, choice, idx, odds, posEff, isStaged) => {
+    const posKey = String(posEff.position || 'risky').toLowerCase();
+    const effKey = String(posEff.effect || 'standard').toLowerCase();
+    const posText = POSITION_GUIDES[posKey] || `${posEff.position} position.`;
+    const effText = EFFECT_GUIDES[effKey] || `${posEff.effect} effect.`;
+    setHoverInfo({
+      rect: e.currentTarget.getBoundingClientRect(),
+      title: `[${idx + 1}] ${choice.label}`,
+      badge: `${odds || 'Free'}${choice.dc ? ` · DC ${choice.dc}` : ''}`,
+      subtitle: `${posText} ${effText}`,
+      body: choice.command,
+      footer: isStaged
+        ? 'Staged — click again or press Enter to send, or pick a skill / add thoughts below.'
+        : 'Click or press 1–3 to stage · combine with any skill or add your own thoughts.',
+    });
+  };
+
   return (
     <div className="action-choices" aria-label="Suggested actions">
+      <HoverInfoCard info={hoverInfo} />
       <div className="action-choices-head">
         <span>Your move</span>
         <details className="fate-tools">
@@ -143,7 +169,7 @@ export default function ActionChoices({
         {choices.map((choice, idx) => {
           const odds = choice.oddsLabel || getChoiceOddsLabel(choice, state);
           const posEff = choice.position ? { position: choice.position, effect: choice.effect } : derivePositionAndEffect(choice.command, state);
-          const isStaged = stagedAction?.kind === 'choice' && stagedAction.index === idx;
+          const isStaged = stagedChoice?.index === idx;
           return (
             <button
               key={choice.id || choice.command}
@@ -152,8 +178,11 @@ export default function ActionChoices({
               className={`action-choice${isStaged ? ' staged' : ''}`}
               aria-pressed={isStaged ? 'true' : undefined}
               disabled={disabled}
-              onClick={() => handleChoose(choice, idx)}
-              title={`${choice.command} (${posEff.position} · ${posEff.effect})${isStaged ? ' — Click again or press Enter to send' : ' — Click to stage or add thoughts'}`}
+              onMouseEnter={(e) => showChoiceHover(e, choice, idx, odds, posEff, isStaged)}
+              onMouseLeave={() => setHoverInfo(null)}
+              onFocus={(e) => showChoiceHover(e, choice, idx, odds, posEff, isStaged)}
+              onBlur={() => setHoverInfo(null)}
+              onClick={() => { setHoverInfo(null); handleChoose(choice, idx); }}
             >
               <kbd className="action-choice-key">{idx + 1}</kbd>
               <span className="action-choice-text">

@@ -8,7 +8,7 @@ import { getTransformationSkillBonus } from '../../../engine/world/transformatio
 function useComposer({
   onCommand, onEditRegenerate, editAction,
   restoreCommand, lastActionText, disabled,
-  stagedAction = null, setStagedAction = null,
+  stagedChoice = null, stagedSkill = null, clearStaged = null,
 }) {
   const { state, dispatch } = useGame();
   const [input, setInput] = useState('');
@@ -64,26 +64,44 @@ function useComposer({
 
   const submit = useCallback((cmd) => {
     const trimmed = String(cmd || '').trim();
-    if (stagedAction && !editingAction) {
-      const currentStaged = stagedAction;
-      setStagedAction?.(null);
+    if ((stagedChoice || stagedSkill) && !editingAction) {
+      const choice = stagedChoice;
+      const skill = stagedSkill;
+      clearStaged?.();
       setInput('');
       setSlashMode(false);
       setSlashIdx(0);
       setEditingAction(false);
       returnFocusRef.current = true;
-      if (currentStaged.kind === 'choice') {
-        const finalCmd = trimmed ? `${currentStaged.command} — ${trimmed}` : currentStaged.command;
-        onCommand(finalCmd, currentStaged.options || { fromChoice: true });
+      if (choice && skill) {
+        const finalCmd = trimmed ? `${choice.command} — ${trimmed}` : choice.command;
+        const baseSpec = choice.options?.actionSpec || {};
+        onCommand(finalCmd, {
+          ...(choice.options || {}),
+          fromChoice: true,
+          actionSpec: {
+            ...baseSpec,
+            skill: skill.key,
+            check: skill.key,
+            checkKind: 'skill',
+            skillOverride: true,
+            label: choice.label || baseSpec.label,
+          },
+        });
         return;
       }
-      if (currentStaged.kind === 'skill') {
+      if (choice) {
+        const finalCmd = trimmed ? `${choice.command} — ${trimmed}` : choice.command;
+        onCommand(finalCmd, choice.options || { fromChoice: true });
+        return;
+      }
+      if (skill) {
         if (trimmed) {
           onCommand(trimmed, {
-            actionSpec: { skill: currentStaged.key, label: currentStaged.name, kind: 'skill_check' },
+            actionSpec: { skill: skill.key, check: skill.key, checkKind: 'skill', skillOverride: true, label: skill.name, kind: 'skill_check' },
           });
         } else {
-          onCommand(`check ${currentStaged.key}`);
+          onCommand(`check ${skill.key}`);
         }
         return;
       }
@@ -100,7 +118,7 @@ function useComposer({
     } else {
       onCommand(trimmed);
     }
-  }, [onCommand, onEditRegenerate, editingAction, stagedAction, setStagedAction]);
+  }, [onCommand, onEditRegenerate, editingAction, stagedChoice, stagedSkill, clearStaged]);
 
   const startEditAction = useCallback(() => {
     if (lastActionText) {
@@ -354,9 +372,9 @@ function useComposer({
       }
     }
 
-    if (e.key === 'Escape' && stagedAction) {
+    if (e.key === 'Escape' && (stagedChoice || stagedSkill)) {
       e.preventDefault();
-      setStagedAction?.(null);
+      clearStaged?.();
       return;
     }
 

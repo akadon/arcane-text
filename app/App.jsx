@@ -24,6 +24,8 @@ export default function App() {
   const { state, dispatch } = useGame();
   const [leaving, setLeaving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [skillsEditMode, setSkillsEditMode] = useState(false);
+  const activeSkillsEdit = state.screen === 'game' && skillsEditMode;
   const [adultAccepted, setAdultAccepted] = useState(() => {
     try { return sessionStorage.getItem('at_age_ack') === '1'; } catch { return false; }
   });
@@ -75,11 +77,20 @@ export default function App() {
 
   return (
     <div className="app" data-screen={state.screen}>
-      <TopBar onHome={saveAndExit} leaving={leaving} onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar
+        onHome={saveAndExit}
+        leaving={leaving}
+        onOpenSettings={() => setSettingsOpen(true)}
+        skillsEditMode={activeSkillsEdit}
+        onToggleSkillsEdit={() => setSkillsEditMode(v => !v)}
+      />
       {leaving && <div className="saving-shade" role="status">Saving your adventure…</div>}
       {state.screen === 'setup' ? <SetupScreen /> : (
         <Suspense fallback={<div className="loading-screen">Entering Aurelia Crossing…</div>}>
-          <GameScreen />
+          <GameScreen
+            skillsEditMode={activeSkillsEdit}
+            onToggleSkillsEdit={() => setSkillsEditMode(v => !v)}
+          />
         </Suspense>
       )}
       {settingsOpen && (

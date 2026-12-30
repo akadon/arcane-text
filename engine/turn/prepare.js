@@ -30,6 +30,14 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
       return { ok: false, stale: true, reason: lookup.reason || 'That action is no longer current.' };
     }
     actionSpec = lookup.ok ? lookup.spec : options.actionSpec;
+    if (lookup.ok && options.actionSpec?.skillOverride && options.actionSpec.skill) {
+      actionSpec = {
+        ...actionSpec,
+        skill: options.actionSpec.skill,
+        check: options.actionSpec.skill,
+        checkKind: 'skill',
+      };
+    }
     if (actionSpec && actionSpec.turn !== undefined && Number(actionSpec.turn) !== (Number(committedState.turn) || 0)) {
       return { ok: false, stale: true, reason: 'The scene moved on since that suggestion was offered.' };
     }

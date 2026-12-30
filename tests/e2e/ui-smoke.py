@@ -216,7 +216,20 @@ with sync_playwright() as p:
     assert page.locator(".mmo-clock-pulse").count() == 0, "unsolicited world clock should not show on sidebar at start"
     assert "THE WILD HEX SPREADS" not in sidebar, "unsolicited world clock leaked onto sidebar at campaign start"
     assert page.locator(".attitude-pill").count() == 0, "AttitudePill should be removed from composer"
-    assert page.locator(".composer-skills-strip .composer-skill-chip").count() >= 8, "skills should always be visible above composer"
+    assert page.locator(".composer-skills-strip .composer-skill-chip").count() == 18, "all 18 skills should be visible by default"
+
+    # TopBar Edit Skills mode: hide Religion, verify 17 remain, then re-enable Religion back to 18
+    edit_skills_btn = page.get_by_label("Edit visible skills")
+    edit_skills_btn.click()
+    page.locator(".skills-edit-banner").wait_for(state="visible", timeout=5000)
+    page.locator(".composer-skill-chip[data-skill-key='religion']").click()
+    edit_skills_btn.click()
+    assert page.locator(".composer-skills-strip .composer-skill-chip").count() == 17, "hiding a skill in edit mode did not reduce visible count"
+    assert page.locator(".composer-skill-chip[data-skill-key='religion']").count() == 0, "hidden skill still visible outside edit mode"
+    edit_skills_btn.click()
+    page.locator(".composer-skill-chip[data-skill-key='religion']").click()
+    edit_skills_btn.click()
+    assert page.locator(".composer-skills-strip .composer-skill-chip").count() == 18, "re-enabling skill in edit mode did not restore all 18"
     assert page.locator(".action-choice").count() == 3, "expected exactly three choices"
     assert page.locator(".action-choice-key").count() == 3, "expected 1-3 choice keycaps"
     assert page.locator(".action-choice-text small").count() == 3, "expected skill odds labels on all 3 choices"

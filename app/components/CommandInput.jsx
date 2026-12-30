@@ -1,23 +1,41 @@
 import { useState, useMemo } from 'react';
 import { useComposer } from '../presenters/composer/useComposer.js';
 import { getSpell, canCastSpell } from '../../engine/rules/spellbook';
+import { SKILLS } from '../../engine/rules/character-systems';
 import { classifyThreeLaneIntent } from '../../engine/turn/intent-router.js';
+import { SKILL_GUIDES, LANE_GUIDES } from '../presenters/composer/skillGuides.js';
 import SlashCommandPalette from './SlashCommandPalette.jsx';
+import HoverInfoCard from './HoverInfoCard.jsx';
 
 const LANE_CYCLE = ['auto', 'act', 'chat', 'ooc'];
 const LANE_LABELS = { auto: 'Auto', act: 'Act', chat: 'Chat', ooc: 'OOC' };
-const CORE_SKILL_KEYS = new Set([
-  'perception', 'investigation', 'insight', 'persuasion',
-  'stealth', 'athletics', 'arcana', 'survival',
-]);
+const HIDDEN_SKILLS_KEY = 'at_hidden_skills';
+
+function readHiddenSkills() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(HIDDEN_SKILLS_KEY) || '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter(Boolean) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenSkills(setObj) {
+  try {
+    localStorage.setItem(HIDDEN_SKILLS_KEY, JSON.stringify([...setObj]));
+  } catch { /* ignore private mode */ }
+}
 
 export default function CommandInput({
   onCommand, onUndo, canUndo, onEditRegenerate, editAction,
   restoreCommand, lastActionText, disabled, onStop, isLoading,
-  stagedAction = null, setStagedAction = null,
+  stagedChoice = null, setStagedChoice = null,
+  stagedSkill = null, setStagedSkill = null, clearStaged = null,
+  skillsEditMode = false, onToggleSkillsEdit = null,
 }) {
   const [laneOverride, setLaneOverride] = useState('auto');
-  const [showAllSkills, setShowAllSkills] = useState(false);
+  const [hiddenSkills, setHiddenSkills] = useState(() => readHiddenSkills());
+  const [hoverInfo, setHoverInfo] = useState(null);
   const {
     state, input, slashMode, slashIdx, picker,
     setPicker, editingAction, inputRef, returnFocusRef, voiceSupported,
@@ -26,12 +44,13 @@ export default function CommandInput({
     skillList,
   } = useComposer({
     onCommand, onUndo, canUndo, onEditRegenerate, editAction,
-    restoreCommand, lastActionText, disabled, stagedAction, setStagedAction,
+    restoreCommand, lastActionText, disabled, stagedChoice, stagedSkill, clearStaged,
   });
 
-  const visibleSkills = useMemo(
-    () => (showAllSkills ? skillList : skillList.filter(sk => CORE_SKILL_KEYS.has(sk.key))),
-    [showAllSkills, skillList],
+  const hasStaged = Boolean(stagedChoice || stagedSkill);
+  const displayedSkills = useMemo(
+    () => (skillsEditMode ? skillList : skillList.filter(sk => !hiddenSkills.has(sk.key))),
+    [skillsEditMode, skillList, hiddenSkills],
   );
 
   const detectedLane = useMemo(() => {
@@ -41,7 +60,7 @@ export default function CommandInput({
   }, [input, laneOverride, state]);
 
   const submitWithLane = (text) => {
-    if (stagedAction) {
+    if (hasStaged) {
       submit(text);
       return;
     }
@@ -54,14 +73,42 @@ export default function CommandInput({
     submit(trimmed);
   };
 
+  const toggleSkillVisibility = (key) => {
+    setHiddenSkills(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+        if (stagedSkill?.key === key) setStagedSkill?.(null);
+      }
+      saveHiddenSkills(next);
+      return next;
+    });
+  };
+
+  const resetAllSkills = () => {
+    const empty = new Set();
+    saveHiddenSkills(empty);
+    setHiddenSkills(empty);
+  };
+
   const handleSkillClick = (sk) => {
     if (disabled) return;
-    if (stagedAction?.kind === 'skill' && stagedAction.key === sk.key) {
-      submit(input);
+    if (skillsEditMode) {
+      toggleSkillVisibility(sk.key);
       return;
     }
-    if (setStagedAction) {
-      setStagedAction({ kind: 'skill', key: sk.key, name: sk.name, mod: sk.mod });
+    if (stagedSkill?.key === sk.key) {
+      if (stagedChoice) {
+        setStagedSkill?.(null);
+      } else {
+        submit(input);
+      }
+      return;
+    }
+    if (setStagedSkill) {
+      setStagedSkill({ key: sk.key, name: sk.name, mod: sk.mod });
       inputRef.current?.focus();
     } else {
       submit(`check ${sk.key}`);
@@ -76,17 +123,75 @@ export default function CommandInput({
         ? 'Edit your action...'
         : slashMode
           ? 'Search commands...'
-          : stagedAction?.kind === 'choice'
-            ? 'Press Enter to send as-is, or add your own thought…'
-            : stagedAction?.kind === 'skill'
-              ? `Press Enter to roll ${stagedAction.name}, or describe what you do…`
-              : 'What do you do?';
+          : stagedChoice && stagedSkill
+            ? `Press Enter to send with ${stagedSkill.name}, or add your own thought…`
+            : stagedChoice
+              ? 'Press Enter to send as-is, add a skill, or type your own thought…'
+              : stagedSkill
+                ? `Press Enter to roll ${stagedSkill.name}, pick 1–3, or describe what you do…`
+                : 'What do you do?';
+
+  const showSkillHover = (e, sk, isHidden) => {
+    const guide = SKILL_GUIDES[sk.key] || {};
+    const meta = SKILLS[sk.key] || {};
+    const isExp = (state.skillExpertise || []).includes(sk.key);
+    const isProf = (state.skillProficiencies || []).includes(sk.key);
+    const tier = isExp ? 'Expertise (2× Prof)' : isProf ? 'Proficient' : 'Untrained';
+    const modStr = sk.mod >= 0 ? `+${sk.mod}` : String(sk.mod);
+    setHoverInfo({
+      rect: e.currentTarget.getBoundingClientRect(),
+      title: sk.name,
+      badge: `${guide.ability || String(meta.ability || '').toUpperCase()} · ${modStr}`,
+      subtitle: `${tier}${meta.armorPenalty ? ' · Armor penalty may apply' : ''}`,
+      body: guide.summary || `Roll a ${sk.name} check.`,
+      example: guide.example || '',
+      footer: skillsEditMode
+        ? (isHidden ? 'Click to re-enable this skill on your bar.' : 'Click to hide this skill from your bar.')
+        : 'Click to stage · combine with 1–3, type your own action, or press Enter to roll.',
+    });
+  };
+
+  const showLaneHover = (e) => {
+    const currentGuide = LANE_GUIDES[laneOverride] || LANE_GUIDES.auto;
+    setHoverInfo({
+      rect: e.currentTarget.getBoundingClientRect(),
+      title: currentGuide.title,
+      badge: laneOverride === 'auto' ? `Detected: ${LANE_LABELS[detectedLane]}` : 'Locked',
+      body: currentGuide.summary,
+      items: [
+        { label: 'Auto', text: 'Detects Act, Chat, or OOC automatically.', active: laneOverride === 'auto' },
+        { label: 'Act', text: 'World action — explores, rolls dice, advances time.', active: laneOverride === 'act' },
+        { label: 'Chat', text: 'In-character dialogue with nearby NPCs.', active: laneOverride === 'chat' },
+        { label: 'OOC', text: 'Out of Character — ask the GM/system as the player (clock paused).', active: laneOverride === 'ooc' },
+      ],
+      footer: 'Click pill to cycle Auto → Act → Chat → OOC.',
+    });
+  };
 
   return (
     <div className="command-area">
+      <HoverInfoCard info={hoverInfo} />
       <div className="composer-pickers">
-        <div className="composer-skills-strip" role="group" aria-label="Always-visible skills">
-          {preparedSpells.length > 0 && (
+        {skillsEditMode && (
+          <div className="skills-edit-banner" role="status">
+            <span>✎ Edit skills — click to hide or re-enable</span>
+            <div className="skills-edit-actions">
+              {hiddenSkills.size > 0 && (
+                <button type="button" className="composer-picker-btn" onClick={resetAllSkills}>
+                  Restore all ({hiddenSkills.size})
+                </button>
+              )}
+              {onToggleSkillsEdit && (
+                <button type="button" className="composer-picker-btn active" onClick={onToggleSkillsEdit}>
+                  ✓ Done
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className={`composer-skills-strip${skillsEditMode ? ' editing' : ''}`} role="group" aria-label="Always-visible skills">
+          {preparedSpells.length > 0 && !skillsEditMode && (
             <button
               type="button"
               className={`composer-picker-btn ${picker === 'spells' ? 'active' : ''}`}
@@ -97,38 +202,35 @@ export default function CommandInput({
               ✨ Spells ({preparedSpells.length})
             </button>
           )}
-          {visibleSkills.map(sk => {
-            const isStaged = stagedAction?.kind === 'skill' && stagedAction.key === sk.key;
+          {displayedSkills.map(sk => {
+            const isHidden = hiddenSkills.has(sk.key);
+            const isStaged = !skillsEditMode && stagedSkill?.key === sk.key;
+            const editClass = skillsEditMode ? (isHidden ? ' editable-off' : ' editable-on') : '';
             return (
               <button
                 key={sk.key}
                 type="button"
                 data-skill-key={sk.key}
-                className={`composer-skill-chip${isStaged ? ' staged' : ''}`}
-                aria-pressed={isStaged ? 'true' : undefined}
+                className={`composer-skill-chip${isStaged ? ' staged' : ''}${editClass}`}
+                aria-pressed={skillsEditMode ? (!isHidden ? 'true' : 'false') : (isStaged ? 'true' : undefined)}
                 disabled={disabled}
-                onClick={() => handleSkillClick(sk)}
-                title={isStaged
-                  ? `Click again or press Enter to roll ${sk.name}`
-                  : `Stage ${sk.name} (${sk.mod >= 0 ? `+${sk.mod}` : sk.mod}) — send as-is or add your own action`}
+                onMouseEnter={(e) => showSkillHover(e, sk, isHidden)}
+                onMouseLeave={() => setHoverInfo(null)}
+                onFocus={(e) => showSkillHover(e, sk, isHidden)}
+                onBlur={() => setHoverInfo(null)}
+                onClick={() => { setHoverInfo(null); handleSkillClick(sk); }}
               >
                 <span>{sk.name}</span>
                 <small>{sk.mod >= 0 ? `+${sk.mod}` : sk.mod}</small>
+                {skillsEditMode && (
+                  <em className="skill-edit-mark" aria-hidden="true">{isHidden ? '+' : '✕'}</em>
+                )}
               </button>
             );
           })}
-          <button
-            type="button"
-            className="composer-picker-btn composer-skills-more"
-            disabled={disabled}
-            onClick={() => setShowAllSkills(v => !v)}
-            title={showAllSkills ? 'Show core skills' : 'Show all 18 D&D skills'}
-          >
-            {showAllSkills ? 'Less ▴' : 'All ▾'}
-          </button>
         </div>
 
-        {picker === 'spells' && (
+        {picker === 'spells' && !skillsEditMode && (
           <div className="composer-picker-popover" role="dialog" aria-label="Quick spell picker">
             <div className="picker-head-note">Cast a prepared spell (spends slot &amp; advances scene)</div>
             <div className="composer-picker-grid">
@@ -161,29 +263,44 @@ export default function CommandInput({
         )}
       </div>
 
-      {stagedAction && (
+      {hasStaged && (
         <div className="staged-action-bar" role="status" aria-live="polite">
           <div className="staged-action-info">
-            {stagedAction.kind === 'choice' ? (
-              <>
-                <kbd className="staged-action-key">{stagedAction.index + 1}</kbd>
-                <strong className="staged-action-label">{stagedAction.label}</strong>
-                {(stagedAction.odds || stagedAction.dc) && (
+            {stagedChoice && (
+              <span className="staged-pill staged-pill-choice">
+                <kbd className="staged-action-key">{stagedChoice.index + 1}</kbd>
+                <strong className="staged-action-label">{stagedChoice.label}</strong>
+                {!stagedSkill && (stagedChoice.odds || stagedChoice.dc) && (
                   <span className="staged-action-meta">
-                    {stagedAction.odds}{stagedAction.dc ? ` · DC ${stagedAction.dc}` : ''}
+                    {stagedChoice.odds}{stagedChoice.dc ? ` · DC ${stagedChoice.dc}` : ''}
                   </span>
                 )}
-              </>
-            ) : (
-              <>
+                <button
+                  type="button"
+                  className="staged-pill-x"
+                  onClick={() => setStagedChoice?.(null)}
+                  aria-label="Remove staged choice"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {stagedChoice && stagedSkill && <span className="staged-plus" aria-hidden="true">+</span>}
+            {stagedSkill && (
+              <span className="staged-pill staged-pill-skill">
                 <span className="staged-action-key">🎲</span>
                 <strong className="staged-action-label">
-                  {stagedAction.name} ({stagedAction.mod >= 0 ? `+${stagedAction.mod}` : stagedAction.mod})
+                  {stagedSkill.name} ({stagedSkill.mod >= 0 ? `+${stagedSkill.mod}` : stagedSkill.mod})
                 </strong>
-                <span className="staged-action-meta">
-                  {input.trim() ? 'Rolls with your action' : 'Quick roll · or add text'}
-                </span>
-              </>
+                <button
+                  type="button"
+                  className="staged-pill-x"
+                  onClick={() => setStagedSkill?.(null)}
+                  aria-label="Remove staged skill"
+                >
+                  ×
+                </button>
+              </span>
             )}
           </div>
           <div className="staged-action-controls">
@@ -193,14 +310,14 @@ export default function CommandInput({
               disabled={disabled}
               onClick={() => submitWithLane(input)}
             >
-              {input.trim() ? 'Send with note ↵' : stagedAction.kind === 'skill' ? 'Roll ↵' : 'Send ↵'}
+              {input.trim() ? 'Send with note ↵' : stagedChoice ? 'Send ↵' : 'Roll ↵'}
             </button>
             <button
               type="button"
               className="staged-cancel-btn"
-              onClick={() => setStagedAction?.(null)}
-              title="Clear staged action (Esc)"
-              aria-label="Clear staged action"
+              onClick={() => clearStaged?.()}
+              title="Clear staged selection (Esc)"
+              aria-label="Clear staged selection"
             >
               ✕
             </button>
@@ -221,8 +338,14 @@ export default function CommandInput({
           type="button"
           className={`composer-lane-pill lane-${detectedLane}`}
           disabled={disabled}
-          onClick={() => setLaneOverride(cur => LANE_CYCLE[(LANE_CYCLE.indexOf(cur) + 1) % LANE_CYCLE.length])}
-          title={`Three-Lane Router: ${LANE_LABELS[laneOverride]} (detected: ${LANE_LABELS[detectedLane]}). Click to cycle Auto / Act / Chat / OOC.`}
+          onMouseEnter={showLaneHover}
+          onMouseLeave={() => setHoverInfo(null)}
+          onFocus={showLaneHover}
+          onBlur={() => setHoverInfo(null)}
+          onClick={() => {
+            setHoverInfo(null);
+            setLaneOverride(cur => LANE_CYCLE[(LANE_CYCLE.indexOf(cur) + 1) % LANE_CYCLE.length]);
+          }}
         >
           {laneOverride === 'auto' ? (input.trim() ? `Auto·${LANE_LABELS[detectedLane]}` : 'Auto') : LANE_LABELS[laneOverride]}
         </button>
@@ -272,7 +395,7 @@ export default function CommandInput({
           <button
             className="btn-submit"
             onClick={() => submitWithLane(input)}
-            disabled={disabled || (!input.trim() && !stagedAction)}
+            disabled={disabled || (!input.trim() && !hasStaged)}
             title={/^\/info(?:\s|$)/i.test(input.trim()) ? 'Time paused · Read-only' : 'Submit command'}
             aria-label={/^\/info(?:\s|$)/i.test(input.trim()) ? 'Ask info (time paused)' : 'Submit command'}
           >

@@ -174,11 +174,14 @@ def check_campaign(captured_prompts, get_narration_count, legacy_requests, page,
     assert "DAY 2" in page.locator(".mmo-scene-strip").inner_text().upper()
     page.keyboard.press("Escape")
 
-    # Scroll View preference switch + What-If Timeline Fork/Switch + .arcane.zip Round-Trip
+    # Scroll View preference switch + Simultaneous Choice + Skill staging + What-If Timeline Fork/Switch + .arcane.zip Round-Trip
     page.locator(".narrative-pager-bar button", has_text="Scroll View").click()
     page.locator(".action-choice").nth(1).click()
-    page.locator(".action-choice").nth(1).click()
+    page.locator(".composer-skill-chip[data-skill-key='stealth']").click()
+    assert page.locator(".staged-pill-choice").count() == 1 and page.locator(".staged-pill-skill").count() == 1, "choice and skill should stage together"
+    page.locator(".command-input").press("Enter")
     wait_for_narration_count(page, 7)
+    assert "Stealth:" in captured_prompts[-1], f"Combined choice + Stealth skill did not send Stealth check: {captured_prompts[-1][-400:]}"
 
     page.locator(".narrative-fork-btn").last.click()
     page.locator(".mmo-action-btn", has_text="Chronicle").click()
