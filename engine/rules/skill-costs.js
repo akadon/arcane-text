@@ -1,4 +1,4 @@
-import { applyEvent } from './events.js';
+import { applyEvent } from '../turn/events.js';
 
 export const MAX_SKILL_FOCUS = 3;
 export const SKILL_COOLDOWN_TURNS = 2;
