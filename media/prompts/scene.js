@@ -6,6 +6,7 @@ import { proseToBooruTags } from './composition.js';
 import { compileAnatomyBooruTags } from '../../engine/world/anatomy-graph';
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { buildCinematographyTags, enforceClipTokenBudget, computeProseVisualNovelty } from './prompt-tuner.js';
+import { extractStoryMomentTags } from './auto-media-director.js';
 
 const PRESERVE_UNDERSCORE_RE = /^(?:score_\d(?:_up)?|source_(?:furry|anime|cartoon|pony)|rating_(?:safe|questionable))$/i;
 const FERAL_CONFLICT_TAG_RE = /\b(anthro|bipedal|humanoid|standing|upright|1boy|1girl|hooded|cloak|tunic|armor|boots|pants|robe|clothes|clothing|attire)\b/i;
@@ -96,16 +97,28 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
   const booruSceneTags = proseToBooruTags(scene, location, weather, form, extra);
   const lowerScene = String(scene || '').toLowerCase();
   const activeDuo = (companions || []).find(c => c?.name && lowerScene.includes(String(c.name).toLowerCase()));
+  const moment = extractStoryMomentTags(scene, {
+    npcMemory: extra?.npcMemory,
+    codex: extra?.codex,
+    combat: extra?.combat,
+  });
+  const hasMultipleChars = Boolean(activeDuo || moment.hasOtherCharacters);
   const sexRaw = String(extra?.sex || '').toLowerCase();
   const sexTag = sexRaw === 'male' ? 'male' : sexRaw === 'female' ? 'female' : '';
   const cleanCustomTags = sanitizeGmImageTags(customTags, {
     feralMode: fullFeral,
-    hasDuo: Boolean(activeDuo),
+    hasDuo: hasMultipleChars,
     maxLen: 280,
+  });
+  const cleanMomentTags = sanitizeGmImageTags(moment.tags, {
+    feralMode: fullFeral,
+    hasDuo: hasMultipleChars,
+    maxLen: 180,
   });
 
   // Priority order for CLIP 75-token window:
-  // 1. Quality preamble -> 2. Subject & species -> 3. Identity & anatomy -> 4. GM pose/action tags -> 5. Companion -> 6. Biome/lighting -> 7. Finishers
+  // 1. Style -> 2. Subject & species -> 3. THIS TURN's exact story moment (LLM tags + extracted action/NPC/props)
+  // -> 4. Identity & cinematography -> 5. Companion -> 6. Venue/weather/lighting -> 7. Finishers
   const parts = [style];
 
   if (fullFeral) {
@@ -116,23 +129,25 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
     if (/spirit|disembodied|ghost/i.test(`${form} ${extra?.formDescription || ''}`)) parts.push('ethereal translucent animal spirit, glowing ember aura');
   } else if (character) {
     const currentForm = String(form || '').replace(/\s+/g, ' ').trim();
-    const subjectLead = activeDuo
-      ? (sexTag ? `duo, 2characters, ${sexTag}` : 'duo, 2characters')
+    const subjectLead = hasMultipleChars
+      ? (sexTag ? `2characters, ${sexTag}` : '2characters')
       : (sexTag ? `solo, ${sexTag}` : 'solo');
     parts.push(`${subjectLead}, ${character}${speciesTags ? `, ${speciesTags}` : currentForm ? `, ${currentForm}` : ''}`);
   } else if (speciesTags) {
     parts.push(speciesTags);
   }
-  if (!fullFeral && identityAnchor) parts.push(String(identityAnchor).replace(/\s+/g, ' ').slice(0, 140));
+  if (cleanCustomTags) parts.push(cleanCustomTags);
+  if (cleanMomentTags) parts.push(cleanMomentTags);
+  if (!fullFeral && identityAnchor) parts.push(String(identityAnchor).replace(/\s+/g, ' ').slice(0, 120));
   if (extra?.formDescription) {
-    const rawDesc = String(extra.formDescription).replace(/\s+/g, ' ').trim().slice(0, 110);
+    const rawDesc = String(extra.formDescription).replace(/\s+/g, ' ').trim().slice(0, 100);
     const descClean = fullFeral
       ? rawDesc.replace(/\b(anthro|biped|humanoid|hands?|upright|human|clothes|clothing|cloak|hooded|tunic|boots|scarf|robe|armor|mage|warrior)\w*/gi, '').replace(/\s+/g, ' ').trim()
       : rawDesc;
     if (descClean) parts.push(descClean);
   }
-  if (!fullFeral && extra?.characterClass && !/bathhouse|hot spring|soak|swim/i.test(lowerScene)) {
-    parts.push(`${extra.characterClass} adventure attire`);
+  if (!fullFeral && extra?.characterClass && !cleanCustomTags && !/bathhouse|hot spring|soak|swim/i.test(lowerScene)) {
+    parts.push(`${extra.characterClass} attire`);
   }
   if (!fullFeral && extra?.bodyAnatomy?.mutations?.length > 0) {
     const mutTags = compileAnatomyBooruTags(extra.bodyAnatomy, { form }).join(', ');
@@ -141,7 +156,7 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
   if (extra?.visualNotes) {
     const cleanVisualNotes = sanitizeGmImageTags(extra.visualNotes, {
       feralMode: fullFeral,
-      hasDuo: Boolean(activeDuo),
+      hasDuo: hasMultipleChars,
       maxLen: 120,
     });
     if (cleanVisualNotes) parts.push(cleanVisualNotes);
@@ -159,7 +174,6 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
     lingeringInjuries: extra?.lingeringInjuries,
   });
   if (cinemaTags) parts.push(cinemaTags);
-  if (cleanCustomTags) parts.push(cleanCustomTags);
   if (textureTags) parts.push(textureTags);
   if (activeDuo) {
     const duoSpecies = inferSpeciesTags(activeDuo.species || activeDuo.description || '');
@@ -173,7 +187,7 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
   parts.push('detailed background, depth of field, volumetric lighting');
 
   const finalized = finalizePromptTags(parts, { explicitTags: cleanCustomTags });
-  return enforceClipTokenBudget([finalized], { maxTokens: 110, feralMode: fullFeral, hasDuo: Boolean(activeDuo) });
+  return enforceClipTokenBudget([finalized], { maxTokens: 112, feralMode: fullFeral, hasDuo: hasMultipleChars });
 }
 
 export function currentScenePrompt(state, styleId = 'painterly') {
@@ -200,6 +214,8 @@ export function currentScenePrompt(state, styleId = 'painterly') {
       formDescription: state?.character?.formDescription || '',
       visualNotes: state?.character?.visualNotes || '',
       bodyAnatomy: state?.bodyAnatomy,
+      npcMemory: state?.npcMemory,
+      codex: state?.codex,
       combat: state?.combat,
       zoneChemistry: state?.zoneChemistry,
       imageMode: heroIsFeral(state?.character) ? 'feral' : (lastEntry?.imageMode || ''),

@@ -16,15 +16,104 @@ const STORY_PROP_PATTERNS = [
   { re: /\b(?:sword|blade|rapier)\b/i, tag: 'gleaming sword' },
   { re: /\bdagger|knife\b/i, tag: 'ornate dagger' },
   { re: /\bcylinder|canister\b/i, tag: 'glowing chrome cylinder' },
-  { re: /\bledger|scroll|parchment|letter\b/i, tag: 'wax-sealed parchment scroll' },
-  { re: /\bchest|strongbox|crate\b/i, tag: 'ironbound wooden chest' },
+  { re: /\bledger|scroll|parchment|letter|contract\b/i, tag: 'wax-sealed parchment' },
+  { re: /\bchest|strongbox|crate|cargo\b/i, tag: 'ironbound crate' },
   { re: /\bpotion|vial|elixir|flask\b/i, tag: 'glowing glass vial' },
   { re: /\bstaff|wand\b/i, tag: 'carved arcane staff' },
   { re: /\bportal|rift\b/i, tag: 'shimmering dimensional rift' },
   { re: /\bgoblet|mug|ale|cup\b/i, tag: 'tavern mug on wooden table' },
   { re: /\bcollar|amulet|pendant|ring\b/i, tag: 'ornate glowing amulet' },
   { re: /\bkey\b/i, tag: 'antique brass key' },
+  { re: /\bnotice board|guild board|bounty board|poster\b/i, tag: 'wooden guild notice board with pinned parchments' },
+  { re: /\bcounter|bar\b/i, tag: 'worn wooden counter' },
+  { re: /\bstall|awning|merchant cart|wagon\b/i, tag: 'canopy market stall' },
+  { re: /\bfountain|well\b/i, tag: 'carved stone fountain' },
+  { re: /\bdoor|gate|archway|hatch\b/i, tag: 'heavy iron-bound archway' },
+  { re: /\bcampfire|hearth|fireplace|brazier\b/i, tag: 'flickering hearth firelight' },
+  { re: /\bmap|blueprint|chart\b/i, tag: 'unrolled inked map' },
+  { re: /\bdata-?chip|terminal|console|visor|hologram\b/i, tag: 'glowing holographic data terminal' },
 ];
+
+const STORY_ACTION_PATTERNS = [
+  { re: /\b(?:inspect|examin|stud(?:y|ies|ied)|peer|scrutiniz)\w*/i, tag: 'leaning in closely, examining focal object' },
+  { re: /\b(?:talk|speak|ask|question|negotiat|haggle|whisper|convers|argu)\w*/i, tag: 'engaged in conversation, expressive hand gesture' },
+  { re: /\b(?:hand(?:s|ed|ing)?|slide[sd]?|pass(?:es|ed|ing)?|offer(?:s|ed|ing)?|accept)\w*/i, tag: 'exchanging object across foreground' },
+  { re: /\b(?:kneel|crouch|duck|hide|hiding|creep|sneak|slip past)\w*/i, tag: 'crouched stealthy posture, peeking from cover' },
+  { re: /\b(?:open|unlock|pry|prying|force open|push(?:es|ed)? open)\w*/i, tag: 'reaching out to open latch' },
+  { re: /\b(?:read|reading|flip(?:s|ped)? through|unroll)\w*/i, tag: 'holding open parchment, focused gaze' },
+  { re: /\b(?:cast|channel|conjure|summon|incant)\w*/i, tag: 'casting glowing arcane spell, outstretched hand' },
+  { re: /\b(?:run|sprint|chase|flee|leap|vault|climb)\w*/i, tag: 'dynamic mid-motion stride, windswept cloak' },
+  { re: /\b(?:draw|drawn|unsheath|aim|aiming|nock|brace)\w*/i, tag: 'weapon raised at the ready, tense stance' },
+  { re: /\b(?:sit|sitting|seated|lean(?:s|ed|ing)? against|rest(?:s|ing)?)\w*/i, tag: 'relaxed seated pose, ambient storytelling' },
+];
+
+const NPC_TRAIT_RE = /\b(fox[- ]eared|wolf[- ]eared|cat[- ]eared|elf|elven|dwarf|dwarven|orc|goblin|synth|android|cybernetic|armored|cloaked|hooded|robed|silver[- ]eyed|scarred|bearded|merchant|guard|warden|courier|innkeeper|blacksmith|alchemist|priest|scholar|rogue|thief|noble|captain|witch|mage|bartender|clerk|kitsune|lupine|felinid|drakkin|aven)\b/gi;
+
+/**
+ * Extract concrete visual storytelling cues from the latest prose & live world state:
+ * interacting NPCs/enemies mentioned in the beat, concrete pose/action verbs, and focal props.
+ */
+export function extractStoryMomentTags(prose = '', state = {}) {
+  const text = String(prose || '').trim();
+  if (!text) return { tags: '', hasOtherCharacters: false, npcTags: [], actionTags: [], propTags: [] };
+  const lower = text.toLowerCase();
+
+  const npcTags = [];
+  const seenNpc = new Set();
+  const addNpcVisual = (rawDesc = '', fallbackRole = '') => {
+    const matches = String(rawDesc || '').match(NPC_TRAIT_RE) || [];
+    const traits = [...new Set(matches.map(m => m.toLowerCase()))].slice(0, 3);
+    const label = traits.length > 0 ? traits.join(' ') : fallbackRole;
+    if (label && !seenNpc.has(label) && npcTags.length < 2) {
+      seenNpc.add(label);
+      npcTags.push(label);
+    }
+  };
+
+  for (const [name, mem] of Object.entries(state?.npcMemory || {})) {
+    if (!name || name.length < 2) continue;
+    if (lower.includes(name.toLowerCase())) {
+      addNpcVisual(`${mem?.role || ''} ${mem?.appearance || ''} ${mem?.notes || ''}`, 'fantasy npc');
+    }
+  }
+  for (const npc of (state?.codex?.npcs || [])) {
+    if (!npc?.name || npc.name.length < 2) continue;
+    if (lower.includes(String(npc.name).toLowerCase())) {
+      addNpcVisual(`${npc.role || ''} ${npc.description || ''} ${npc.species || ''}`, 'fantasy npc');
+    }
+  }
+  for (const foe of (state?.combat?.enemies || [])) {
+    if (!foe || foe.defeated || (foe.hp ?? 1) <= 0) continue;
+    addNpcVisual(`${foe.name || ''} ${foe.species || ''} ${foe.description || ''}`, 'hostile enemy');
+  }
+  if (npcTags.length === 0) {
+    const inlineTraits = text.match(NPC_TRAIT_RE) || [];
+    const uniq = [...new Set(inlineTraits.map(t => t.toLowerCase()))];
+    if (uniq.length >= 1 && /["“”]|\b(?:says?|asks?|warns?|calls?|mutters?|replies?|greets?|hands?|glances?|faces?)\b/i.test(text)) {
+      npcTags.push(uniq.slice(0, 3).join(' '));
+    }
+  }
+
+  const actionTags = [];
+  for (const spec of STORY_ACTION_PATTERNS) {
+    if (spec.re.test(text) && actionTags.length < 2) actionTags.push(spec.tag);
+  }
+
+  const propTags = [];
+  for (const spec of STORY_PROP_PATTERNS) {
+    if (spec.re.test(text) && propTags.length < 3) propTags.push(spec.tag);
+  }
+
+  const hasOtherCharacters = npcTags.length > 0;
+  const combined = [...actionTags, ...npcTags.map(t => `interacting with ${t}`), ...propTags];
+  return {
+    tags: [...new Set(combined)].join(', '),
+    hasOtherCharacters,
+    npcTags,
+    actionTags,
+    propTags,
+  };
+}
 
 const SHOT_CYCLE = ['wide_establishing', 'medium_action', 'close_up', 'medium_action'];
 
@@ -123,20 +212,15 @@ export function deriveAutoVisualDirection({ prose = '', state = {}, lastShot = '
     }
   }
 
-  const propTags = [];
-  for (const spec of STORY_PROP_PATTERNS) {
-    if (spec.re.test(prose) && propTags.length < 3) {
-      propTags.push(spec.tag);
-    }
-  }
-
-  const autoTags = [artMeta.imageTags || '', ...propTags].filter(Boolean).join(', ');
+  const moment = extractStoryMomentTags(prose, state);
+  const autoTags = [artMeta.imageTags || '', moment.tags].filter(Boolean).join(', ');
   return {
     cameraShot,
     expression: artMeta.expression || '',
     lighting: artMeta.lighting || '',
     imageTags: autoTags,
-    propTags,
+    propTags: moment.propTags,
+    hasOtherCharacters: moment.hasOtherCharacters,
   };
 }
 

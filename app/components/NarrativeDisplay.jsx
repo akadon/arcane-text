@@ -193,6 +193,21 @@ export default function NarrativeDisplay({
                 <span>Day {pageMeta.day} · {pageMeta.timeOfDay} · {pageMeta.weather}</span>
               </div>
             )}
+            {/* Full-width scene illustration stage right above the story text */}
+            {latestScene && latestSceneSrc && (
+              <button
+                type="button"
+                className="narrative-scene-banner"
+                onClick={() => dispatch('SET_MODAL', 'gallery')}
+                title="Open scene art gallery"
+              >
+                <img src={latestSceneSrc} alt={latestScene.description || 'Scene illustration'} />
+                <span className="narrative-scene-caption">
+                  <strong>{latestScene.location || 'Current Scene'}</strong>
+                  <small>Turn {latestScene.turn || '?'} · View art gallery ({state.sceneIllustrations.length})</small>
+                </span>
+              </button>
+            )}
             {hiddenCount > 0 && (
               <button type="button" className="btn-tiny narrative-load-earlier" onClick={() => setShowAllEntries(true)}>
                 Show {hiddenCount} earlier entries
@@ -261,21 +276,6 @@ export default function NarrativeDisplay({
         isFollowing={isFollowing}
         scrolledUp={scrolledUp}
       />
-
-      {/* Scene illustration preview matched to current page/branch */}
-      {latestScene && latestSceneSrc && (
-        <button
-          className="narrative-scene-banner"
-          onClick={() => dispatch('SET_MODAL', 'gallery')}
-          title="Open scene art gallery"
-        >
-          <img src={latestSceneSrc} alt={latestScene.description || 'Scene illustration'} />
-          <span className="narrative-scene-caption">
-            <strong>{latestScene.location || 'Current Scene'}</strong>
-            <small>Turn {latestScene.turn || '?'} · View art gallery ({state.sceneIllustrations.length})</small>
-          </span>
-        </button>
-      )}
 
       {/* End-of-day marker for current day */}
       {readerMode === 'scroll' && isFollowing && activeDay.entries.length > 0 && (

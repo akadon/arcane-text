@@ -201,7 +201,7 @@ Write crisp narrative prose first (NO square-bracket [TAGS] in prose), then end 
   ],
   "sceneType": "exploration|combat|dialogue|downtime",
   "sceneBlocks": {"place": "brief concrete setting", "weather": "sensory sky/air cue", "event": "immediate happening"},
-  "imageTags": "comma-separated booru tags (spaces not underscores: species, pose, expression, lighting, setting)",
+  "imageTags": "comma-separated booru tags depicting THIS exact story moment (specific action/pose verb, interacting NPC species/look if present, focal object/magic, expression, lighting, concrete foreground — avoid generic idle town/crowd boilerplate)",
   "imageMode": "default|feral|duo|scifi",
   "imageChanged": true
 }

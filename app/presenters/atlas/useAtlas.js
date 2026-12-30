@@ -1,8 +1,38 @@
 import { useGame } from '../../state/GameContext.jsx';
 import { useMediaSrc } from '../../hooks/useMediaSrc';
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { isWideViewport, WIDE_HEIGHT, TALL_HEIGHT, MAP_WIDTH } from './geometry.js';
 import { inferEnvironment, emptyWorldGraph, projectGraphToViewport, getConnectedLocations } from '../../../engine/world/world-graph';
+
+const DANGER_LABELS = ['', 'Safe', 'Guarded', 'Risky', 'Perilous', 'Deadly'];
+
+function edgeKey(a, b) {
+  return a < b ? `${a}||${b}` : `${b}||${a}`;
+}
+
+function computeShortestPath(graph, startName, targetName) {
+  if (!startName || !targetName || startName === targetName) return { edges: new Set(), hops: 0 };
+  const queue = [[startName]];
+  const visited = new Set([startName]);
+  while (queue.length > 0) {
+    const path = queue.shift();
+    const cur = path[path.length - 1];
+    for (const next of getConnectedLocations(graph, cur)) {
+      if (visited.has(next)) continue;
+      const nextPath = [...path, next];
+      if (next === targetName) {
+        const edges = new Set();
+        for (let i = 0; i < nextPath.length - 1; i += 1) {
+          edges.add(edgeKey(nextPath[i], nextPath[i + 1]));
+        }
+        return { edges, hops: nextPath.length - 1 };
+      }
+      visited.add(next);
+      queue.push(nextPath);
+    }
+  }
+  return { edges: new Set(), hops: null };
+}
 
 function useAtlas() {
   const { state, dispatch } = useGame();
@@ -13,6 +43,7 @@ function useAtlas() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedName, setSelectedName] = useState(null);
+  const [hoveredName, setHoveredName] = useState(null);
   const svgRef = useRef(null);
   const pinchRef = useRef({ dist: 0, startZoom: 1 });
   const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
@@ -28,8 +59,6 @@ function useAtlas() {
     return emptyWorldGraph(location, state.locationEnvironment);
   }, [state.worldGraph, location, state.locationEnvironment]);
 
-  // Project once in unzoomed world coordinates; a single unified SVG camera transform scales & pans
-  // terrain, fog-of-war, routes, pins, and player marker together cleanly.
   const projected = useMemo(
     () => projectGraphToViewport(graph, MAP_WIDTH, height, { focusLocation: location, zoom: 1, panX: 0, panY: 0 }),
     [graph, height, location],
@@ -41,27 +70,36 @@ function useAtlas() {
     [projected.nodes, selectedName],
   );
 
-  const npcsAtSelected = useMemo(() => {
-    if (!selectedNode) return [];
-    const target = selectedNode.name.toLowerCase();
-    const names = new Set();
+  const activePathTarget = hoveredName || selectedName;
+  const activePath = useMemo(
+    () => computeShortestPath(graph, location, activePathTarget),
+    [graph, location, activePathTarget],
+  );
+
+  const npcsByLocationMap = useMemo(() => {
+    const map = new Map();
+    const add = (loc, name) => {
+      const k = String(loc || '').trim().toLowerCase();
+      if (!k || !name) return;
+      if (!map.has(k)) map.set(k, new Set());
+      map.get(k).add(name);
+    };
     for (const [name, mem] of Object.entries(state.npcMemory || {})) {
-      if (mem?.location && mem.location.toLowerCase() === target) names.add(name);
+      if (mem?.location) add(mem.location, name);
     }
     for (const [name, sched] of Object.entries(state.npcSchedules || {})) {
       const slotLoc = sched?.[state.timeOfDay || 'morning'] || sched?.currentLocation;
-      if (typeof slotLoc === 'string' && slotLoc.toLowerCase() === target) names.add(name);
+      if (typeof slotLoc === 'string') add(slotLoc, name);
     }
-    return [...names].slice(0, 6);
-  }, [selectedNode, state.npcMemory, state.npcSchedules, state.timeOfDay]);
+    return map;
+  }, [state.npcMemory, state.npcSchedules, state.timeOfDay]);
 
-  const npcsByLocation = useMemo(() => {
-    const locs = new Set();
-    for (const mem of Object.values(state.npcMemory || {})) {
-      if (mem?.location) locs.add(mem.location.toLowerCase());
-    }
-    return locs;
-  }, [state.npcMemory]);
+  const npcsAtSelected = useMemo(() => {
+    if (!selectedNode) return [];
+    return [...(npcsByLocationMap.get(selectedNode.name.toLowerCase()) || [])].slice(0, 6);
+  }, [selectedNode, npcsByLocationMap]);
+
+  const npcsByLocation = useMemo(() => new Set(npcsByLocationMap.keys()), [npcsByLocationMap]);
 
   const questsByLocation = useMemo(() => {
     const map = new Map();
@@ -87,28 +125,6 @@ function useAtlas() {
     });
   }, [selectedNode, state.quests?.active]);
 
-  const filteredNodes = useMemo(() => {
-    if (pinFilter === 'all') return projected.nodes;
-    return projected.nodes.filter(n => {
-      if (n.name === location) return true;
-      if (pinFilter === 'nearby') return connectedSet.has(n.name);
-      if (pinFilter === 'rumored') return n.status === 'rumored';
-      return true;
-    });
-  }, [projected.nodes, pinFilter, location, connectedSet]);
-
-  const buildRoutePath = (edge) => {
-    const mx = (edge.x1 + edge.x2) / 2;
-    const my = (edge.y1 + edge.y2) / 2;
-    const dx = edge.x2 - edge.x1;
-    const dy = edge.y2 - edge.y1;
-    const dist = Math.hypot(dx, dy) || 1;
-    const bend = Math.min(22, dist * 0.14);
-    const nx = -dy / dist;
-    const ny = dx / dist;
-    return `M ${edge.x1} ${edge.y1} Q ${(mx + nx * bend).toFixed(1)} ${(my + ny * bend).toFixed(1)} ${edge.x2} ${edge.y2}`;
-  };
-
   const clocksByLocation = useMemo(() => {
     const active = new Set();
     for (const c of (state.worldClocks || [])) {
@@ -132,13 +148,34 @@ function useAtlas() {
       .filter(name => graph.nodes?.[name] && graph.nodes[name].status !== 'unseen');
   }, [selectedNode, graph]);
 
+  const filteredNodes = useMemo(() => {
+    if (pinFilter === 'all') return projected.nodes;
+    return projected.nodes.filter(n => {
+      if (n.name === location) return true;
+      if (pinFilter === 'nearby') return connectedSet.has(n.name);
+      if (pinFilter === 'rumored') return n.status === 'rumored';
+      return true;
+    });
+  }, [projected.nodes, pinFilter, location, connectedSet]);
+
+  const buildRoutePath = useCallback((edge) => {
+    const mx = (edge.x1 + edge.x2) / 2;
+    const my = (edge.y1 + edge.y2) / 2;
+    const dx = edge.x2 - edge.x1;
+    const dy = edge.y2 - edge.y1;
+    const dist = Math.hypot(dx, dy) || 1;
+    const bend = Math.min(22, dist * 0.14);
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    return `M ${edge.x1} ${edge.y1} Q ${(mx + nx * bend).toFixed(1)} ${(my + ny * bend).toFixed(1)} ${edge.x2} ${edge.y2}`;
+  }, []);
+
   useEffect(() => {
     const update = () => setWide(isWideViewport());
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  // Cursor-anchored non-passive wheel zoom + 2-finger pinch zoom (§5).
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
@@ -206,14 +243,29 @@ function useAtlas() {
   const chartedCount = projected.nodes.filter(n => n.status !== 'rumored').length;
   const rumoredCount = projected.nodes.filter(n => n.status === 'rumored').length;
   const currentProjected = projected.nodes.find(n => n.name === location);
-  const bearing = node => {
-    const angle = Math.atan2(node.py - playerY, node.px - playerX);
-    return ['E','SE','S','SW','W','NW','N','NE'][(Math.round(angle / (Math.PI/4)) + 8) % 8];
-  };
   const playerX = currentProjected ? currentProjected.px : MAP_WIDTH / 2;
   const playerY = currentProjected ? currentProjected.py : height / 2;
 
-  // Reserve the player marker and pins before placing nearby labels.
+  const bearing = useCallback((node) => {
+    const angle = Math.atan2(node.py - playerY, node.px - playerX);
+    return ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'][(Math.round(angle / (Math.PI / 4)) + 8) % 8];
+  }, [playerX, playerY]);
+
+  const getNodeMeta = useCallback((node) => {
+    if (!node) return null;
+    const keyLower = node.name.toLowerCase();
+    const pathInfo = computeShortestPath(graph, location, node.name);
+    const dangerNum = Math.max(1, Math.min(5, Number(node.danger) || 1));
+    return {
+      dangerNum,
+      dangerLabel: DANGER_LABELS[dangerNum] || 'Guarded',
+      hops: pathInfo.hops,
+      npcs: [...(npcsByLocationMap.get(keyLower) || [])].slice(0, 4),
+      quests: questsByLocation.get(keyLower) || [],
+      hasClock: clocksByLocation.has(keyLower),
+    };
+  }, [graph, location, npcsByLocationMap, questsByLocation, clocksByLocation]);
+
   const occupied = projected.nodes.map(n => [n.px, n.py, 11, 11]);
   occupied.push([playerX, playerY + 3, Math.max(47, location.split(' (')[0].length * 3.6), 37]);
   const labels = new Map();
@@ -232,17 +284,26 @@ function useAtlas() {
     }
   }
 
-  const neighbors = projected.nodes.filter(n => connectedSet.has(n.name) && n.name !== location)
-    .sort((a,b) => Math.hypot(a.px-playerX,a.py-playerY) - Math.hypot(b.px-playerX,b.py-playerY));
-  const resetView = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  };
-
+  const resetView = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
   const centerOnPlayer = () => {
     setPan({
-      x: (MAP_WIDTH / 2 - playerX) * zoom,
-      y: (height / 2 - playerY) * zoom,
+      x: Math.max(-180, Math.min(180, (MAP_WIDTH / 2 - playerX) * zoom)),
+      y: Math.max(-180, Math.min(180, (height / 2 - playerY) * zoom)),
+    });
+  };
+  const fitAllNodes = () => {
+    if (projected.nodes.length <= 1) { resetView(); return; }
+    const xs = projected.nodes.map(n => n.px);
+    const ys = projected.nodes.map(n => n.py);
+    const spanX = Math.max(120, Math.max(...xs) - Math.min(...xs) + 90);
+    const spanY = Math.max(120, Math.max(...ys) - Math.min(...ys) + 110);
+    const nextZoom = Math.max(0.65, Math.min(1.65, +(Math.min(MAP_WIDTH / spanX, height / spanY)).toFixed(2)));
+    const midX = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.max(-180, Math.min(180, Math.round((MAP_WIDTH / 2 - midX) * nextZoom))),
+      y: Math.max(-180, Math.min(180, Math.round((height / 2 - midY) * nextZoom))),
     });
   };
 
@@ -253,7 +314,6 @@ function useAtlas() {
     if (e.target.closest('.map-node-pin') || e.target.closest('.context-map-player')) return;
     dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y, moved: false };
   };
-
   const handlePointerMove = (e) => {
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.startX;
@@ -264,7 +324,6 @@ function useAtlas() {
       y: Math.max(-180, Math.min(180, dragRef.current.origY + dy)),
     });
   };
-
   const handlePointerUp = () => {
     if (!dragRef.current.active) return;
     if (!dragRef.current.moved) setSelectedName(null);
@@ -280,17 +339,17 @@ function useAtlas() {
     window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: cmd } }));
   };
 
-
   return {
-  state, dispatch, worldMapArtSrc, wide, mapMode,
-  setMapMode, pinFilter, setPinFilter, zoom, setZoom, pan, setSelectedName,
-  svgRef, dragRef, height, location, currentNodeMeta,
-  kind, graph, projected, filteredNodes, connectedSet, selectedNode,
-  npcsAtSelected, npcsByLocation, questsByLocation, questsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
-  chartedCount, rumoredCount, bearing, playerX, playerY,
-  labels, neighbors, resetView, centerOnPlayer, camTx,
-  camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode, buildRoutePath,
-};
+    state, dispatch, worldMapArtSrc, wide, mapMode,
+    setMapMode, pinFilter, setPinFilter, zoom, setZoom, pan, setSelectedName,
+    hoveredName, setHoveredName, activePath, edgeKey, getNodeMeta,
+    svgRef, dragRef, height, location, currentNodeMeta,
+    kind, graph, projected, filteredNodes, connectedSet, selectedNode,
+    npcsAtSelected, npcsByLocation, questsByLocation, questsAtSelected, clocksByLocation, clocksAtSelected, connectedFromSelected, title,
+    chartedCount, rumoredCount, bearing, playerX, playerY,
+    labels, resetView, centerOnPlayer, fitAllNodes, camTx,
+    camTy, handlePointerDown, handlePointerMove, handlePointerUp, travelToNode, buildRoutePath,
+  };
 }
 
 export { useAtlas };

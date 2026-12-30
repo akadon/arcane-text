@@ -136,6 +136,8 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         formDescription: baseState.character?.formDescription || '',
         visualNotes: baseState.character?.visualNotes || '',
         bodyAnatomy: baseState.bodyAnatomy,
+        npcMemory: baseState.npcMemory,
+        codex: baseState.codex,
         combat: baseState.combat,
         socialDuel: baseState.socialDuel,
         activeChase: baseState.activeChase,
@@ -299,6 +301,12 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       ? buildDuoSubjectConditioning(current.character || {}, activeCompanion, style.prompt)
       : null;
     const formOrRace = current.character?.form || current.character?.race;
+    const autoDir = deriveAutoVisualDirection({
+      prose: lastNarration,
+      state: current,
+      lastShot: lastSceneMetaRef.current?.shot || '',
+      artMeta: { imageTags: customTags },
+    });
     const prompt = generateSceneImagePrompt(
       lastNarration,
       current.character?.name,
@@ -306,7 +314,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       current.weather,
       style.prompt,
       formOrRace,
-      customTags,
+      autoDir.imageTags || customTags,
       current.character?.portraitIdentity || '',
       current.companions || [],
       {
@@ -316,7 +324,13 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         formDescription: current.character?.formDescription || '',
         visualNotes: current.character?.visualNotes || '',
         bodyAnatomy: current.bodyAnatomy,
+        npcMemory: current.npcMemory,
+        codex: current.codex,
         combat: current.combat,
+        socialDuel: current.socialDuel,
+        cameraShot: autoDir.cameraShot || '',
+        expression: autoDir.expression || '',
+        lighting: autoDir.lighting || '',
         zoneChemistry: current.zoneChemistry,
         imageMode: customMode,
       },
