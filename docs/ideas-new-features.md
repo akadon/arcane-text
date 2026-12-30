@@ -1,9 +1,24 @@
 # Arcane Text — New Features Catalog & Implementation Status
 
-> **Status (Updated 2026-12-30):** Core top picks and living-world systems are now **[IMPLEMENTED]** and live in `v3.0.0` (verified in Playwright E2E). Remaining stretch concepts are marked **[BACKLOG]**.
+> **30 December 2026** · The status tables below identify 26 implemented ideas and 10 backlog ideas out of 52. The remaining 16 lack an explicit status in those tables. An implemented component may cover only part of the original proposal.
 > Companion to [ideas.md](./ideas.md).
 
 ---
+
+## Feature status by section
+
+| Area | Implemented scope | Backlog | Status unconfirmed |
+| --- | --- | --- | --- |
+| A. New ways to play | A3, A6, A7 | A1, A2, A4, A5 | — |
+| B. Living-world systems | B1, B2, B3, B5, B7 | — | B4, B6 |
+| C. Character & relationship depth | C1, C3, C5 | — | C2, C4, C6 |
+| D. Combat & challenge (new formats) | D1, D2, D3 | — | D4, D5, D6, D7 |
+| E. Exploration & discovery | E4, E5 | E1 | E2, E3 |
+| F. Presentation & immersion | F2, F3 | F1, F4, F7 | F5, F6 |
+| G. Meta, progression & community | G2, G3, G6 | — | G1, G4, G5 |
+| H. Wild ideas (high risk, high novelty) | H2, H3, H5, H6, H7 | H1, H4 | — |
+
+Use the IDs to find the original concept below. Before scheduling an unconfirmed item, check for existing code and a playable entry point. The final tables list known functions, commands and components.
 
 ## A. New ways to play
 

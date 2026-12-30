@@ -1,6 +1,6 @@
 # Arcane Text — Roadmap & Status Tracker (post v3.0.0 + Volume 2)
 
-> **Status (Updated 2026-12-30):** **Section 0 wire-up pass is 100% COMPLETE (`41/41` modules live in runtime, 0 orphan libraries)** along with the major gameplay, agent, and hands-free auto-media upgrades below. Remaining stretch items are clearly marked `[BACKLOG]`.
+> **30 December 2026** · The previous integration pass reported 41 connected modules. A DONE label records implementation. Use the [verification table](./architecture.md#101-automated-verification-suites-1414-gates) for tested behavior and the [feature catalog](./ideas-new-features.md) for individual ideas.
 
 ---
 
@@ -52,6 +52,12 @@ All Volume 2 modules are now wired into the live game loop, prompt compiler, red
 - `[DONE]` **Second guided adventure** (`buildHeliosGuidedOpening` / `resolveHeliosGuidedTurn` + `/helios` + Session Zero option)
 - `[DONE]` **Shareable campaign seeds** (`encodeCampaignSeed` / `decodeCampaignSeed`, `/seed`)
 - `[BACKLOG]` `tools/cartridge-new.mjs` CLI scaffold + visual storylet editor.
+
+## 5.1 Mobile follow-up · Keep free typing within reach
+
+- `[BACKLOG]` At the latest turn, show a reachable writing control even when all suggestions wrap. Preserve the reader’s scroll position while browsing older paragraphs.
+- `[BACKLOG]` Extend [the viewport assertions](../tests/e2e/ui-smoke.py#L376) at 390×844 and 320×740. Check that the input or an accessible Write button fits completely inside the visible viewport. Verify tapping it focuses the composer without submitting a turn.
+- `[BACKLOG]` Test a long reply, an open keyboard and a dismissed keyboard. Keep the final paragraph readable and retain an unsent draft through all three states.
 
 ## 6. Engineering / quality (`[BACKLOG]`)
 

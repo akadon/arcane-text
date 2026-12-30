@@ -23,6 +23,8 @@
 
 ### 1. Local Development & Offline Guided Play (No API Keys Required)
 
+Use a Node version supported by the locked Vite release (`^20.19.0 || >=22.12.0`). Run these commands from the project root.
+
 ```bash
 npm install
 npm run dev        # Starts Vite + local gateway at http://localhost:5173/
@@ -103,12 +105,32 @@ arcane-text/
 
 ## Verification & Quality Gates
 
+For browser tests, install the Python Playwright package and start the game in a separate terminal. Both suites default to Microsoft Edge and `http://localhost:5173`. For another port set `ARCANE_UI_URL` to the URL printed by Vite.
+
+```powershell
+python -m pip install playwright
+# Leave npm run dev running in the first terminal.
+npm test
+```
+
+`npm test` runs the architecture check, unit suites, module loading, gateway tests, extraction, harness, writer and browser checks. Run these additional checks for the full table below.
+
+```powershell
+npm run lint
+npm run eval:router
+npm run eval:bots
+npm run replay
+npm run build
+```
+
+The 30 December 2026 run used an isolated Vite server and mocked services. A passing browser run confirms the exercised flows. It does not measure live model quality, image latency or physical phone keyboard behavior.
+
 Every code file is enforced at `<= 500` physical lines with strict layer boundaries and zero circular imports inside `media/` and `app/state/reducers/`.
 
 | Command | Scope | Verified Status |
 | --- | --- | --- |
 | `npm run lint` | ESLint (`app/`, `engine/`, `ai/`, `media/`, `gateway/`, `public/sw.js`) + Architecture DAG & 500-line cap | `425` files, 0 errors/warnings |
-| `npm run verify:modules` | Clean ESM import load of every module across `app/`, `engine/`, `ai/`, `media/` | Passed (100% modules) |
+| `npm run verify:modules` | Load JS and JSX under `app/`, `engine/`, `ai/` and `media/`, excluding `app/main.jsx` | `344/344` passed |
 | `npm run verify` | Core deterministic engine, rules, continuity & integration checks | `60/60` passed |
 | `npm run verify:boost` | Contracts, prompt prefix stability & extended rules | `19/19` passed |
 | `npm run verify:deep` | Evolution, 50-agent & v3 4-batch council, 4-zone combat, 8 masteries, CAS conflicts, bi-temporal PPR & live Volume 2 systems | `97/97` passed |

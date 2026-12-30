@@ -1,8 +1,8 @@
 # Arcane Text — System Architecture Handbook
 
-> **Version:** `3.0.0` · **Runtime Stack:** React `19.2.6`, Vite `8.0.12`, Node ESM Gateway, IndexedDB (`SAVE_VERSION = 9`) + CAS Guard, Service Worker `arcane-text-v6`, ComfyUI (SDXL Illustrious / Nova Furry XL + CLIP IP-Adapter Plus / DMD2 Turbo), Optional Local CPU GLiNER2.5 Sidecar, Kokoro / Orpheus / Qwen3-TTS, Web Audio HRTF Spatial Foley & Moonshine v2 STT · **Checked Codebase:** `425` source files (`<= 500` physical lines per code file, largest `app/styles/home.css` `491/500`) · **Zero-Cycle Enforcement:** `media/` & `app/state/reducers/`.
+> **Version:** `3.0.0` · **Runtime Stack:** React `19.2.6`, Vite `8.4.2`, Node ESM Gateway, IndexedDB (`SAVE_VERSION = 9`) + CAS Guard, Service Worker `arcane-text-v6`, ComfyUI (SDXL Illustrious / Nova Furry XL + CLIP IP-Adapter Plus / DMD2 Turbo), Optional Local CPU GLiNER2.5 Sidecar, Kokoro / Orpheus / Qwen3-TTS, Web Audio HRTF Spatial Foley & Moonshine v2 STT · **Checked Codebase:** `425` source files (`<= 500` physical lines per code file, largest `app/styles/home.css` `491/500`) · **Zero-Cycle Enforcement:** `media/` & `app/state/reducers/`.
 
-This handbook is the complete, authoritative engineering specification for **Arcane Text**. Every module path, symbol, reducer action, HTTP endpoint, ComfyUI node ID, agent contract, migration step, and invariant documented here reflects the verified implementation in the repository.
+This handbook describes the v3 implementation. Use the [test scripts](../package.json) for the current command list and the [lockfile](../package-lock.json) for resolved versions. The [roadmap](./ideas.md) distinguishes working features from open usability checks.
 
 ---
 
@@ -31,7 +31,7 @@ Every `npm run lint` executes ESLint across three environment-scoped blocks foll
 
 | Rule | Enforced Scope | Exact Constraint |
 | --- | --- | --- |
-| **Physical Line Cap** | All `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.css`, `.py`, `.ps1`, `.html`, `.sh` files (`423` checked; excluding `node_modules/`, `dist/`, `.git/`, `__pycache__/`) | Strictly `<= 500` physical lines per file. Current largest file: `app/styles/home.css` (`491/500`). |
+| **Physical Line Cap** | All `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.css`, `.py`, `.ps1`, `.html`, `.sh` files (`425` checked; excluding `node_modules/`, `dist/`, `.git/`, `__pycache__/`) | Strictly `<= 500` physical lines per file. Current largest file: `app/styles/home.css` (`491/500`). |
 | **Zero React in Core Layers** | `engine/`, `ai/`, `media/`, `app/state/reducers/` | Importing `react` or `react-dom` fails the build. |
 | **Engine Isolation** | `engine/` | May **not** import anything under `app/` except the pure reducer entry (`app/state/reducer.js`). Zero DOM or network calls. |
 | **AI & Media Isolation** | `ai/`, `media/` | May **not** import any file under `app/`. |
@@ -59,7 +59,7 @@ Every `npm run lint` executes ESLint across three environment-scoped blocks foll
 
 ```mermaid
 flowchart TD
-    APP["app/ (135 files) — React 19 UI, Presenters, Hooks, 11-Slice Reducers, 25 CSS Sheets"]
+    APP["app/ (135 files) — React 19 UI, Presenters, Hooks, 11-Slice Reducers, 27 CSS files"]
     AI["ai/ (45 files) — Fine-Tuned 4-Batch Council (50 Contracts), Local NLI, KV Prompt Compiler, GM Mode"]
     MEDIA["media/ (37 files) — Acyclic Auto-Media Director, Prompt Tuner, ComfyUI/DMD2, HRTF Audio, IndexedDB v9"]
     ENGINE["engine/ (155 files) — Pure Deterministic RPG Engine, Rules, Living World, Modes, Extraction, Memory"]
@@ -94,7 +94,7 @@ flowchart TD
 
 | Directory | Files | Subdirectories | Primary Responsibility |
 | --- | ---: | --- | --- |
-| `app/` | 135 | `components/`, `views/`, `presenters/`, `hooks/`, `state/`, `styles/` | React 19 UI shell, Entry Interface, Session Zero, World Hub, Living Atlas 2.0, presenters, hooks, 11-slice reducers (`features.js`), 25 CSS sheets. |
+| `app/` | 135 | `components/`, `views/`, `presenters/`, `hooks/`, `state/`, `styles/` | React 19 UI shell, Entry Interface, Session Zero, World Hub, Living Atlas 2.0, presenters, hooks, 11-slice reducers (`features.js`), 27 CSS files. |
 | `engine/` | 155 | `core/`, `turn/`, `extraction/`, `memory/`, `rules/`, `world/`, `catalog/` | Pure deterministic game engine, transactional turns, ConText/FrameNet SRL, RAG/PPR/Datalog/Evidence Graph, 5e/PF2e/Mythras/Cairn/Helios-9 rules, living world & campaign modes. |
 | `ai/` | 45 | `agents/`, `harness/`, `narrator/`, `routing/`, `gm/` | Fine-tuned 4-batch shared-prefix council, local NLI canon gate, local control vectors, typed contracts, KV-cache prompt compiler, SSE streaming, anti-slop guard, Gamemaster Mode. |
 | `media/` | 37 | `comfy/`, `prompts/`, `audio/`, `saves/` | Hands-free Story Auto media director, CLIP-75 prompt tuner, Nova Furry XL + DMD2 Turbo workflows, CLIP IP-Adapter Plus, Kokoro/Orpheus/Qwen3-TTS, 16-biome HRTF audio + leitmotifs, CAS IndexedDB v9 & exports. |
@@ -158,7 +158,7 @@ The entire campaign state is a plain serializable JSON tree rooted in `initialSt
   - Memoized SVG cartography driven by semantic `--map-*` tokens for Dark Obsidian, Light Parchment, and `data-realm="scifi"` Helios-9 (cyan hex-spire). Shares `quoteTravelRoutes` with `engine/turn/prepare.js`.
 - **AI Workspace (`app/components/ContextViewer.jsx`):**
   - 4 tabs (`AI Context`, `NPC Memory`, `Established Rules`, `Agent Council`). Displays live token estimates, prose hygiene (`slopStats`), hidden-curse visibility counts, model scorecards, filterable per-turn specialist traces, JSON diagnostic export, and explicit `correction: true` / `clearKnowledge: true` memory editing.
-- **CSS Import Cascade (`app/styles/` — 25 files, `>= 11px` floor):**
+- **CSS Import Cascade (`app/styles/` — 27 files, `>= 11px` floor):**
   - `index.css` imports `mmo.css` (`shell.css`, `hero.css`, `map.css`, `actions.css`, `panels.css`, `fate.css`, `contracts.css`, `story.css`, `feedback.css`) followed by `foundation.css`, `chronicle.css`, `drawers.css`, `commands.css`, `dialogs.css`, `creation.css`, `onboarding.css`, `inventory.css`, `abilities.css`, `encounters.css`, `commerce.css`, `combat-journal.css`, and `equipment.css`. Entry/reading overrides live in `home.css`, `adventure.css`, and `reading-room.css`.
 
 ---
@@ -492,10 +492,14 @@ Legacy `v0 -> v7` migration ladders were retired in `v3.0.0` in favor of a singl
 
 ### 10.1 Automated Verification Suites (14/14 Gates)
 
+On 30 December 2026 the checkout at `dc6f716` had 437 tracked files. The architecture checker counted 425 source files. The module loader imported 344 JS and JSX files. Vite transformed 355 modules for production. These counts describe different sets. The [README](../README.md) lists the commands required beyond `npm test`.
+
+The [mobile smoke test](../tests/e2e/ui-smoke.py#L376) checks horizontal overflow, reading order, narration position and touch target size. In this run the input started at y=854 on a 390×844 viewport and y=816.4 on a 320×740 viewport. Both positions were above the sidebar but below the visible bottom edge. These measurements come from a resized test page during play. They do not establish the initial position on a physical phone.
+
 | Gate | Command | Test Files & Coverage | Verified Result |
 | --- | --- | --- | --- |
 | **Lint & Architecture** | `npm run lint` | `eslint.config.js` + `tests/check-architecture.mjs` (`425` files, `<= 500` lines, layer DAG, 0 cycles in `media/` & reducers) | **0 errors, 0 warnings** |
-| **Module Loader** | `npm run verify:modules` | `tests/unit/verify-modules.mjs` (Vite SSR ESM load of every file in `app/`, `engine/`, `ai/`, `media/`) | **100% passed** |
+| **Module Loader** | `npm run verify:modules` | `tests/unit/verify-modules.mjs` (Vite SSR loads JS and JSX in `app/`, `engine/`, `ai/` and `media/` except `app/main.jsx`) | **344/344 passed** |
 | **Core Engine** | `npm run verify` | `tests/unit/verify-core.mjs` -> `suites/core/` (`rules`, `simulation`, `campaign`, `campaign-files`, `integration`) | **60/60 passed** |
 | **Boost Suite** | `npm run verify:boost` | `tests/unit/verify-boost.mjs` -> `suites/boost/` (`contracts`, `rules`: frozen prefix stability, typed contracts, 5e modifiers) | **19/19 passed** |
 | **Deep Evolution** | `npm run verify:deep` | `tests/unit/verify-evolution.mjs` -> `suites/evolution/` (all waves + `combat-v3.mjs` + `vol2.mjs`: 50-agent & 4-batch council, 4-zone combat, 8 masteries, CAS conflicts, bi-temporal PPR, all 6 Volume 2 frontiers) | **97/97 passed** |
