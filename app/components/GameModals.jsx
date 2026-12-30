@@ -49,37 +49,69 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
           {(() => {
             const allSlots = new Set([1, 2, 3, 4, 5, 6, 7, 8]);
             saves.forEach(([k]) => { const n = parseInt(k.replace('slot_', ''), 10); if (!isNaN(n)) allSlots.add(n); });
-            return [...allSlots].sort((a, b) => a - b);
-          })().map(slot => {
-            const key = `slot_${slot}`;
-            const data = saves.find(([k]) => k === key);
-            return (
-              <div key={slot} className="save-slot">
-                <div className="save-slot-num">Slot {slot}</div>
-                {data ? (
-                  <div className="save-slot-info">
-                    <span>{data[1].character?.name}</span>
-                    <span>{data[1].currentLocation || 'Aurelia'} · Turn {data[1].turn}, Lv {data[1].level}</span>
-                    <span className="save-date">{data[1].savedAt ? new Date(data[1].savedAt).toLocaleDateString() : ''}</span>
-                  </div>
-                ) : (
-                  <div className="save-slot-empty">Empty</div>
-                )}
-                <div className="save-slot-actions">
-                  <button className="btn-tiny" onClick={() => { onSave(slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Save</button>
-                  {data && <button className="btn-tiny" onClick={() => { if (window.confirm('Load this save? Current progress will be lost.')) onLoad(slot); }}>Load</button>}
-                  {data && (confirmDeleteSlot === slot ? (
-                    <>
-                      <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Confirm</button>
-                      <button className="btn-tiny" onClick={() => setConfirmDeleteSlot(null)}>Cancel</button>
-                    </>
+            const sorted = [...allSlots].sort((a, b) => a - b);
+            const filledSlots = sorted.filter(slot => saves.some(([k]) => k === `slot_${slot}`));
+            const emptySlots = sorted.filter(slot => !saves.some(([k]) => k === `slot_${slot}`));
+            const nextEmpty = emptySlots[0] ?? (sorted[sorted.length - 1] + 1);
+
+            const renderSlot = (slot) => {
+              const key = `slot_${slot}`;
+              const data = saves.find(([k]) => k === key);
+              return (
+                <div key={slot} className="save-slot">
+                  <div className="save-slot-num">Slot {slot}</div>
+                  {data ? (
+                    <div className="save-slot-info">
+                      <span>{data[1].character?.name}</span>
+                      <span>{data[1].currentLocation || 'Aurelia'} · Turn {data[1].turn}, Lv {data[1].level}</span>
+                      <span className="save-date">{data[1].savedAt ? new Date(data[1].savedAt).toLocaleDateString() : ''}</span>
+                    </div>
                   ) : (
-                    <button className="btn-tiny danger" onClick={() => setConfirmDeleteSlot(slot)}>Del</button>
-                  ))}
+                    <div className="save-slot-empty">Empty</div>
+                  )}
+                  <div className="save-slot-actions">
+                    <button className="btn-tiny" onClick={() => { onSave(slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Save</button>
+                    {data && <button className="btn-tiny" onClick={() => { if (window.confirm('Load this save? Current progress will be lost.')) onLoad(slot); }}>Load</button>}
+                    {data && (confirmDeleteSlot === slot ? (
+                      <>
+                        <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Confirm</button>
+                        <button className="btn-tiny" onClick={() => setConfirmDeleteSlot(null)}>Cancel</button>
+                      </>
+                    ) : (
+                      <button className="btn-tiny danger" onClick={() => setConfirmDeleteSlot(slot)}>Del</button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              );
+            };
+
+            return (
+              <>
+                <div className="save-quick-bar">
+                  <button
+                    type="button"
+                    className="arcane-btn-primary"
+                    onClick={() => { onSave(nextEmpty); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}
+                  >
+                    + Quick Save (Slot {nextEmpty})
+                  </button>
+                  <small>{filledSlots.length} saved slot{filledSlots.length === 1 ? '' : 's'}</small>
+                </div>
+                {filledSlots.length === 0 && (
+                  <p className="arcane-empty">No manual saves yet — click Quick Save above or pick an empty slot below.</p>
+                )}
+                {filledSlots.map(renderSlot)}
+                {emptySlots.length > 0 && (
+                  <details className="save-submenu">
+                    <summary>Empty Slots ({emptySlots.length})</summary>
+                    <div className="save-submenu-body">
+                      {emptySlots.map(renderSlot)}
+                    </div>
+                  </details>
+                )}
+              </>
             );
-          })}
+          })()}
         </div>
       </div>
     </div>

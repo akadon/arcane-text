@@ -88,8 +88,24 @@ function RiftBackdrop() {
 }
 
 export default function AdventureHome({ saves, onPlayerMode, onGamemasterMode, onCreate }) {
-  const { latest, others, resume, showLoad, setShowLoad, error, resuming } = useHome(saves);
+  const { latest, others, resume, deleteSave, showLoad, setShowLoad, error, resuming } = useHome(saves);
   const actions = { player: onPlayerMode, gm: onGamemasterMode, create: onCreate, load: () => setShowLoad(true) };
+
+  const groupedOthers = (() => {
+    const groups = new Map();
+    for (const s of others) {
+      const heroKey = String(s.name || s.owner || 'Wanderer').trim();
+      if (!groups.has(heroKey)) groups.set(heroKey, []);
+      groups.get(heroKey).push(s);
+    }
+    return [...groups.entries()].map(([heroName, list]) => ({
+      heroName,
+      saves: list,
+      latestPlace: list[0]?.place || 'Aurelia Crossing',
+      latestDay: list[0]?.day || 1,
+      latestTurn: list[0]?.turn || 0,
+    }));
+  })();
 
   return (
     <main className="adventure-home">
@@ -115,9 +131,23 @@ export default function AdventureHome({ saves, onPlayerMode, onGamemasterMode, o
           {showLoad ? (
             <section className="chronicle-vault" aria-label="Saved adventures">
               {!latest && <p className="vault-empty">No saved adventures yet.</p>}
-              <div className="all-saves">
-                {others.map(save => <Bookmark key={save.key} save={save} onResume={resume} />)}
-              </div>
+              {groupedOthers.length > 0 && (
+                <div className="vault-groups">
+                  {groupedOthers.map((grp, idx) => (
+                    <details key={grp.heroName} className="vault-group" open={idx === 0 && grp.heroName === latest?.name}>
+                      <summary>
+                        <strong>📂 {grp.heroName} ({grp.saves.length})</strong>
+                        <small>{grp.latestPlace} · Day {grp.latestDay} · Turn {grp.latestTurn}</small>
+                      </summary>
+                      <div className="all-saves">
+                        {grp.saves.map(save => (
+                          <Bookmark key={save.key} save={save} onResume={resume} onDelete={deleteSave} />
+                        ))}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              )}
               <button type="button" className="btn-load-back" onClick={() => setShowLoad(false)}>Back</button>
             </section>
           ) : (

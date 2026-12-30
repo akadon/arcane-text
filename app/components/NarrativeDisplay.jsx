@@ -4,7 +4,6 @@ import { isDayBreak } from '../presenters/reader/sections.js';
 import { NarrativeEntryRow } from '../views/reader/NarrativeEntryRow.jsx';
 import { StreamingPreview } from '../views/reader/StreamingPreview.jsx';
 import TooltipCodex from './TooltipCodex.jsx';
-import { TimelineBeads } from './TimelineBeads.jsx';
 import { VorplePopover } from './VorplePopover.jsx';
 import { listLegalAffordances } from '../../engine/core/affordance-graph.js';
 
@@ -41,7 +40,7 @@ export default function NarrativeDisplay({
     isFollowing, activeEntries, lastActionIndex, isGmMode, heroName,
     turnBuckets, activePage, viewingHistoricalPage, totalNarrations, unseenNewReply, pinnedSet,
     toggleReaderMode, handleScroll, jumpToBottom, loadingMsg, goToDay,
-    followCurrent, handleSpeak, handleFork, handleTogglePin,
+    followCurrent, handleSpeak, handleTogglePin,
   } = useReader({ onViewingHistoricalChange, jumpToLatestSignal });
 
   return (
@@ -230,9 +229,6 @@ export default function NarrativeDisplay({
                 !viewingHistoricalPage &&
                 i === lastActionIndex &&
                 activeDayIdx === lastDay;
-              const isNarr = entry.type === 'narration' && (entry.turn || 0) > 0;
-              const canFork = isNarr && (state.patchTimeline || []).some(p => p.turn <= entry.turn);
-
               return (
                 <NarrativeEntryRow
                   key={entryKey}
@@ -240,15 +236,14 @@ export default function NarrativeDisplay({
                   entryKey={entryKey}
                   isLastAction={isLastAction}
                   speaking={speakingKey === entryKey}
-                  canFork={canFork}
-                  showForkBtn={isNarr}
+                  canFork={false}
+                  showForkBtn={false}
                   isLoading={Boolean(state.loading)}
                   heroName={heroName}
                   inventory={state.inventory || []}
                   npcs={state.codex?.npcs || []}
                   locations={state.codex?.locations || []}
                   onSpeak={handleSpeak}
-                  onFork={handleFork}
                   isPinned={entry.type === 'narration' && pinnedSet.has(String(entry.text || '').trim().slice(0, 220))}
                   onTogglePin={handleTogglePin}
                   onRegenerateAction={onRegenerateAction}
@@ -315,12 +310,6 @@ export default function NarrativeDisplay({
         </button>
       )}
 
-      <TimelineBeads
-        timeline={state.patchTimeline || []}
-        ironmanLocked={Boolean(state.ironmanLocked)}
-        onToggleIronman={() => dispatch('TOGGLE_IRONMAN')}
-        onRewindToTurn={(turn) => handleFork?.(turn)}
-      />
       {vorpleNoun && (
         <VorplePopover
           noun={vorpleNoun}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { getStories } from '../../../engine/catalog/gameData';
 import { Store } from '../../../media/saves/storage';
 import { clearCampaignCouncilCues } from '../../../ai/agents/registry.js';
@@ -9,7 +9,13 @@ export function useHome(saves) {
   const [showLoad, setShowLoad] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [error, setError] = useState('');
-  const [latest, ...others] = saves || [];
+  const [deletedKeys, setDeletedKeys] = useState(() => new Set());
+
+  const activeSaves = useMemo(
+    () => (saves || []).filter(s => s && !deletedKeys.has(s.key)),
+    [saves, deletedKeys],
+  );
+  const [latest, ...others] = activeSaves;
 
   async function resume({ owner, slot }) {
     setResuming(true);
@@ -27,5 +33,15 @@ export function useHome(saves) {
     }
   }
 
-  return { latest, others, resume, showLoad, setShowLoad, error, resuming };
+  function deleteSave(save) {
+    if (!save) return;
+    Store.delete(save.owner, save.slot);
+    setDeletedKeys(prev => {
+      const next = new Set(prev);
+      next.add(save.key);
+      return next;
+    });
+  }
+
+  return { latest, others, resume, deleteSave, showLoad, setShowLoad, error, resuming };
 }
