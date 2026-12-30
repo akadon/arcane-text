@@ -39,8 +39,6 @@ export function buildNovaFurryNegativePrompt(prompt = '') {
     baseNeg.unshift('human', 'humanoid skin face', 'extra ears', 'four ears');
   } else if (isNonFurryHumanoid) {
     baseNeg.unshift('furry', 'animal muzzle', 'snout');
-  } else if (!isHybridHuman) {
-    baseNeg.unshift('human', 'humanoid skin face');
   }
 
   if (!/\b(nine[- ]tail|multiple tails|kitsune)\b/i.test(lower)) baseNeg.push('multiple tails');
@@ -154,21 +152,19 @@ export function buildNovaFurryWorkflow(prompt, options = {}) {
   let positiveRef = ['4', 0];
   let negativeRef = ['5', 0];
 
-  // Zero-bleed two-subject regional conditioning using 100% built-in ComfyUI nodes (ConditioningSetArea + ConditioningCombine)
+  // Zero-bleed two-subject regional conditioning using normalized ConditioningSetAreaPercentage (Hi-Res safe)
   if (options.duoSubjects?.left && options.duoSubjects?.right) {
-    const halfW = Math.max(64, Math.floor((width / 2) / 8) * 8);
-    const rightW = Math.max(64, width - halfW);
     const areaStrength = Math.max(0.35, Math.min(1.0, Number(options.duoSubjects.strength) || 0.88));
 
     workflow[14] = { class_type: 'CLIPTextEncode', inputs: { clip: clipRef, text: String(options.duoSubjects.left) } };
     workflow[15] = {
-      class_type: 'ConditioningSetArea',
-      inputs: { conditioning: ['14', 0], width: halfW, height, x: 0, y: 0, strength: areaStrength },
+      class_type: 'ConditioningSetAreaPercentage',
+      inputs: { conditioning: ['14', 0], width: 0.5, height: 1.0, x: 0.0, y: 0.0, strength: areaStrength },
     };
     workflow[16] = { class_type: 'CLIPTextEncode', inputs: { clip: clipRef, text: String(options.duoSubjects.right) } };
     workflow[17] = {
-      class_type: 'ConditioningSetArea',
-      inputs: { conditioning: ['16', 0], width: rightW, height, x: halfW, y: 0, strength: areaStrength },
+      class_type: 'ConditioningSetAreaPercentage',
+      inputs: { conditioning: ['16', 0], width: 0.5, height: 1.0, x: 0.5, y: 0.0, strength: areaStrength },
     };
     workflow[18] = {
       class_type: 'ConditioningCombine',
@@ -183,13 +179,13 @@ export function buildNovaFurryWorkflow(prompt, options = {}) {
     if (options.duoSubjects.leftNeg && options.duoSubjects.rightNeg) {
       workflow[20] = { class_type: 'CLIPTextEncode', inputs: { clip: clipRef, text: String(options.duoSubjects.leftNeg) } };
       workflow[21] = {
-        class_type: 'ConditioningSetArea',
-        inputs: { conditioning: ['20', 0], width: halfW, height, x: 0, y: 0, strength: 0.78 },
+        class_type: 'ConditioningSetAreaPercentage',
+        inputs: { conditioning: ['20', 0], width: 0.5, height: 1.0, x: 0.0, y: 0.0, strength: 0.78 },
       };
       workflow[22] = { class_type: 'CLIPTextEncode', inputs: { clip: clipRef, text: String(options.duoSubjects.rightNeg) } };
       workflow[23] = {
-        class_type: 'ConditioningSetArea',
-        inputs: { conditioning: ['22', 0], width: rightW, height, x: halfW, y: 0, strength: 0.78 },
+        class_type: 'ConditioningSetAreaPercentage',
+        inputs: { conditioning: ['22', 0], width: 0.5, height: 1.0, x: 0.5, y: 0.0, strength: 0.78 },
       };
       workflow[24] = {
         class_type: 'ConditioningCombine',

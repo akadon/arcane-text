@@ -54,8 +54,9 @@ export function tryHandleLocalCommand({
     return { handled: true, readOnly: false };
   }
 
+  const hasSlash = String(rawInput || '').trim().startsWith('/');
   // Explicit debug/sandbox item generator kept clearly separate from gameplay loot
-  const sandboxMatch = cmd.match(/^sandbox\s+(item|treasure|loot|curse|trinket)(?:\s+(common|uncommon|rare|very rare|legendary))?$/i);
+  const sandboxMatch = hasSlash ? cmd.match(/^sandbox\s+(item|treasure|loot|curse|trinket)(?:\s+(common|uncommon|rare|very rare|legendary))?$/i) : null;
   if (sandboxMatch) {
     const kind = sandboxMatch[1].toLowerCase();
     const rarity = sandboxMatch[2]?.toLowerCase();
@@ -152,7 +153,7 @@ export function tryHandleLocalCommand({
     dispatch('SET_MODAL', 'rest');
     return { handled: true, readOnly: true };
   }
-  if (cmdLower.startsWith('duel ')) {
+  if (hasSlash && cmdLower.startsWith('duel ')) {
     const opponent = cmd.slice(5).trim() || 'Rival Envoy';
     const duel = /halden/i.test(opponent)
       ? createHaldenSocialDuel(current.character)
@@ -167,7 +168,7 @@ export function tryHandleLocalCommand({
     return { handled: true, readOnly: false };
   }
   if (cmdLower === 'hint' || cmdLower === 'help me') { setShowHints(true); return { handled: true, readOnly: true }; }
-  if (cmdLower.startsWith('mood ') || cmdLower.startsWith('tone ')) {
+  if (hasSlash && (cmdLower.startsWith('mood ') || cmdLower.startsWith('tone '))) {
     const mood = cmdLower.replace(/^(mood|tone)\s+/, '').trim();
     if (['epic', 'grim', 'lighthearted', 'tense', 'mysterious', 'heroic'].includes(mood)) {
       dispatch('SET_MOOD', mood);
@@ -175,16 +176,16 @@ export function tryHandleLocalCommand({
     }
     return { handled: true, readOnly: false };
   }
-  if (cmdLower.startsWith('frame ')) { dispatch('SET_SCENE_FRAME', cmd.slice(6).trim()); dispatch('ADD_SYSTEM', { text: `Scene framed: "${cmd.slice(6).trim()}"` }); return { handled: true, readOnly: false }; }
-  if (cmdLower.startsWith('goal ')) { const g = cmd.slice(5).trim(); if (g) { dispatch('SET_GOAL', { title: g.slice(0, 80), description: g }); dispatch('ADD_SYSTEM', { text: `Goal set: "${g}"` }); } return { handled: true, readOnly: false }; }
-  if (cmdLower === 'vow progress' || cmdLower.startsWith('vow progress')) {
+  if (hasSlash && cmdLower.startsWith('frame ')) { dispatch('SET_SCENE_FRAME', cmd.slice(6).trim()); dispatch('ADD_SYSTEM', { text: `Scene framed: "${cmd.slice(6).trim()}"` }); return { handled: true, readOnly: false }; }
+  if (hasSlash && cmdLower.startsWith('goal ')) { const g = cmd.slice(5).trim(); if (g) { dispatch('SET_GOAL', { title: g.slice(0, 80), description: g }); dispatch('ADD_SYSTEM', { text: `Goal set: "${g}"` }); } return { handled: true, readOnly: false }; }
+  if (hasSlash && (cmdLower === 'vow progress' || cmdLower.startsWith('vow progress'))) {
     const openVow = (current.vows || []).find(v => !v.completed);
     if (!openVow) { setTurnNotice({ kind: 'info', text: 'No active Vow to advance. Swear one with /vow <pledge>.' }); return { handled: true, readOnly: true }; }
     dispatch('ADVANCE_VOW', { id: openVow.id, boxes: 2 });
     dispatch('ADD_SYSTEM', { text: `⚖ Vow advanced: "${openVow.title}" (${Math.min(openVow.max || 10, (openVow.progress || 0) + 2)}/${openVow.max || 10}).` });
     return { handled: true, readOnly: false };
   }
-  if (cmdLower.startsWith('vow ')) {
+  if (hasSlash && cmdLower.startsWith('vow ')) {
     const pledge = cmd.slice(4).trim();
     if (pledge) {
       dispatch('ADD_VOW', { id: `vow_${Date.now().toString(36)}`, title: pledge.slice(0, 90), progress: 0, max: 10 });
@@ -192,7 +193,7 @@ export function tryHandleLocalCommand({
     }
     return { handled: true, readOnly: false };
   }
-  if (cmdLower.startsWith('craft ')) {
+  if (hasSlash && cmdLower.startsWith('craft ')) {
     const craftable = getCraftableRecipes(current.craftingMaterials);
     const recipe = craftable.find(r => r.name.toLowerCase() === cmdLower.slice(6).trim());
     if (recipe) {

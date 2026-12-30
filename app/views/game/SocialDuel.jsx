@@ -61,7 +61,7 @@ function SocialDuel({ state, dispatch, duelDramaBoost, setDuelDramaBoost, handle
                 type="button"
                 className="btn-tiny"
                 disabled={state.loading}
-                onClick={() => handleCommand(aff.command)}
+                onClick={() => handleCommand(aff.command || aff.label)}
                 title={`Practice affordance (${state.socialDuel.practice})`}
               >
                 ✦ {aff.label}

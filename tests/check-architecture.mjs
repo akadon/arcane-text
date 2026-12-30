@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,8 +7,17 @@ const skip = new Set(['node_modules', 'dist', 'coverage', '.git', '__pycache__',
 const code = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.css', '.py', '.ps1', '.html', '.sh']);
 const limit = 500;
 const violations = [];
+const acyclicGraph = new Map();
 let count = 0;
 let largest = { name: '', lines: 0 };
+
+function resolveLocalFile(folder, spec) {
+  const base = resolve(folder, spec);
+  for (const cand of [base, `${base}.js`, `${base}.jsx`, `${base}.mjs`, join(base, 'index.js')]) {
+    if (existsSync(cand)) return relative(root, cand).replaceAll('\\', '/');
+  }
+  return relative(root, base).replaceAll('\\', '/');
+}
 
 function inspect(folder) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -29,12 +38,14 @@ function inspect(folder) {
     const isPresenter = name.startsWith('app/presenters/');
     if (!isPureEngine && !isAi && !isMedia && !isReducer && !isPresenter) continue;
 
+    const deps = [];
     for (const [, spec] of source.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g)) {
       if ((isPureEngine || isAi || isMedia || isReducer) && /^react(?:-dom)?(?:\/|$)/.test(spec)) {
         violations.push(`${name} imports ${spec}`);
       }
       if (!spec.startsWith('.')) continue;
-      const target = relative(root, resolve(folder, spec)).replaceAll('\\', '/');
+      const target = resolveLocalFile(folder, spec);
+      if (isMedia || isReducer) deps.push(target);
       if (isPureEngine && /^app\//.test(target) && !/^app\/state\/reducer(?:\.js)?$/.test(target)) {
         violations.push(`${name} depends on UI layer ${target}`);
       }
@@ -46,10 +57,32 @@ function inspect(folder) {
         violations.push(`${name} depends on ${target}`);
       }
     }
+    if (isMedia || isReducer) acyclicGraph.set(name, deps);
   }
 }
 
+function checkCycles(graph) {
+  const visited = new Set();
+  const stack = new Set();
+  function dfs(node, path) {
+    if (stack.has(node)) {
+      const idx = path.indexOf(node);
+      violations.push(`Import cycle detected: ${[...path.slice(idx), node].join(' -> ')}`);
+      return;
+    }
+    if (visited.has(node)) return;
+    visited.add(node);
+    stack.add(node);
+    for (const next of (graph.get(node) || [])) {
+      if (graph.has(next)) dfs(next, [...path, node]);
+    }
+    stack.delete(node);
+  }
+  for (const node of graph.keys()) dfs(node, []);
+}
+
 inspect(root);
+checkCycles(acyclicGraph);
 console.log(`${count} source files checked. Largest: ${largest.name} (${largest.lines}/${limit}).`);
 if (violations.length) {
   console.error(violations.join('\n'));

@@ -69,14 +69,30 @@ export default function DeathSaves() {
     window.dispatchEvent(new CustomEvent('arcane-use-item', { detail: { itemId: potion.id } }));
   };
 
+  const vitalMode = state.flags?.vital_mode || '';
+  const chooseAfterlife = (mode, command) => {
+    dispatch('SET_FLAG', { key: 'vital_mode', value: mode });
+    window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command } }));
+  };
+
+  if (dead && vitalMode) {
+    return (
+      <section className="story-fate" aria-label="Afterlife status" aria-live="polite">
+        <strong>Afterlife · {vitalMode} perspective</strong>
+        <span>{state.character.name} passed at {state.currentLocation || 'the frontier'}.</span>
+        <button className="btn-tiny" onClick={() => dispatch('SET_MODAL', 'save')}>Load save</button>
+      </section>
+    );
+  }
+
   return (
     <section className="story-fate" aria-label="Fate" aria-live="polite">
       {dead ? <>
         <strong>{state.character.name} has died.</strong>
         <span>The story can end here. Write what follows to continue.</span>
-        <button className="btn-tiny" disabled={state.loading} onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'linger as a disembodied spirit watching what happens next' } }))}>Continue as spirit</button>
-        <button className="btn-tiny" disabled={state.loading} onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'shift perspective to a nearby witness in the aftermath' } }))}>Follow a witness</button>
-        <button className="btn-tiny" disabled={state.loading} onClick={() => window.dispatchEvent(new CustomEvent('arcane-command', { detail: { command: 'reflect on the aftermath and close this chapter with an epilogue' } }))}>Write epilogue</button>
+        <button className="btn-tiny" disabled={state.loading} onClick={() => chooseAfterlife('spirit', 'linger as a disembodied spirit watching what happens next')}>Continue as spirit</button>
+        <button className="btn-tiny" disabled={state.loading} onClick={() => chooseAfterlife('witness', 'shift perspective to a nearby witness in the aftermath')}>Follow a witness</button>
+        <button className="btn-tiny" disabled={state.loading} onClick={() => chooseAfterlife('epilogue', 'reflect on the aftermath and close this chapter with an epilogue')}>Write epilogue</button>
         <button className="btn-tiny" onClick={() => dispatch('SET_MODAL', 'save')}>Load save</button>
       </> : <>
         <strong>Clinging to life</strong>

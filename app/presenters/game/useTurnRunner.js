@@ -179,13 +179,17 @@ function useTurnRunner({
         timeoutMs: 5200,
         spellCast: draft.spellCast,
       }).catch(() => null);
-      if (generation !== turnGenerationRef.current || turnAbort.signal.aborted) {
+      if (generation !== turnGenerationRef.current) {
+        clearSlowTimer();
+        return;
+      }
+      if (turnAbort.signal.aborted) {
         clearSlowTimer();
         streamRef.current = null;
         inFlightRef.current = false;
         activeDraftRef.current = null;
         dispatch('SET_LOADING', false);
-        if (turnAbort.signal.aborted && draft?.restoreCommand) {
+        if (draft?.restoreCommand) {
           setRestoreCommand({ text: draft.restoreCommand, nonce: Date.now() });
           setTurnNotice({ kind: 'cancelled', text: 'Generation stopped — no gold, travel, spell slots, or items were spent.' });
         }

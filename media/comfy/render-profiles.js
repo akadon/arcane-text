@@ -220,8 +220,8 @@ export function resetModeOverrides() {
 export function resolveRenderMode({ kind = 'scene', form = '', location = '', hasDuo = false } = {}) {
   if (kind === 'world_map') return 'world_map';
   if (isFullFeralForm(form)) return 'feral';
-  if (kind === 'scene' && hasDuo) return 'duo';
   if (kind === 'scene' && SCIFI_LOC_RE.test(String(location || ''))) return 'scifi';
+  if (kind === 'scene' && hasDuo) return 'duo';
   return 'default';
 }
 

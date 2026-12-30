@@ -100,7 +100,10 @@ export function buildLootAuditPatch(state, lootData, { turnItemsAdded = [] } = {
     .filter(Boolean);
   const consumedNames = new Set((Array.isArray(lootData.consumedItemNames) ? lootData.consumedItemNames : []).map(n => String(n || '').trim().toLowerCase()));
   const consumedItemIds = (state?.inventory || [])
-    .filter(i => i?.id && !i.equipped && !i.curse && i.identified !== false && consumedNames.has(String(i.name || '').toLowerCase()))
+    .filter(i => i?.id && !i.equipped && !i.curse && i.identified !== false
+      && (i.type === 'consumable' || i.consumable || /potion|elixir|scroll|ration|torch|vial/i.test(i.name || ''))
+      && consumedNames.has(String(i.name || '').toLowerCase()))
+    .slice(0, 1)
     .map(i => i.id);
   if (!spuriousItemIds.length && !consumedItemIds.length) return null;
   return { lootAudit: { spuriousItemIds, consumedItemIds } };

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { setAmbient, resolveAutoAmbient } from '../../../media/audio/ambient';
 import { Store, subscribeSaveSync } from '../../../media/saves/storage';
 import { checkHoliday } from '../../../engine/world/systems';
@@ -29,12 +29,29 @@ function useSessionEffects({
     return () => window.removeEventListener('arcane-ambient-hint', onHint);
   }, [stateRef]);
 
+  const lastSavedRevRef = useRef(Number(state.saveRevision) || 0);
+  const skipNextSaveRevRef = useRef(0);
+
+  useEffect(() => {
+    const rev = Number(state.saveRevision) || 0;
+    if (rev > lastSavedRevRef.current) lastSavedRevRef.current = rev;
+  }, [state.saveRevision]);
+
   // Debounced autosave + unload flush (reads committed state ONLY — never in-flight drafts)
   useEffect(() => {
+    if (skipNextSaveRevRef.current && state.saveRevision === skipNextSaveRevRef.current) {
+      skipNextSaveRevRef.current = 0;
+      return;
+    }
     if (regeneratingRef.current || state.loading || state.screen !== 'game' || state.history.length === 0) return;
     const timer = setTimeout(() => {
       try {
-        Store.save(state.username, 'auto', state);
+        const res = Store.save(state.username, 'auto', state, lastSavedRevRef.current ? { expectedRevision: lastSavedRevRef.current } : undefined);
+        if (res?.saveRevision) {
+          lastSavedRevRef.current = res.saveRevision;
+          skipNextSaveRevRef.current = res.saveRevision;
+          dispatch('SET_SAVE_REVISION', res.saveRevision);
+        }
         saveErrorRef.current = false;
       } catch (err) {
         if (!saveErrorRef.current) {
@@ -51,16 +68,26 @@ function useSessionEffects({
     const flush = () => {
       const current = stateRef.current;
       if (current?.screen === 'game' && current.history?.length > 0 && !current.loading) {
-        try { Store.save(current.username, 'auto', current); } catch { /* ignore */ }
+        try {
+          const res = Store.save(current.username, 'auto', current, lastSavedRevRef.current ? { expectedRevision: lastSavedRevRef.current } : undefined);
+          if (res?.saveRevision) {
+            lastSavedRevRef.current = res.saveRevision;
+            skipNextSaveRevRef.current = res.saveRevision;
+            dispatch('SET_SAVE_REVISION', res.saveRevision);
+          }
+        } catch { /* ignore */ }
       }
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
     window.addEventListener('pagehide', flush);
-    document.addEventListener('visibilitychange', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('pagehide', flush);
-      document.removeEventListener('visibilitychange', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [stateRef]);
+  }, [dispatch, stateRef]);
 
   // Discovery achievements & holiday check
   useEffect(() => {
@@ -100,6 +127,21 @@ function useSessionEffects({
   }, [dispatch, state.day, state.flags?.factions_ticked_day, state.calendar?.month, state.calendar?.day, state.calendar?.holiday, prevDayRef]);
 
   useEffect(() => {
+    const onTabSave = (e) => {
+      const cur = stateRef.current;
+      const rev = Number(e.detail?.saveRevision) || 0;
+      if (!cur || e.detail?.slot !== 'auto' || e.detail?.username !== (cur.username || 'default')) return;
+      if (rev > lastSavedRevRef.current) {
+        lastSavedRevRef.current = rev;
+        skipNextSaveRevRef.current = rev;
+        dispatch('SET_SAVE_REVISION', rev);
+      }
+    };
+    window.addEventListener('arcane-save-revision', onTabSave);
+    return () => window.removeEventListener('arcane-save-revision', onTabSave);
+  }, [dispatch, stateRef]);
+
+  useEffect(() => {
     return subscribeSaveSync((msg) => {
       const cur = stateRef.current;
       if (!cur || msg.username !== cur.username) return;
@@ -122,6 +164,8 @@ function useSessionEffects({
       if (streamRef.current) { streamRef.current.abort(); streamRef.current = null; }
       locationsDiscoveredRef.current = new Set();
       prevDayRef.current = e.detail?.day || 1;
+      lastSavedRevRef.current = Number(e.detail?.saveRevision) || 0;
+      skipNextSaveRevRef.current = 0;
       bargainArmedRef.current = false;
       setBargainArmed(false);
     };

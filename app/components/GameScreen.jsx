@@ -13,6 +13,7 @@ import { useTurnActions } from '../presenters/game/useTurnActions.js';
 import { useCommandRouter } from '../presenters/game/useCommandRouter.js';
 import { useGameEvents } from '../presenters/game/useGameEvents.js';
 import { useTimeline } from '../presenters/game/useTimeline.js';
+import { translateRealmContext } from '../../engine/world/realm-lens.js';
 import HudCorner from './HudCorner.jsx';
 import MmoSidebar from './MmoSidebar.jsx';
 import StoryBar from './StoryBar.jsx';
@@ -165,6 +166,7 @@ export default function GameScreen() {
   }, [state.turn, state.loading]);
 
   const showMap = layout === 'map' || (layout === 'auto' && !state.guidedMode);
+  const realm = translateRealmContext(state);
 
   function jumpTo(section) {
     gridRef.current?.querySelector(section)?.scrollIntoView({ block: 'start' });
@@ -172,7 +174,7 @@ export default function GameScreen() {
 
   return (
     <>
-      <div className="game-screen mmo-screen">
+      <div className="game-screen mmo-screen" data-realm={realm.realmId}>
         <HudCorner />
         <div ref={gridRef} className={`mmo-grid ${showMap ? 'with-map' : 'book-layout'} ${layout === 'focus' ? 'focus-layout' : ''}`}>
           <nav className="mobile-nav" aria-label="Adventure">

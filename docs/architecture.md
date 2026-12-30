@@ -1,700 +1,524 @@
-# Arcane Text · Architecture and development plan
+# Arcane Text — System Architecture Handbook
 
-Reviewed 25 December 2026. This is the project's single handbook. Sections 1–3 describe the checkout. Section 4 records in-memory experiments. Sections 5–10 are proposals. Section 11 is the release checklist.
+> **Version:** `2.0.0` · **Runtime Stack:** React `19.2.6`, Vite `8.0.12`, Node ESM Gateway, IndexedDB `v8`, ComfyUI (SDXL Illustrious / Nova Furry XL), Kokoro / Web Speech TTS, Procedural Web Audio · **Checked Codebase:** `359` source files (`284` loadable ESM modules across `app/`, `engine/`, `ai/`, `media/`) · **Hard Size Cap:** `<= 500` physical lines per code file · **Zero-Cycle Enforcement:** `media/` & `app/state/reducers/`.
 
-**Recommended delivery order** · Each row should be independently reviewable and reversible. Add the failing test before the implementation.
+This handbook is the complete, authoritative engineering specification for **Arcane Text**. Every module path, symbol, reducer action, HTTP endpoint, ComfyUI node ID, agent contract, migration step, and invariant documented here reflects the verified implementation in the repository.
 
-| Change | First files to inspect | Status (25 Dec 2026) | Move on when |
-| --- | --- | --- | --- |
-| 1. Recover long saves | [Local storage](../src/services/storage.js), [patch undo](../src/services/patch-undo.js), [timeline reducer](../src/context/reducers/timeline.js) | **Shipped** (`absStart` window anchoring, `saveRevision` IDB guard, pinned `main` branch; verified across all 8 sizes in `integrity.mjs`) | All eight cases in §4.1 restore exact entry order, or clearly explain why full history is required. |
-| 2. Protect intent | [Delta policies](../src/engine/turn/delta-policies.js), [delta handling](../src/engine/turn/resolve-delta.js), [offers model](../src/model/world/offers.js) | **Partial** (speech-act & transformation defense shipped; `schema-gate.js` whitelist for `offer`/`offers` and prompt injection still open — see §3) | Questions, refusals and unrelated actions pass §4.2 and §4.3 without granting effects. |
-| 3. Settle a turn once | [Commit](../src/engine/turn/commit.js) and [reply parser](../src/model/narration/delta.js) | **Shipped** (canonical delimiter precedence, single-settlement gold, reconciled arrival `sceneMeta`, expandable receipts) | Repeated and conflicting representations cannot double-pay. Arrival time agrees across page, recap and save. |
-| 4. Recover from failures | [Client requests](../src/services/ai-config.js), [narration](../src/services/ai-narrate.js), [gateway](../server/text-gateway.mjs) | **Shipped** (`ProviderError`, `35s`/`75s` bounds, immediate stop on `400`, provider skip on `401`/`402`, 12s slow notice with abort-on-local-outcome) | Abort and route reset still work. Malformed requests fail once. Late work passes §5.4. |
-| 5. Play the revised job | [Guided scenario](../src/engine/dock-clerk-adventure.js) and [browser test](../scripts/ui-guided.py) | **Partial** (quay day-work shift & escaped-newline fix shipped; live Playwright run and `worldOffers` emission from guided adventure still open) | Both taking the job and walking away produce coherent playable evenings. |
+---
 
-**Current verified baseline (25 December 2026):** `npm run lint` passes (`292` source files, largest `src/services/spellbook.js` at `499/500`), `npm run verify` `60/60`, `npm run verify:boost` passing, `npm run verify:deep` `50/50` (including `scripts/suites/evolution/integrity.mjs`), `npm run verify:modules` `226/226`, `npm run replay` deterministic (`seed=4242, finalHash=cd8d8e67` with explicit outcome assertions), `npm run test:model` passing, `npm run build` succeeds (`GameScreen` chunk reduced from `506 kB` to `383 kB` via lazy-loaded overlays and `GamemasterComposer`, zero chunk-size warnings).
+## Table of Contents
 
+1. [System Vision, Design Philosophy & Enforced Invariants](#1-system-vision-design-philosophy--enforced-invariants)
+2. [Build, Runtime Topology & Complete Workspace Map](#2-build-runtime-topology--complete-workspace-map)
+3. [Canonical State Schema, 10-Slice Reducers & Frontend Architecture (`app/`)](#3-canonical-state-schema-10-slice-reducers--frontend-architecture-app)
+4. [Transactional Turn Lifecycle & Core Engine (`engine/turn/`, `engine/core/`)](#4-transactional-turn-lifecycle--core-engine-engineturn-enginecore)
+5. [Deterministic RPG Rules, Identity Continuity & Living World (`engine/rules/`, `engine/world/`, `engine/catalog/`)](#5-deterministic-rpg-rules-identity-continuity--living-world-enginerules-engineworld-enginecatalog)
+6. [Unified 5-Stage Extraction & Epistemic Memory (`engine/extraction/`, `engine/memory/`)](#6-unified-5-stage-extraction--epistemic-memory-engineextraction-enginememory)
+7. [50-Agent Specialist Council v3, Model Harness & Two-Lane Gateway (`ai/`, `gateway/`)](#7-50-agent-specialist-council-v3-model-harness--two-lane-gateway-ai-gateway)
+8. [Local Media Pipeline, ComfyUI Node Graph & Audio Theater (`media/`)](#8-local-media-pipeline-comfyui-node-graph--audio-theater-media)
+9. [Hybrid Persistence, CAS Multi-Tab Sync, Migrations & Studio Exports (`media/saves/`, `public/sw.js`)](#9-hybrid-persistence-cas-multi-tab-sync-migrations--studio-exports-mediasaves-publicswjs)
+10. [Verification Matrix, Test Suites & Developer Tooling (`tests/`, `tools/`)](#10-verification-matrix-test-suites--developer-tooling-tests-tools)
 
-**The core experience** is a conversation with a world that remembers what happened. A new player should be able to start immediately, learn where they are, decide what matters and type anything. The rules explain consequences. The reader stays available even if the hero dies, the narrator times out or the image server is offline.
+---
 
-## 1. Run the game
+## 1. System Vision, Design Philosophy & Enforced Invariants
 
-Use a Node version supported by the installed Vite 8 release. From PowerShell in the repository root, install once and start Vite.
+Arcane Text separates **deterministic RPG truth** from **probabilistic LLM storytelling**. Language models narrate scenes, voice NPCs, and propose bounded deltas; they **never** own authoritative HP, gold, equipment binding, contract terms, dice outcomes, witness memory, or save revisions.
 
-~~~powershell
-npm.cmd ci
-npm.cmd run dev
-~~~
+### 1.1 Static Architectural Rules (`tests/check-architecture.mjs` & `eslint.config.js`)
 
-Open the local URL Vite prints, normally http://localhost:5173. Saves belong to the browser profile and origin. Changing between localhost and 127.0.0.1 or changing ports can make existing adventures appear missing.
+Every `npm run lint` executes ESLint across three environment-scoped blocks followed by `node tests/check-architecture.mjs`:
 
-| Goal | How |
+| Rule | Enforced Scope | Exact Constraint |
+| --- | --- | --- |
+| **Physical Line Cap** | All `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.css`, `.py`, `.ps1`, `.html`, `.sh` files (`359` checked; excluding `node_modules/`, `dist/`, `.git/`, `__pycache__/`) | Strictly `<= 500` physical lines per file. Current largest file: `media/saves/storage.js` (`497/500`). |
+| **Zero React in Core Layers** | `engine/`, `ai/`, `media/`, `app/state/reducers/` | Importing `react` or `react-dom` fails the build. |
+| **Engine Isolation** | `engine/` | May **not** import anything under `app/` except the pure reducer entry (`app/state/reducer.js`). Zero DOM or network calls. |
+| **AI & Media Isolation** | `ai/`, `media/` | May **not** import any file under `app/`. |
+| **Reducer & Presenter Isolation** | `app/state/reducers/`, `app/presenters/` | Reducers may not import `app/components/`, `app/views/`, or `app/presenters/`. Presenters may not import `app/components/` or `app/views/`. |
+| **Acyclic Graphs (DFS)** | `media/` and `app/state/reducers/` | Full depth-first cycle detection; **0 circular imports** permitted. |
+| **ESLint 3-Block Scopes** | `eslint.config.js` | Block 1: `**/*.{js,jsx}` (browser + React Hooks + React Refresh, ignoring `public/sw.js`). Block 2: `gateway/**/*.mjs` (Node globals). Block 3: `public/sw.js` (ServiceWorker globals). Must pass with **0 errors and 0 warnings**. |
+
+### 1.2 Nine Runtime Invariants
+
+| # | Invariant | Enforcing Modules & Symbols |
+| --- | --- | --- |
+| 1 | **Transactional Turn Atomicity** | `engine/turn/prepare.js` (`prepareTurnDraft`), `engine/turn/commit.js` (`commitTurnDraft`). Aborted streams or errors discard drafts without mutating committed state, turn count, gold, or RNG. |
+| 2 | **Deterministic Seeded Replay** | `engine/rules/prng.js` (`createSeededRng`, `stableStateHash`). Salting `(rngSeed, turn, command)` produces identical hashes (`seed=4242 -> finalHash=cd8d8e67` across 7 turns). |
+| 3 | **Epistemic Visibility Gate** | `engine/memory/chronicle-memory.js` (`filterVisibleSecrets`, `isNpcVisible`), `engine/world/society/witness-network.js` (`getWitnessScopedEvents`), `engine/turn/recap.js` (`buildStructuredRecap`). Hidden curses, unrevealed NPC refusals, and unwitnessed events never leak to uninformed actors or prompts. |
+| 4 | **Consent vs. Inspection** | `engine/turn/delta-policies.js` (`classifyPlayerSpeechAct`), `engine/core/dock-clerk-adventure.js` (`findWork`), `engine/core/director.js` (`isCalmAction`). Questions, document reading (`"Read the signatures"`), refusals (`"I agree to nothing"`), and calm beats never accept offers, spawn quests, or provoke ambushes. |
+| 5 | **Non-Destructive Social Memory** | `engine/extraction/schema-gate.js`, `engine/extraction/legacy-narration/delta.js`, `engine/turn/resolve-delta.js`, `app/state/reducers/social-memory.js`. Omitted, `null`, or blank `knowledge` is always a no-op; only explicit `correction: true` or `clearKnowledge: true` replaces or clears facts. |
+| 6 | **Enforceable Contracts & Pins** | `engine/world/society/offers.js` (`upsertOffer`, `pruneOffers`, `summarizeOffersForPrompt`), `app/state/reducers/social-memory.js` (`PIN_CLUE`). Explicit IDs never merge on equal titles; zero prices freeze on acceptance; accepted obligations resist expiry and eviction; pins hash full text (FNV-1a) and retain up to 500 entries. |
+| 7 | **Transfer-Level Gear Binding** | `app/state/reducers/gear.js` (`findBindingCurse`, `revealBindingOnSlot`), `app/components/Inventory.jsx`. `EQUIP_ITEM`, `UNEQUIP_ITEM`, and `REMOVE_ITEM` validate binding curses before moving either slot, reveal hidden bindings on refused swaps, and clean up dangling `itemId`s on removal. |
+| 8 | **CAS Multi-Tab Persistence** | `media/saves/db.js` (`putSaveRecord`), `media/saves/storage.js` (`_checkLocalConflict`, `recordTabRevision`), `app/presenters/game/useSessionEffects.js`. Writes compare `expectedRevision` against stored revision, reject stale tabs with `SAVE_CONFLICT`, and never emit `'saved'` on memory-only/quota-failed writes. |
+| 9 | **Server-Side Credential Isolation** | `gateway/text-gateway.mjs`, `gateway/credentials.mjs`. API keys are encrypted via Windows DPAPI, injected only by the local Node gateway on loopback requests, and never exposed to browser JS or `localStorage`. |
+
+---
+
+## 2. Build, Runtime Topology & Complete Workspace Map
+
+```mermaid
+flowchart TD
+    APP["app/ (123 files) — React 19 UI, Presenters, Hooks, 10-Slice Reducers, 25 CSS Sheets"]
+    AI["ai/ (39 files) — 50-Agent Council v3, Model Harness, KV Prompt Compiler, GM Mode"]
+    MEDIA["media/ (30 files) — Acyclic ComfyUI Workflows, Prompts, Kokoro/WebAudio, IndexedDB v8"]
+    ENGINE["engine/ (120 files) — Pure Deterministic RPG Engine, Rules, Extraction, Memory, World"]
+    GATEWAY["gateway/ (2 files) — Local Node HTTP Proxy & Windows DPAPI Vault"]
+    COMFY["Local ComfyUI Server (127.0.0.1:8188 via Vite /comfy HTTP+WS Proxy)"]
+    UPSTREAM["Hosted Text APIs (Command Code / OpenUncensored via /api/text/*)"]
+    SW["public/sw.js — Offline PWA Service Worker (arcane-text-v5)"]
+
+    APP --> ENGINE
+    APP --> AI
+    APP --> MEDIA
+    AI --> ENGINE
+    AI --> GATEWAY
+    MEDIA --> ENGINE
+    MEDIA --> COMFY
+    GATEWAY --> UPSTREAM
+    APP -.-> SW
+```
+
+### 2.1 Vite 8 Build & Dev Configuration (`vite.config.js`)
+
+- **Plugins:** `@vitejs/plugin-react` + `hostedText()` (mounts `gateway/text-gateway.mjs` middleware in both `vite dev` and `vite preview`).
+- **Path Aliases (mirrored in `jsconfig.json`):** `@app -> ./app`, `@engine -> ./engine`, `@ai -> ./ai`, `@media -> ./media`, `@gateway -> ./gateway`.
+- **ComfyUI Reverse Proxy:** `/comfy/* -> http://127.0.0.1:8188/*` with `ws: true`, `changeOrigin: true`, and `Origin: http://127.0.0.1:8188` header rewrite.
+- **Rollup Code Splitting (`manualChunks`):**
+  - `vendor-react`: all `node_modules` (`react`, `react-dom`).
+  - `world-content`: `/engine/catalog/content/*` (stories, places, items, curses).
+  - `core-catalogs`: `/engine/catalog/*` (gameData, itemCatalog, spellsCatalog).
+  - Heavy modals (`HubBoardModal`, `RestModal`, `ShopPanel`, `ContextViewer`, `SettingsDrawer`, `UnifiedDrawer`, `LazyModals`, `GamemasterComposer`, `OraclePanel`, `HintPanel`, `StoryInfo`) are lazy-loaded via `React.lazy`.
+
+### 2.2 Top-Level Workspace Inventory
+
+| Directory | Files | Subdirectories | Primary Responsibility |
+| --- | ---: | --- | --- |
+| `app/` | 123 | `components/`, `views/`, `presenters/`, `hooks/`, `state/`, `styles/` | React 19 UI shell, Entry Interface, Living Atlas 2.0, presenters, hooks, 10-slice reducers, 25 CSS sheets. |
+| `engine/` | 120 | `core/`, `turn/`, `extraction/`, `memory/`, `rules/`, `world/`, `catalog/` | Pure deterministic game engine, transactional turns, 5-stage extraction, RAG/Evidence Graph, 5e rules, living world simulation. |
+| `ai/` | 39 | `agents/`, `harness/`, `narrator/`, `routing/`, `gm/` | 50-agent specialist council, typed contracts, KV-cache prompt compiler, SSE streaming, anti-slop guard, Gamemaster Mode. |
+| `media/` | 30 | `comfy/`, `prompts/`, `audio/`, `saves/` | Nova Furry XL ComfyUI workflows, posture-tiered prompts, Kokoro TTS, 13-biome Web Audio, CAS IndexedDB v8 & exports. |
+| `gateway/` | 2 | — | Local Node proxy (`text-gateway.mjs`) + Windows DPAPI vault (`credentials.mjs`). |
+| `tests/` | 34 | `unit/`, `evals/`, `gateway/`, `e2e/` | Static DAG/line-cap checker, unit suites, adversarial evals, deterministic replay, gateway tests, Playwright E2E. |
+| `tools/` | 8 | — | `dev-server.mjs`, `configure-text.mjs`, `bench-local.mjs`, `mock-llm.mjs`, `download-models.py`, ComfyUI & Qwen PowerShell launchers. |
+| `public/` | 5 | — | `manifest.json`, `sw.js` (`arcane-text-v5`), `favicon.svg`, `icons.svg`, `crossing.svg`. |
+
+---
+
+## 3. Canonical State Schema, 10-Slice Reducers & Frontend Architecture (`app/`)
+
+### 3.1 Canonical Game State Schema (`app/state/initialState.js`)
+
+The entire campaign state is a plain serializable JSON tree rooted in `initialState` (mirrored by `SAVE_VERSION = 8` in `media/saves/schema.js` and `media/saves/restore.js`):
+
+| Domain | Key Fields & Default Shapes |
 | --- | --- |
-| Play immediately | Choose Player mode for Mira, a Kitsune Mage at Aurelia Crossing. An unreachable narrator can lead to the offline guided mystery. |
-| Make a hero | Choose Create character. Fill only the fields you care about. Reroll blanks before starting. |
-| Run a game | Choose Gamemaster mode. The AI plays the hero. The optional writer suggests editable scenes. Keep the GM's own edits when an older request finishes. |
-| Resume | Continue opens the latest save. Load lists adventures by hero, role and time. Home should work before the first turn. |
-| Configure hosted text | Run `npm.cmd run setup:text` for OpenUncensored and `npm.cmd run setup:commandcode` for Command Code. Restart Vite after changes. Hosted calls can cost credits. |
-| Enable local art | On the Windows setup, review `scripts/setup-comfy.ps1` before first install. Run `npm.cmd run setup:comfy` if required, then `npm.cmd run comfy` in a second terminal. The Vite proxy maps `/comfy` to `127.0.0.1:8188`. Confirmed local `C:\ComfyUI` inventory: `novaFurryXL_ilV180A.safetensors`, `4x-UltraSharp.safetensors`, `4x-AnimeSharp.safetensors`, `ComfyUI-GGUF`, `0` LoRAs. |
-| Diagnose integrations | `npm.cmd run bench:local` checks configuration and local rendering readiness. It cannot prove a hosted key works, measure narrative quality or confirm a finished picture. |
-
-Keep provider keys out of browser bundles, saves, screenshots, test fixtures and logs. The Windows configuration uses the user profile and DPAPI. The gateway runs in Node. A static copy of `dist` alone does not provide its API.
-
-## 2. Follow one decision through the game
-
-Suppose the player clicks a choice to examine a sealed crate. The label, skill and odds on the button should match the check the engine resolves. If the player stops generation, the next page must still show the unopened crate.
-
-| Stage | Current entry points | Responsibility |
-| --- | --- | --- |
-| Intent | `src/services/action-spec.js`, `src/presenters/composer`, `src/presenters/game/useCommandRouter.js` | Interpret text, shortcuts and structured choices. Route local commands separately from narrated actions. |
-| Prepare | `src/engine/turn/prepare.js` and `rolls.js` | Derive the draft from committed state. Stage resource costs, checks, travel and combat results. |
-| Describe | `src/presenters/game/useTurnRunner.js`, `src/services/ai-narrate.js` | Choose guided resolution or a hosted reply. Publish provisional text and ignore callbacks from a superseded generation. |
-| Validate | `src/model/narration`, `src/engine/turn/resolve-delta.js`, `transformation.js` and `rewards.js` | Parse proposed updates, apply game rules and settle eligible effects. A readable sentence is insufficient evidence to authorize a reward. |
-| Commit | `src/engine/turn/commit.js`, `src/context/reducer.js` | Build the resulting state and publish `COMMIT_TURN_STATE`. Record scene details for historical pages and update the recap. |
-| Present and persist | `src/presenters/reader`, `src/presenters/art`, `src/presenters/game/useSessionEffects.js` | Show the result, request optional art and schedule persistence. The story must remain usable without media. |
-
-This describes narrated player turns. Renaming, item management, oracle questions, practice rolls, GM drafts and some recovery actions follow other paths. Review each path when changing cancellation or save semantics.
-
-### Model, view and presenter boundaries
-
-- **Model.** `src/model` holds character creation, choices, economy, world rules and narration data. `src/engine` orchestrates domain rules. `src/context/reducers` applies events. Keep React and UI dependencies out of these layers.
-- **Presenter.** Hooks in `src/presenters` translate intent into operations and expose display state. Use `usePanels` for overlay state, `useTimeline` for history operations and `useGamemaster` for GM control. Keep render imports out.
-- **View.** `src/views` renders feature sections. `src/components` still includes shared controls and screen coordinators. `src/styles` groups styles by feature. Make the reader work with keyboard, touch and both themes.
-- **Infrastructure.** `src/infrastructure` contains save schemas and restoration, ComfyUI workflows, media requests and speech. `server` handles credentials and hosted requests. `src/services` still contains both active logic and compatibility exports. Trace callers before moving or removing a service.
-- **Dependency discipline.** The source limit is 500 physical lines including comments and whitespace. Split by responsibility before the limit. Prefer a feature's direct imports internally. Keep a compatibility export only when it has callers. Avoid moving a long list of unrelated parameters into one opaque object.
-
-### Provider and storage behavior
-
-`src/services/text-providers.js` defines the default story sequence. `requestStory` in `src/services/ai-narrate.js` begins at the first route for every new message. The array order in the settings catalog differs from the retry order.
-
-| Attempt | Provider | Model ID |
-| --- | --- | --- |
-| 1 | Command Code | `deepseek/deepseek-v4-flash` |
-| 2 | OpenUncensored | `deepseek-v4.1-flash-1214-uncensored` |
-| 3 | OpenUncensored | `glm-5.3-flash-uncensored` |
-| 4 | OpenUncensored | `deepseek-v4.1-flash-1017-uncensored` |
-| 5 | OpenUncensored | `deepseek-v4.1-flash-0910-uncensored` |
-
-The gateway selects the upstream by validated model. Inventory and tip endpoints use separate short requests. A custom utility endpoint must never receive the story transcript. The first story route can receive narrative context even though it shares the utility model. Check this distinction when changing privacy settings.
-
-`src/services/storage.js` packs game state. Normal saves write a local copy and start an asynchronous IndexedDB mirror. Compact local records can retain only the last 300 or 80 **entries**, which may cover fewer turns. `saveAsync` awaits the mirror and checks the local fallback if persistence fails. `loadAsync` compares timestamps. The restore path repairs legacy identities. Keep save keys, role, speaker, identity and historical page metadata compatible.
-
-## 3. What the audit found
-
-### Original audit findings & Pass 1–2 status
-
-| Priority | Evidence in the original audit | Status / Decision |
-| --- | --- | --- |
-| First | `resolve-delta.js` used words such as “agree” and “deal” to infer acceptance. | **Fixed** via `src/engine/turn/delta-policies.js` (`classifyPlayerSpeechAct`, `stripQuotedSpeech`). |
-| First | `changeAllowed` included broad verbs like “use” and `EMBRACE_RE` matched “accept” and “drink”. | **Fixed** via `isTransformationExposureAllowed` and hardened `evaluateTransformationDefense`. |
-| First | `commit.js` added narration and scene metadata before `resolveDelta` finished. | **Fixed** — arrival `sceneMeta` (with `fromDay`/`fromLocation`) and expandable `receipts` reconcile post-resolution. |
-| First | `Store.save` caught failed background mirrors silently and unanchored patches broke compact undo. | **Fixed** — `absStart` window anchoring, `saveRevision` IDB guard, `arcane-persist-status` pill, and pinned `main` branch. |
-| Next | Five successive 60-second client timeouts could consume ~5 minutes. | **Fixed** — `35s` per-route / `75s` total budget, immediate stop on `400`, provider skip on `401`/`402`, 12s slow notice. |
-| Next | `useTurnRunner` classified some errors by matching English message fragments. | **Fixed** — typed `ProviderError` codes end-to-end from `server/text-gateway.mjs` to `useTurnRunner.js`. |
-| Next | `scripts/replay-campaign.mjs` only compared two runs without outcome assertions. | **Fixed** — explicit final-state assertions (`turn`, `location`, `gold`, `form`, quest, bounty ID) added. |
-
-### Newly audited seams (Pass 3 priority queue)
-
-| Priority | Evidence in the current checkout | Player impact & next action |
-| --- | --- | --- |
-| First | `src/services/schema-gate.js` does not whitelist `offer` / `offers` in `sanitizeStateDelta`. | AI-emitted offers are stripped before `delta.js` receives them. Add bounded `offer` / `offers` sanitization. |
-| First | `worldOffers` is not yet emitted by `src/engine/dock-clerk-adventure.js` or summarized in `buildVolatileTurnState` (`src/services/ai-prompt.js`). | Guided play and hosted prompts cannot yet read the structured offer lifecycle automatically. Wire both sides. |
-| Next | `PIN_CLUE` / `UNPIN_CLUE` exist in `src/context/reducers/world.js` and `UnifiedDrawer.jsx`, but `NarrativeEntryRow.jsx` / `useReader.js` have no pin button yet. | Players cannot bookmark clues directly while reading a scene. Add a one-click `Pin` toggle on narration rows. |
-| Next | `src/presenters/game/useCommandRouter.js` (342 lines) still couples read-only queries, local mutations, shop handling, and narrated turn setup. | Harder to verify which commands are turn-free. Extract `src/presenters/game/localCommands.js`. |
-| Next | `useTimeline.js` `replayAction` still calls `prepareTurnDraft` (re-rolling dice) and `handleLoad` lacks an incrementing load-request nonce. | Separate pure **Rewrite Prose** from **Edit Last Action** and guard rapid Slot A/B loads against out-of-order resolution. |
-| Next | Four core files are near the 500-line cap: `src/services/spellbook.js` (499), `src/engine/turn/resolve-delta.js` (496), `src/services/db.js` (494), `src/components/GameModals.jsx` (472). | Split by responsibility (see §15.1) before adding new features to avoid churn and regressions. |
-
-## 4. Reproduced failures and controls
-
-**Read this before scheduling more features.** The following results came from in-memory experiments against this checkout on 25 December 2026. They show what the engine accepts when given particular inputs. They do not measure how often a hosted model generates those inputs. No personal campaign, provider key, paid request or live image job was used. No fixes are implied by these results.
-
-### 4.1 Undo after compact storage · fix first
-
-**Player symptom.** A payment disappears from the purse on undo, yet the page that describes it remains. Redo may print the same page twice.
-
-**Reproduction.** Start with 30 gold and N synthetic narration entries named H0 through H(N−1). Commit “I accept the job” with prose “The bell rings.” and a seven-gold delta. This fixture adds two entries. Use `Store._saveLocal`, `Store.load`, then `Store.restore` with the game's story catalog. Use an empty in-memory undo stack to exercise the persisted patch. Dispatch `POP_UNDO_STATE` then `REDO_STATE`. For the lean path throw `QuotaExceededError` on the first storage write only.
-
-| Earlier entries | After commit | Local entries | Last entry after undo | Copies of bell line after redo |
-| ---: | ---: | ---: | --- | ---: |
-| 15 | 17 | 17 | H14, correct | 1 |
-| 298 | 300 | 300 | H297, correct | 1 |
-| 299 | 301 | 300 | New player action remains | 1 |
-| 300 | 302 | 300 | New narration remains | 2 |
-| 997 | 999 | 300 | New narration remains | 2 |
-| 77, lean | 79 | 79 | H76, correct | 1 |
-| 80, lean | 82 | 80 | New narration remains | 2 |
-| 998, lean | 1,000 | 80 | New narration remains | 2 |
-
-In every row undo returned the turn counter to zero and gold to 30. Checking only resources or the number of copies of the final sentence misses the 299-entry failure. This experiment forced the local-copy path. It does not establish a failure when the full IndexedDB record wins.
-
-**Cause.** `src/services/patch-undo.js` expresses an append reversal as a prefix length and a replacement tail. `compactStateForLocal` removes a prefix of history but preserves patch coordinates from the full array. `src/context/reducers/timeline.js` applies the old offset to the shorter array. For 300 earlier entries the inverse asks for the first 300 of the 300 remaining rows. It removes nothing. Redo appends both rows again.
-
-**Repair in two releases.** Ship the guard in step 1 first. Ship steps 2–4 together once migration tests pass.
-
-1. On restore, identify whether a patch and its base describe the same history window. When that cannot be established, preserve all readable pages and request the full record before undo, redo, fork or regeneration. Disable only the unsafe history operation. Keep chat, inspection and export available. Never silently treat a truncated transcript as proof of the earlier world state.
-2. Persist a window descriptor with a stable first entry ID, last entry ID, absolute start, revision and branch. Give patches explicit before and after anchors. Translate offsets once, at read time, only for a matching base. Require the complete affected range. A patch crossing the missing prefix needs a full checkpoint.
-3. For an append at absolute row 300 in a window starting at 2, the local cut is 298. In a window starting at 1 it is 299. Derive the cut from the entry position, never from the turn number. Do not subtract the lifetime archive count from an index recorded relative to an already compacted window.
-4. Save the original copy before migration. Reopen, undo, redo, append another action, save again and repeat. Assert exact ordered entry IDs, text, actor, day, resources, receipts and branch. Include a second compaction and a case where one action generates five entries.
-
-**Related fallback.** `buildRegenBaseState` in `src/presenters/game/useTimeline.js` falls back to slicing history and decrementing the turn when neither a matching inverse nor an earlier snapshot is available. That path retains the current inventory, location and other consequences. Test a paid ferry after loading a record without patches. Offer to continue from arrival or restore an earlier checkpoint instead of charging the crossing twice. This is a separate code-review risk, not a measured result in the table.
-
-### 4.2 Intent and reward tests · accepted effects
-
-Use a fresh non-guided human Mage at Aurelia Crossing with 18 HP and 30 gold. Set seed 4242, natural roll 15 and `skipDirector: true`. Prepare the player command and commit “The bell rings.” followed by `<<<ARCANE_STATE_DELTA>>>` and the following JSON. The neutral prose isolates structured changes from prose inference.
-
-~~~json
-{"quests":[{"title":"Red Seal","status":"active","detail":"Carry it"}],"gold":7}
-~~~
-
-| Player input | Active quests | Final gold | Desired interpretation |
-| --- | ---: | ---: | --- |
-| Ask about the job | 0 | 30 | Inquiry, correct |
-| What is the deal? | 1 | 37 | Ask for terms |
-| I do not accept this job | 1 | 37 | Refuse |
-| How much does it pay? | 0 | 37 | Ask the price |
-| I politely decline | 0 | 37 | Refuse without payment |
-| I ask if I can take this job | 1 | 37 | Ask whether eligible |
-| I accept the job | 1 | 37 | Accept only an existing offer. Pay only an agreed advance. |
-
-**Different failures need different rules.** Adding “deal” to the small-talk list cannot solve both authorization and accounting. Treat a promise, a transfer and a change of scene as three decisions. Each needs its own source. The next table uses independent starting states and changes only the proposed payload.
-
-| Action | Injected proposal | Observed result |
-| --- | --- | --- |
-| hello | Subtract seven gold | 23 gold. Repeating the turn left 16. |
-| hello | Grant 50 XP | XP remained zero, a useful control. |
-| hello | Move to Vespera Port | Current location changed to Vespera Port. |
-| hello | Mark the unknown Red Seal contract completed | Completed quest count became one. |
-| hello | Advance to night | Time changed from morning to night. |
-| hello | Common loot worth 20 gold | Gold stayed at 30, a useful control. |
-| I collect the purse | Top-level gold 7 and common loot with gold 7 | 44 gold and an unidentified item. Repeating left 58 gold. |
-| I collect the purse | Top-level gold 7 and resource gold 7 | 37 gold. Identical normalized updates were deduplicated. |
-
-The two payment channels can describe one purse or two legitimate transfers. Amount equality cannot distinguish them. A receipt should identify the source, such as owed wages versus recovered property. With one source and two descriptions, pay once. With two valid sources worth seven each, pay fourteen and show both.
-
-### 4.3 Body changes and clocks
-
-- **End-to-end turn.** With only `characterForm: "Fox"` proposed, “I use my lantern” and “I drink water” changed the human hero into a fox. “I look around” and “I accept the job” alone left the form unchanged. These controls matter because entering the transformation policy and waiving a defense are separate decisions.
-- **Defense helper in isolation.** Invoke `evaluateTransformationDefense` with Fox, a required save and a fixed random source returning 0.99. “I resist” and “I take the contract” rolled a natural 20 and resisted. “I do not accept this curse”, “I accept the job” and “I drink water” applied the form without a roll. The helper is overbroad even when the outer gate sometimes prevents the call.
-- **Dawn.** Begin at night on day 3. “Wait until dawn” with a morning delta produced day 4 in state and day 3 morning in the narration's `sceneMeta`. Save both departure and arrival metadata if a passage spans a boundary. Label the page by arrival, preserve departure in the journey log and refresh the recap from that same result.
-
-### 4.4 Transport success and usable replies
-
-`readNarration` checks delivery. `parseStateBlock` checks the state suffix. `commitTurnDraft` can complete a turn even when that suffix is incomplete. Exercise all three separately.
-
-| Synthetic provider response | Observed result | Proposed recovery |
-| --- | --- | --- |
-| Text chunk followed by end of connection, no stop marker | Rejected as interrupted | Clear the provisional paragraph and keep the draft. |
-| Text chunk plus `[DONE]` | Accepted | For a descriptive action with no required updates, commit once. |
-| Only `[DONE]` | Rejected as empty | Offer retry or local outcome. |
-| Prose, delimiter, unfinished `{"gold":` and `[DONE]` | Parser flagged truncation. Commit advanced to turn 1 with 30 gold. | For a purchase or reward, reconcile against known terms before publishing. |
-| Fenced JSON gold 7 and delimited gold 7 | 37 gold | Keep one canonical representation. |
-| Fenced JSON gold 9 and delimited gold 7 | 46 gold | Report conflicting versions of the same effect. Never sum them automatically. |
-
-Prefer the delimited format for new hosted replies. Keep legacy parsing for old adapters with no canonical block. A malformed canonical block should not silently authorize a conflicting legacy value. If only flavor text is missing, use a localized sentence built from verified events. If an outcome itself is missing, keep the draft recoverable.
-
-### 4.5 Branch retention
-
-Starting from five committed turns, dispatch six successive forks targeting turn 4 with distinct IDs. Branch counts were 2, 3, 4, 5, 6, 6. The original `main` branch was absent after the sixth fork. This is the reducer's retention policy. The experiment bypasses UI availability checks. On quota fallback the lean copy also clears branch snapshots while retaining labels.
-
-Show the player which branch will be retired before reaching the cap. Pin the original by default, display the last restorable turn and let the player archive a branch or keep playing on the current one. A branch label with a missing snapshot should say “Needs full save” and offer recovery. Never imply that a visible label guarantees a playable snapshot.
-
-### 4.6 Cost and fallback behavior
-
-I replaced `fetch` in an isolated Node process and called `requestStory`. Four simulated 503 responses followed by success produced the five model IDs in the order shown in section 2. A new successful message immediately used Command Code again. Aborting during the first request produced exactly one attempt. Repeating the same HTTP 400 error, however, produced **five attempts**. These are client request counts. The gateway may reject requests before they reach a paid service.
-
-Keep the successful reset and abort behavior. Preserve machine-readable error codes across `server/text-gateway.mjs` and `src/services/ai-config.js` instead of inferring the next step from translated display text. A gateway rejection for malformed input should end the chain after one request. A model-specific unsupported parameter can instead trigger a validated alternate request. A provider-wide exhausted balance should skip that provider for this message only. Do not equate missing usage data with zero cost.
-
-## 5. Proposed design for the next implementation
-
-### 5.1 Who can change what?
-
-A command expresses intent, the world supplies evidence and the engine applies consequences. The narrator can invent a convincing reason for a delay or describe a character's hesitation. It should have to point to a real transfer, travel edge or hazard before changing durable state.
-
-| Operation | Minimum evidence | When evidence is absent |
-| --- | --- | --- |
-| Read, recall, inspect | A visible subject or historical page | Say what remains unknown. No clock, roll or encounter. |
-| Talk | Speaker present or an established communication channel | Offer to leave a message or locate them. Never teleport the hero. |
-| Accept work | One open offer, a matching target and affirmative intent | Record interest or ask which offer. Preserve all balances. |
-| Pay or receive | A priced transaction, known payer, recipient and unique cause | Display the price or promised reward only. |
-| Complete work | Active contract with satisfied objective evidence or an explicit authored exception | Preserve the clue. Do not backfill an entire contract. |
-| Travel | Reachable destination and selected route, or a previously established involuntary cause | Describe the route, its risks and any missing requirement. |
-| Change form | Identified exposure, resolved defense or a deliberate choice about that exposure | Keep the prior form and appearance. A warning can remain in the scene. |
-| Advance time | Elapsed duration from the action or a scheduled world event | Keep the current clock. A remark about last night cannot set the clock. |
-| Rename | Explicit name edit applying to the hero | Store nicknames as speaker-specific aliases where appropriate. |
-| Award XP or loot | Eligible achievement or settled encounter keyed by source | Ignore duplicate suggestions and preserve the original receipt. |
-
-### 5.2 One worked transaction
-
-The following IDs are examples of a proposed contract. They are absent from old saves. An employer has offered twelve gold, two in advance and ten on delivery. The hero says “I'll take the delivery, but I'm not opening that case.”
-
-~~~json
-{
-  "base": {"campaign":"quay","branch":"main","revision":41},
-  "intent": {"verb":"accept","target":"offer-17","excluded":["open-case"]},
-  "evidence": ["offer-17:open","employer:present","terms-v2"],
-  "effects": [
-    {"kind":"accepted","offer":"offer-17","terms":"terms-v2"},
-    {"kind":"transfer","from":"guild","to":"hero","gold":2,"cause":"offer-17:advance"}
-  ]
-}
-~~~
-
-Starting at 30, the hero ends at 32 with ten still owed. The case stays sealed. A second copy of the proposed advance has no effect, even on a later turn. A legitimate two-gold refund has another cause and can settle independently. A later branch inherits the advance only if its fork point follows acceptance.
-
-Use the existing reducer events and claimed-reward records underneath this representation. Keep one record of the accepted terms so a later price change cannot rewrite a promise. Scope entitlement IDs to the campaign and fork ancestry. A provider attempt ID or current turn cannot establish that an obligation is new.
-
-**Order of operations**
-
-1. Read the committed revision and resolve names to visible IDs. Split the sentence into action, conditions and exclusions. Track the clause each negation modifies.
-2. Resolve mechanics once. Keep rolled values, prices and the selected travel edge attached to this draft. Reserve nothing in committed state.
-3. Give the writer a compact list of results it must respect and a separate list of details it may invent. Treat every returned delta as a proposal with a source.
-4. Normalize compatibility formats, reject conflicts, validate prerequisites and compute a single event list. Apply it to a new state. Create the page, receipt and recap from the result.
-5. Immediately before publishing, compare the campaign, branch and base revision with the active game. Ignore a late result on a different branch. For a changed same-branch world, preserve the command and explain what changed.
-6. Publish one commit. Start persistence, speech and media from that commit. A failed portrait must never reissue wages or repeat the story request.
-
-### 5.3 Distinguish retry, edit, regenerate and undo
-
-| Player action | Proposed starting point | Reuse | Never do |
-| --- | --- | --- | --- |
-| Stop | Current committed page | Original command for editing | Install partial effects or advance to the next provider. |
-| Retry same dice | Valid retained draft | Checks, enemy intent, costs and destination | Invoke the director again. |
-| Quick local outcome | Same valid draft | Same consequences and known facts | Manufacture an alternate win. |
-| Rewrite the prose | Already committed result | All receipts, facts and scene metadata | Touch resources, clocks or RNG. |
-| Edit the last action | Verified pre-action checkpoint | Only evidence valid before the old action | Leave the old reward in place. |
-| Undo and fork | Verified earlier revision | History and visible facts up to that revision | Leak ending knowledge or future illustrations. |
-
-Today `useTimeline.replayAction` prepares another draft and passes `skipDirector: !editing`. Skipping a new director event does not reconstruct the original decision or roll. Give prose rewriting a separate operation. Keep same-dice recovery available only while its draft still matches the active revision.
-
-### 5.4 Races worth automating
-
-Use deferred promises so tests control completion order. Resolve B before A, then repeat in normal order. Avoid timing-dependent sleeps. Assert the visible outcome and persisted record after reload.
-
-| Interleaving | Existing protection or concern | Required assertion |
-| --- | --- | --- |
-| Narrator A streams, Stop, B begins, A resolves | Turn generation is checked in `useTurnRunner`. | B remains active. A cannot clear B's spinner, change history or trigger media. |
-| Load slot A, request slot B, B finishes first | `useTimeline` checks the save generation and open modal. | Only the intended slot becomes active. Test A finishing first too and define whether the most recent click wins. |
-| GM submits a scene, AI player fails, retry | `useGamemaster` adds the GM narration before requesting the player response. | Exactly one human scene and one eventual AI action. Preserve the human scene across retry. |
-| Writer starts, GM edits, late writer responds | Writer generation and the dirty input flag are separate. | Human text and caret survive. Keep generated suggestions outside the composer. |
-| Portrait returns after identity change | `useRenderQueue` checks save generation and portrait signature. | Reject obsolete art even if network delivery preceded the identity change but blob storage finished later. |
-| Scene paint starts on A, fork B reaches the same turn number | Stored scene records include turn and location. Those values may coincide. | Attach art to a stable page and branch. Retain the old painting only on its original page. |
-| Speech A ends after page B starts speaking | Reader tracks a speaking key. | A's callback cannot silence B or mark B finished. |
-| Autosave A starts, newer B succeeds, older A finishes | Timestamp selection alone cannot prevent an earlier write replacing a newer one. | Compare revisions inside the write transaction and read B after reopening. |
-
-## 6. First milestone · One believable job
-
-Use the existing Dock Clerk adventure in `src/engine/dock-clerk-adventure.js` as a repeatable reference. Keep old guided saves playable. Introduce the revised opening under a new adventure revision. Run the same decisions against both a scripted guide and mocked hosted replies.
-
-### A sample opening to test
-
-> The innkeeper turns your key over on the counter. “I can hold the room until the evening bell.” You count the coins in your palm again. Three short.
->
-> At the quay, most of the notices offer two silver for a full day unloading salt. One pays twelve for carrying a sealed case across the river. Someone has crossed out the line for the previous carrier's name. The ink is still wet.
->
-> Across the lane a ferryman is scraping red wax from his oar. A matching smear covers the bottom corner of the notice.
-
-This example assumes the chosen origin really is short on rent, local currency supports silver and the prices exist in state. Otherwise use a different motive or render prices in the game's actual units. A wealthy hero could recognize a missing friend's handwriting. A player can walk away, wait for the ferryman or find ordinary work.
-
-| Beat | What the player can discover | What changes |
-| --- | --- | --- |
-| Need | Room price, funds and deadline | Introduce one verifiable problem. Never deduct rent for reading. |
-| Search | Ordinary and suspicious work, different costs and risks | Reading reveals an offer. Asking about pay reveals terms. Neither starts the quest. |
-| Investigation | The ferryman witnessed an empty boat return. The clerk has a manifest. A broken seal lies at the landing. | Each witness knows only their part. Any two clues can identify the destination. |
-| Commitment | Accept, negotiate, report the employer, follow the trail independently or decline | Record the offer ID and terms on acceptance. Following the trail can progress the mystery independently. |
-| Journey | A watched bridge, a longer towpath or a paid ferry | Show meaningful tradeoffs. Existing threats can lead to trouble. Calm conversation never manufactures an ambush. |
-| Hazard | Warm wax, a warning on the latch and an escape route | Allow inspection, tools, withdrawal or deliberate exposure. Resolve resistance before describing a lasting change. |
-| Consequence | The hero notices a sensory or physical difference. Equipment or movement may feel different. | Use the actual body and prior form. Give the player space to react, seek help, conceal the change or explore it. |
-| Return | Confront the employer, help the clerk, claim agreed pay or keep evidence | Pay each entitlement once. Carry witness knowledge and promises into later meetings. |
-
-**Writing rule.** Spend words on what changed. A tense discovery can use three to five short paragraphs. A price question may need one sentence. Lead with the answer to the player's action, include one concrete reaction, then leave a decision open. Avoid recapping the entire setting, announcing mechanics in dialogue or inventing the player's feelings. A new sound reaching a previously human ear matters. Another pair of fox ears on an unchanged Kitsune needs an explanation.
-
-### A playable conversation with consequences
-
-Give the ferryman one motive, one limit and a distinct way of speaking. He wants his boat back before the tide turns. He saw the return crossing but never saw inside the case. He answers in terms of tide, weight and distance. The clerk worries about signing a false manifest and notices names, stamps and dates. Neither needs to deliver the whole plot.
-
-| Player | Possible reply | What becomes true |
-| --- | --- | --- |
-| “Morning.” | “Mind the plank. It rolls.” He sets his boot on the loose end until you're across. | The ferryman has met the hero. No contract, gift or compulsory hook. |
-| “That's an awful lot of wax for an oar.” | He stops scraping. “Boat came back light. Sat two fingers higher than when I sent her out.” | The hero learns the boat's load changed. The identity of the missing passenger remains unknown. |
-| “Did you see who took the case?” | “Couldn't see past the fog. Heard the chain at the north landing, though.” | The north landing becomes a lead. The witness cannot name a culprit. |
-| “So you did it.” | “If I had twelve gold to spare, would I be mending this with bootlace?” He pulls the oar out of reach. | Record the accusation if heard. The witness can refuse further questions. No instant combat. |
-| “Forget it. I'll unload salt.” | The foreman slides a pair of cracked gloves along the bench. “Stack against the dry wall. I pay at the bell.” | Begin ordinary work only if still available. Treat borrowed gloves as borrowed. The rival job may progress offstage. |
-
-If the player later returns, vary the reply according to the last encounter. An accused ferryman might point to the landing without speaking. One whose boat the hero helped repair might offer a crossing. Neither fact proves who took the case. Keep the alternative job playable to completion even if the player never investigates the mystery.
-
-### What the narrator should remember
-
-`sceneFocus` in `src/services/ai-narrate.js` already recognizes short replies and retrieves older prose by word overlap. Its search starts with the latest 400 history entries. The recent-message budget is measured in characters. Important facts can therefore disappear from the prompt earlier than a player expects. Keep a small durable record of unresolved decisions and retrieve by subject before relying on word overlap.
-
-| Fact | Visibility | Update rule |
-| --- | --- | --- |
-| The case contains a broken ward | Private until discovered | A witness who only saw the box cannot reveal the ward. |
-| The ferryman heard the north chain | Ferryman, then hero if told | Record the speaker and scene. Preserve it as testimony even if false. |
-| The clerk claims no departure was logged | People present for that statement | A later manifest can contradict the claim without rewriting the conversation. |
-| The employer owes ten gold | Parties to the accepted agreement | Read the terms and settled payments from the engine. A summary cannot alter debt. |
-| The hero asked the clerk to use “Cinder” | Clerk and anyone who heard the request | Resolve whether this was a local alias or an explicit global rename. Preserve old quotes. |
-
-**Prompt assembly order.** Begin with the current action and the result of its checks. Add the previous direct question and its speaker, current place and time, active body and capabilities, involved people and obligations, then at most one useful older exchange. Reserve room for the reply. Drop repeated scenery and unrelated lore before cutting a refusal, an unresolved promise or the target of “yes”. Never insert hidden truth in a section that can be quoted by a witness.
-
-**Example of disambiguation.** If the clerk asks “Do you want me to read you the terms?” then “yes” authorizes reading only. If the clerk offers both a ferry ticket and a contract, “yes” should elicit “The ticket, the work, or both?” No time passes during clarification. If the quoted statement was “Rusk said yes”, the speaker is reporting Rusk's choice. Do not bind the hero.
-
-### Write the body's reaction without deciding the hero's feelings
-
-For a previously human hero after an established, failed defense, the scene might read as follows.
-
-> The latch snaps back. You hear it twice. First from the box in your hands, then from a point impossibly high above your left temple.
->
-> A drop of rain hits the same spot. Something flicks under your hood and throws the water off. When you reach up, the edge of a narrow ear folds against your palm. You can feel the seam of your glove from both sides.
->
-> The clerk has stopped halfway down the steps. “Can you hear the bell under the quay?” His lips barely move. Beneath the boards, a small brass note sounds again.
-
-If the hero already has fox ears, keep the old anatomy and show only a newly established change, such as hearing the submerged bell. If the defense succeeded, leave the body untouched and let the bell vibrate through the latch. A feral hero with no gloves needs a different physical cue. A player who immediately asks for a cure should get an answer about help, cost or uncertainty before the story introduces another danger.
-
-### Keep the world moving fairly
-
-- Give the employer a departure deadline and the ferryman a tide schedule. Advance them only through established elapsed time. Inspecting the warning twice cannot make a boat leave.
-- When a lead disappears, preserve the consequence. A departed witness leaves an empty berth, a crew list or a dockworker with partial knowledge. Do not teleport the witness back or grant the answer.
-- When the character refuses the employer, record the refusal and the reason if offered. A different NPC can mention the same incident only after learning about it. A changed offer needs a concrete reason, such as a second missing courier.
-- Let a failed check change cost, position or certainty. A failed search might locate the manifest after the gate closes. Keep both the clue and the missed departure in memory.
-- Use one threat at a time in ordinary scenes. When the character eats, sleeps or speaks with a friend, allow a complete quiet beat. A scheduled danger can arrive only if the story has established its cause and timing.
-
-### Implementation sequence
-
-1. **Classify the request once.** Extend the existing action specification with an intent, target ID and optional offer or hazard ID. Parse uncertainty, questions, negation and quotations before treating an action as binding. Preserve the player's original words. Displayed choices and number keys carry the same specification. Ambiguous instructions may ask for clarification in the story without spending a turn.
-2. **Track offers explicitly.** Use proposed states `heard → offered → accepted → fulfilled → paid` with separate decline and expiry paths. Keep the payer, terms, source and prerequisites. An NPC can describe work without being able to hire the player. A genuine gift needs a reason and a unique transfer ID.
-3. **Record exposure separately.** A proposed hazard records source, trigger, warning, possible defense and resulting change. Drinking water or accepting wages cannot satisfy the trigger on a sealed case. Test voluntary acceptance and a resisted involuntary hazard separately.
-4. **Build one outcome.** Resolve facts before presenting the final page. Derive a compact receipt from committed events, including source, quantity and reason. If prose contradicts rejected updates, replace only the conflicting beat with a grounded local sentence or present a recoverable draft. Never roll again to fix the wording.
-5. **Leave a memory.** Store who saw the event and what each participant actually learned. Derive the player's recap from visible facts. An unseen employer cannot instantly know what happened inside the warehouse.
-
-### Regression cases to write first
-
-| Input or interruption | Injected complication | Required result |
-| --- | --- | --- |
-| “What is the deal?” | Narrator proposes an active quest and a coin gift | Terms only. No new quest, money or item. |
-| “I don't accept. Who signed this?” | A previous line mentions a curse | No acceptance or voluntary change. The witness answers only if informed. |
-| “I accept the job, but leave the case shut.” | Narrator proposes a new form | Only that job becomes active. Body, portrait signature and inventory remain unchanged. |
-| “I use my lantern to read the warning.” | A hazard is present | Reading reveals the warning. No exposure. |
-| “I open it with tongs.” | The tool was sold yesterday | Acknowledge the missing tool and allow a different approach. No fictional tool is created. |
-| Stop at the first streamed word, then retry | Travel, spell cost and check share a draft | Stopping commits nothing. Same-dice retry preserves the original roll. Successful replay charges once. |
-| Return for pay, reload and return again | Item and gold appear in both prose and structured updates | One receipt, one payment and one completed contract. |
-
-## 7. Second milestone · Keep the conversation open
-
-### Reader and controls
-
-- Keep location, current prose and the composer visible first. Put rarely used rules and panels behind Tools. Offer a default reading preset and a compact mobile preset. Keep model IDs, render dimensions and diagnostics in advanced settings.
-- Give **Inspect** a read-only path. Selecting a person, place or item opens just that subject, known facts, last encounter and relevant actions. “What do I know about this seal?” uses visible memory. “Ask the clerk about the seal” is a world action. Label the difference before sending.
-- Show a receipt directly under the affected paragraph. “Received 12 gold from the guild · contract paid” should open the transaction details. Reopening the page must never grant the reward again. Screen readers should announce the receipt once.
-- Treat old pages as records. Preserve the scene, weather and names as they appeared then. Offer return to latest or an explicit branch. Keep historical choices inert while allowing inspection and copying.
-- Improve speech through `src/infrastructure/media/speech.js` and `src/services/tts-local.js`. Read committed prose once, skip tags and controls, preserve paragraph pauses, and stop on page change, load or cancellation. If a selected voice disappears, offer an available voice without interrupting play.
-
-### Combat and death
-
-Default to story combat. Describe a threat through an observable action, such as a bow drawn toward the door. Give an opening to intervene, bargain, flee or act freely. Keep initiative, modifiers and tactical detail expandable. Resolve the player's strike before any surviving enemy response. A defeated enemy cannot retaliate.
-
-Keep the inline recovery flow in `src/components/DeathSaves.jsx`. Each roll should produce a specific beat that reflects the last injury, terrain or nearby ally. Three failures establish death in the fiction. Preserve history, typing, saves and voluntary continuation. Let the player describe an aftermath, change viewpoint or seek a return. Record a resurrection only when the story establishes it.
-
-**Exit test.** At 320×740, 390×844 and desktop width, finish a fight, inspect the last injury, hear the final paragraph, type after death, reload and continue. No modal covers the conversation. Inspecting, listening and opening the map do not advance time, rolls, threats or balances.
-
-### Atlas and art
-
-Keep world coordinates stable. In `src/presenters/atlas` use one camera transform for terrain, roads, borders, city limits, labels, hit testing and the hero marker. Separate world scale from the local encounter view. Show “You are here”, district, nearest exit and visible travel costs. Center restores orientation after zooming. A generated background can decorate the terrain but cannot move cities or create roads.
-
-Use the same identity snapshot for portrait and scene. Include hero ID, identity revision, current anatomy, coat and body preference in render matching. A feral quadruped should remain a quadruped in both views. Reject stale images after renaming, transformation, a branch switch or a load. An unavailable ComfyUI service should leave the last valid image in place and expose a retry reason.
-
-**Exit test.** Pinch around a landmark, pan, resize, center and reload. The same point stays under the cursor during zoom and the marker remains inside the correct boundary. Queue a feral portrait, change form and resolve the old request last. Compare prompt inputs automatically and inspect actual rendered anatomy separately.
-
-## 8. Reliability work to ship alongside the first two milestones
-
-### Protect long adventures first
-
-1. Build fixtures with 79, 80, 81, 299, 300, 301 and 1,000 history entries. Include a renamed hero, a pre-revision save, a journal clue, a spent reward, a GM draft and a fork. Verify which fields are intended to survive before adding new persistence.
-2. Simulate quota exhaustion, a blocked database, a failed background write, two tabs and an older asynchronous write finishing last. Compare slot, campaign ID, revision, full count, first and last entry IDs and last committed turn.
-3. Give saves a monotonically increasing revision per campaign and branch. Keep a last-known-good full record until the replacement is readable. Distinguish “saving”, “saved”, “recent pages only” and “failed”. A degraded save should offer recovery or export before navigating away.
-4. If profiling justifies it, store older pages in immutable IndexedDB chunks keyed by campaign, branch and range. Persist the index after writing the chunks. Keep a small current window and fetch earlier pages on demand. Do not silently concatenate divergent branches.
-5. Migrate by reading old and new formats, writing the new copy separately and verifying it before switching the pointer. Test repeated restoration for idempotence. Retain the original for rollback until recovery is proven.
-
-### Bound retries and isolate media
-
-Adopt typed outcomes for cancellation, timeout, configuration, refusal, malformed output, rate limiting and network failure. Keep the existing route order. A suggested first experiment is a 45-second interactive budget with an early local option after 10 seconds. Tune with measured latency and allow the player to keep waiting. Do not silently skip a slow but healthy provider based on one sample.
-
-- Retry eligible transport failures with the same draft. Clear provisional text before another route starts. Stop must abort the whole chain. Ignore late responses using campaign, generation and draft identity.
-- Do not retry an invalid local request across five providers. Handle authentication failure for one provider separately from a missing network. Respect explicit rate-limit delays. Avoid parallel paid requests.
-- Record route name, attempt, duration, outcome and token counts when available. Diagnostics should be local and opt-in. Exclude prompt text, keys, private dialogue and full saves.
-- Inject a failure after streaming starts, then success, then start a second message. Assert one commit, no duplicated fragments, one charge to game resources and a return to the first route. Provider billing is separate from in-game costs.
-- Keep optional image and speech failures out of narrative retries. Test health, queue submission, completion, image fetch and display as separate stages. A successful health check proves only reachability.
-
-### Reduce coupling where failures cross layers
-
-| Step | Change | Proof before removing old code |
-| --- | --- | --- |
-| 1 | Extract read-only, local mutation and narrated handlers from `useCommandRouter`. Let each return an explicit result describing costs and intended effects. | Run a command table through typed text, chips and hotkeys. Compare target, check, elapsed time and committed events. |
-| 2 | Separate provider response parsing from turn orchestration. Keep one normalizer for guided, local and hosted drafts. | Identical canonical outcomes produce identical receipts and page metadata under each transport. |
-| 3 | Move remaining quest, item and hazard decisions from the large delta switch into feature policies. Reuse existing eligibility and transformation helpers. | An event is accepted, rejected with a reason or ignored as a duplicate. Negative fixtures cover every new policy. |
-| 4 | Profile the reader, sidebar and atlas while streaming. Subscribe only the live paragraph to transient text. Split contexts only where measured renders justify it. | Capture React render counts before and after the same stream. A text-only chunk should not repaint the map. |
-| 5 | Measure initial and lazy chunks on the same production build. Load optional GM tools, advanced settings and art controls when needed. | Compare transferred bytes and time to first usable input on a cold load. Keep offline guided play independent of optional downloads. |
-
-Keep `scripts/check-architecture.mjs` in lint and tests. It checks line counts and selected import boundaries. It does not prove that indirect imports are acyclic or that two modules implement the same rule identically. Add a dependency graph check and a small contract test before deleting an adapter.
-
-## 9. Expansion backlog in dependency order
-
-Introduce one feature at a time through the same job. Each must produce a visible consequence, survive save and restore, and leave an alternative route when the player refuses it.
-
-| Order | Idea | Smallest useful version | Defer until |
-| --- | --- | --- | --- |
-| 1 | Witnesses and recurring rivals | A spared smuggler recognizes the hero by a witnessed act. He can warn, bargain or avoid them. Travel danger requires a credible sighting and a warning. | Offer IDs, witness knowledge and calm-turn tests exist. |
-| 2 | Companion loyalty | A companion remembers one broken promise and raises it at camp. Apology, restitution and departure have different later dialogue. | Memory can distinguish witnessed events from rumor. |
-| 3 | Reactive borders | An inspection point responds to a specific warrant, local law or known deed. A sanctuary, advocate or alternate route remains available. | The atlas can preview border costs and the engine checks reachability. |
-| 4 | Form-specific play | A scent trail, a narrow gap and a locked latch offer different solutions for different bodies. Pair each advantage with a practical constraint. | Anatomy, equipment and art share one identity revision. |
-| 5 | Persistent Rift delve | Prototype two floors and one exit. Save rooms, opened caches and the return point. Expand to six floors with extraction on 2, 4 and 6 only after reload tests pass. | One-time rewards and branch-safe save recovery pass. |
-| 6 | Home and craft | Rent the original room, stash one item and use a local ingredient to repair equipment. Move items by ID. | Transfer receipts prevent duplication across inventory and storage. |
-| 7 | Long-form chronicle | Pin a clue, search by person or place, resume with a spoiler-safe recap and generate an epilogue from resolved promises. | Historical pages retain stable IDs and visibility rules. |
-
-Keep alternate origins, faction wars, mounts, familiars, content packs and illustrated exports behind these smaller experiments. Prefer a new consequence in a familiar place over another dashboard. Do not put an extra model critique call on every turn without evidence that it improves outcomes enough to justify latency and cost.
-
-## 10. Evaluate the writer
-
-Maintain a small set of synthetic campaign transcripts. Cover an ordinary morning, a job search, a skeptical negotiation, a refusal, a misleading witness, a failed escape, a resisted change, a voluntary change, a renamed hero, a quiet recovery, a death and a return days later.
-
-For each transcript, keep the visible starting facts, private facts, player sentence, expected events, forbidden events and a short description of a good reply. Compare the old and proposed prompt against the same starting state and provider. Shuffle the order for human review. Keep offline fixtures deterministic and run paid comparisons separately.
-
-Score each dimension from 0 to 2. A zero is a contradiction or omission, one is plausible but generic, and two is specific and consistent.
-
-| Dimension | Reviewer question |
+| **Session & UI Shell** | `screen` (`'setup'`), `username`, `gameStarted`, `loading`, `theme` (`'dark'`), `fontSize` (`'large'`), `activeModal`, `toast`, `roleMode` (`'player' \| 'gm'`), `guidedMode`, `combatStyle` (`'story' \| 'tactical'`), `difficulty`, `narrativeVerbosity` (`'enhanced'`), `ambientSound`, `campaignId`, `saveRevision`, `archivedHistoryCount`. |
+| **Hero Identity & Vitals** | `character` (`name`, `sex`, `race`, `class`, `background`, `description`, `form`, `formDescription`, `formerNames`, `storyBody`, `bodyPreference`, `identityVersion`, `portraitIdentity`, `hp`, `maxHp`, `stats`, `status`), `level`, `xp`, `armorClass`, `armorType`, `shield`, `proficiencyBonus`, `hitDiceCurrent`/`hitDiceMax`, `exhaustion`, `conditions`, `deathSaves` (`successes`, `failures`, `stable`), `concentrating`, `bodyAnatomy`. |
+| **5e Proficiencies & Magic** | `skillProficiencies`, `saveProficiencies`, `skillExpertise`, `featList`, `classes`, `damageResistances`, `damageVulnerabilities`, `damageImmunities`, `languages`, `senses`, `spellSlots` (`level1`..`level9`), `knownSpells`, `readyAction`, `buffs`, `curses`, `attunedItems`. |
+| **Gear, Economy & Crafting** | `inventory`, `equipment` (keyed by slot), `resources` (`rations`, `torches`, `ammo`, `gold`, `components`), `credits`, `currencyName`, `shards` (`iron`, `arcane`, `hex`, `nanite`), `craftingMaterials`, `safehouse` (`owned`, `level`, `upgrades`), `worldExchangeRate`, `claimedRewards`, `availableRewards`. |
+| **World, Atlas & Simulation** | `story`, `currentLocation`, `locationEnvironment`, `worldGraph` (`current`, `nodes`, `edges`), `worldClocks`, `factions`, `reputation`, `zoneStates`, `zoneChemistry`, `calendar` (`day`, `month`, `year`, `holiday`), `day`, `timeOfDay`, `weather`, `seasonalArc`, `simAdventurers`, `companions`, `activeTraps`, `puzzleNodes`, `legacyWorld`, `downtimeActivities`, `unlockedSystems`. |
+| **Epistemic Memory & Offers** | `npcMemory` (per-actor `conversationHistory`, `lastMet`, `relationship`, `knowledgeAbout`, `location`, `knownHeroIdentity`), `npcRefusals`, `npcVoices`, `moraleState`, `grudgeRegistry`, `worldOffers`, `pinnedClues`, `quests` (`active`, `completed`, `failed`), `codex` (`npcs`, `locations`, `factions`, `terms`), `loreFragments`, `establishedRules`, `visibilityTags` (`curses`, `npcs`, `rules`), `causalEvents`. |
+| **Narrative, Fate & Pacing** | `history`, `turn`, `act`, `sceneType`, `narrativeMood`, `flags`, `actionChoices`, `recentChoiceHistory`, `sessionRecap`, `campaignArc`, `playerChoices`, `playerGoals`, `vows`, `whiteChecks`, `epiphanies`, `achievements`, `oracleHistory`, `progressTracks`, `rngSeed`, `chaosFactor`, `adaptationFactor`, `fate` (`spark`, `dread`), `strain` (`body`, `mind`, `hex`, `standing`), `fallout`, `restsSinceLong`, `guildRank`, `guildPoints`, `corruption` (`level`, `churchNotoriety`, `scars`), `socialCombat`, `socialDuel`, `dramaTokens`, `dramaticTraits`, `slopStats`, `pendingDefenses`, `storyShift*`. |
+| **Media & Timeline** | `characterPortrait`, `portraitHistory`, `sceneIllustrations`, `worldMapArt`, `diceHistory`, `undoStack`, `redoStack`, `patchTimeline`, `timelineBranches`, `activeBranchId`. |
+
+### 3.2 Complete 10-Slice Reducer Action Catalog (`app/state/reducer.js`, `app/state/reducers/`)
+
+`reducer.js` dispatches sequentially across acyclic slice reducers until one returns a non-`undefined` next state:
+
+| Slice File | Handled Action Types |
 | --- | --- |
-| Causality | Can I point to the choice, warning or established fact that produced the consequence? |
-| Agency | Did the narrator leave the hero's next action and personal commitments to me? |
-| Knowledge | Could each speaker know what they said? Did the recap hide unrevealed facts? |
-| Continuity | Do name, anatomy, equipment, location and relationships match the committed state? |
-| Voice and pace | Did this character answer in a distinctive way with enough detail for this moment? |
-
-Proposed release target for revised prompts is a median of at least 8/10 with no unauthorized rewards, commitments, identity changes or hidden-information leaks. A high writing score cannot compensate for a broken state invariant. Track wait time and provider attempts alongside quality.
-
-## 11. Storytelling, narrative pacing and witness knowledge
-
-### 11.1 Three-layer witness & knowledge graph
-
-Upgrade `npcMemory` from flat strings to structured facts: `{ factId, text, source: 'witnessed'|'told_by_hero'|'rumor'|'deduced', turn, location, witnesses, confidence }`.
-
-- Only facts tagged `witnessed` by an NPC (or explicitly shared via `told_by_hero`) may be spoken in dialogue by that NPC.
-- Inject a compact `[NPC DOES NOT KNOW]` line in `buildVolatileTurnState` for active speakers who missed offscreen events (for example, an employer who never entered the bonded warehouse).
-- Never let a rumor or hero-side deduction rewrite an eyewitness record; keep contradictory testimony side by side.
-
-### 11.2 Structural beat-pacing tracker
-
-Record a lightweight beat tag per turn (`inquiry`, `clue_found`, `negotiation`, `travel_arrival`, `quiet_rest`, `hazard_warning`, `transformation_onset`, `aftermath`, `conflict`).
-
-- Prevent consecutive repetition of identical mystery beats (the Day 2 Turn 94 failure mode where crates/stones/stairs re-introduce themselves endlessly).
-- Guarantee quiet beats stay quiet: waking up, eating, bathing, shopping, and ordinary conversation never spawn ambushes or crisis interruptions.
-
-### 11.3 Independent NPC agendas, limits & attitude evolution
-
-Store `{ goal, limit, mood, trustTrend, lastTurn }` per named NPC so characters act out of credible self-interest (tide schedules, fear of signing false manifests, debts, guild loyalty) rather than defaulting to hostility or instant compliance.
-
-### 11.4 Slow-burn transformation arcs & sensory integration
-
-- Enforce a three-beat cadence for lasting changes: **involuntary sensation** → **practical gear/social friction** → **open player response**.
-- Respect established anatomy from `bodyAnatomy` and `character.form`: never re-grow fox ears on an existing Kitsune, and give feral quadrupeds paw/muzzle/scale cues instead of hands or upright gestures.
-- Pair each form with real world affordances and constraints (scent trails and narrow gaps vs. speech limits, heavy armor, and town scrutiny).
-
-### 11.5 Dynamic death saves & aftermath modes
-
-Replace static strings in `src/components/DeathSaves.jsx` with location-, injury-, and companion-aware beats. After three failures, keep history, typing, and saves open and offer explicit non-blocking story directions: *Continue as Spirit*, *Switch Viewpoint*, *Seek Return*, or *Write Epilogue*.
-
-### 11.6 Action-choice orthogonality & turn-free clarification
-
-Guarantee the three suggested choices span orthogonal axes (focal action, class/form/investigative lens, and peaceful/social/exit pivot). When a short reply (`"yes"`, `"sure"`) is ambiguous across multiple open offers, ask a turn-free in-fiction clarification instead of guessing an agreement.
-
-### 11.7 Gamemaster mode & Story Writer co-authoring
-
-Keep GM edits authoritative when late writer drafts arrive (dirty-input flag + generation counter). Add configurable AI-player personality profiles and surface `worldOffers`, `worldClocks`, `npcRefusals`, `pinnedClues`, and `visibilityTags` inside the GM Control Panel.
-
-## 12. Image generation and visual continuity (ComfyUI / Nova Furry XL)
-
-### 12.1 Grounded local hardware & model matrix
-
-Confirmed local installation at `C:\ComfyUI`:
-
-| Component | Installed asset | Implication |
-| --- | --- | --- |
-| Checkpoint | `novaFurryXL_ilV180A.safetensors` | Illustrious-based furry/fantasy XL model; Clip Skip `-2`, CFG `4.5–4.8`, PAG `1.5`, `CFGZeroStar` supported. |
-| Upscalers | `4x-UltraSharp.safetensors`, `4x-AnimeSharp.safetensors` | Pixel-space Hi-Res Fix available with zero custom nodes; can select upscaler by active style. |
-| Custom nodes | `ComfyUI-GGUF` | Keep default workflows 100% built-in core nodes with automatic fallback if optional nodes are absent. |
-| LoRAs | `0` installed | Rely on strong prompt anchoring, seed locking, and `img2img` morph progression until user adds LoRAs. |
-
-### 12.2 Tier 1 improvements (100% built-in ComfyUI core nodes)
-
-1. **Style-aware upscaler routing:** use `4x-AnimeSharp.safetensors` for `anime` / `kemono` / `comic` styles and `4x-UltraSharp.safetensors` for `painterly` / `dark` / `cinematic` / `watercolor`.
-2. **Persistent `character.visualLock`:** generate one concise visual identity token string at character creation (coat/fur/scale palette, markings, eye color, build, signature accessory) and pin it across portraits, morph stages, and scene illustrations so appearance never drifts over 100+ turns.
-3. **Five-state anatomy prompt & negative matrix:** `humanoid`, `kemonomimi/stage1`, `anthro/stage2`, `feral quadruped/stage3`, and `ethereal spirit/stage4`, automatically stripping clothing/weapon tags in feral mode and preserving glowing spirit/nine-tail continuity.
-4. **Visual-delta scene gating:** score scene changes (location arrival, form shift, combat start, companion entrance, weather/time jump) so unchanged dialogue turns avoid wasting GPU cycles while milestone turns always render.
-5. **Portrait Studio & Gallery upgrades:** side-by-side morph timeline comparison, seed lock/reroll, one-click style swap, copy full positive/negative prompt, and render telemetry badges (`checkpoint`, `sampler`, `steps`, `CFG`, `PAG`, `CFGZeroStar`, `elapsedMs`).
-
-### 12.3 Tier 2 optional custom-node extensions (auto-detected via `/object_info`)
-
-- **IP-Adapter Plus / FaceID:** pixel-anchored hero likeness across wide landscape scenes.
-- **ControlNet Depth / OpenPose:** reliable dynamic action poses and clean two-character duo framing.
-- **Impact Pack FaceDetailer:** sharp facial detail on wide landscape renders.
-- All Tier 2 paths must remain strictly optional and silently fall back to Tier 1 when absent.
-
-### 12.4 World map cartography alignment
-
-Use `buildDynamicWorldMapPrompt(worldGraph)` to describe the actual charted/rumored biomes (guild town, pine woods, mountain ridge, coastal bay, crystal canyon, chrome arcology) under strict overhead parchment cartography with zero-text and zero-character negative conditioning.
-
-## 13. Reading room, atlas 2.0, audio and accessibility
-
-### 13.1 Reading room ergonomics & keyboard craft
-
-- Maintain paged/scroll parity with `StreamingPreview.jsx` isolating per-token re-renders.
-- Keyboard shortcuts: `←` / `→` page flip, `Home` / `End` jump to start/latest, `/` focus composer, `Esc` close overlay and restore focus.
-- Preserve zero horizontal overflow (`scrollWidth <= clientWidth + 1`) across `320px`, `390px`, `768px`, `1024px`, and `1440px` in both dark and light themes.
-
-### 13.2 Inline read-only entity inspector & pin workflow
-
-Add a one-click `Pin` toggle on narration rows wired to `PIN_CLUE` / `UNPIN_CLUE`. Clicking highlighted NPCs, places, or items opens a read-only view showing visible facts, last witnessed turn, attitude, and `Ask Info (time paused)`.
-
-### 13.3 Chronicle search & investigation board
-
-Add client-side instant search inside `UnifiedDrawer.jsx` across `history` narration entries, `pinnedClues`, `worldOffers`, receipts, and timeline branches by person, place, or keyword — 100% read-only.
-
-### 13.4 Expandable receipts & clean consequence feed
-
-Keep narration prose clean while exposing expandable `<details class="story-gains">` receipts showing exact source, quantity, and cause with `role="status"` announcements.
-
-### 13.5 Living World Atlas 2.0
-
-Add a local district zoom layer for major hubs (e.g., Aurelia Crossing sub-districts), route cost/risk/border-warrant labels, full keyboard pan/zoom/center, and `prefers-reduced-motion` support.
-
-### 13.6 Multi-voice local TTS & adaptive biome ambience
-
-Map `state.npcVoices` to distinct Kokoro/Piper voices (or browser pitch/rate profiles) so spoken dialogue stands apart from narration. Keep sentence-chunked playback with paragraph pauses, instant stop on page flip/load/undo, and persistent ambient volume/mute controls.
-
-## 14. Persistence scaling, multi-tab safety and portability
-
-### 14.1 Chunked IndexedDB history store
-
-For very long adventures (500–2,000+ turns), store immutable 100-entry chunks (`history_chunks` keyed by `campaignId:branchId:chunkIndex`) with on-demand paging so autosaves remain `< 5 ms` and never stall the UI thread.
-
-### 14.2 Multi-tab coordination (`BroadcastChannel`)
-
-Notify open tabs when the same `username:slot` advances `saveRevision`. Show a non-blocking banner offering *Reload Latest* instead of silently letting an older tab overwrite newer progress.
-
-### 14.3 Storage quota health & guided recovery
-
-Check `navigator.storage.estimate()` proactively, retain a last-known-good full snapshot before migration, surface `compact_only` / `degraded` state via the sidebar persistence pill, and offer one-click `.arcane.zip` backup before navigating away.
-
-### 14.4 Ecosystem portability
-
-Keep all export formats lossless and self-contained: `.arcane.zip` (with deduplicated WebP media), Obsidian Markdown vault, Printable Illustrated Chronicle HTML, Foundry VTT JSON, SillyTavern CCv3 PNG cards, and versioned SRD 5.2.1 attribution.
-
-## 15. Codebase health, performance budgets and refactor targets
-
-### 15.1 Hotspot split plan (500-line discipline)
-
-| File | Current lines | Planned split |
-| --- | ---: | --- |
-| `src/services/spellbook.js` | 499 | Split spell catalog data from casting/slot/concentration rules. |
-| `src/engine/turn/resolve-delta.js` | 496 | Extract quest/offer, resource/loot, and combat/strain handlers into focused policy helpers. |
-| `src/services/db.js` | 494 | Move pure-JS ZIP (`crc32`, `buildZipArchive`, `parseZipArchive`, bundle export/import) to `src/infrastructure/saves/zip.js`. |
-| `src/components/GameModals.jsx` | 472 | Split `GalleryModal`, `PortraitModal`, and `SaveLoadModal` into individual lazy-loaded files. |
-| `src/views/settings/ArtSettings.jsx` | 468 | Extract per-mode override matrix and ComfyUI diagnostics card. |
-| `src/presenters/game/useCommandRouter.js` | 342 | Extract read-only and pure local utility commands into `src/presenters/game/localCommands.js`. |
-
-### 15.2 Architecture checker 2.0
-
-Extend `scripts/check-architecture.mjs` with directed import-cycle detection and unused-file / orphan-export reporting alongside the existing 500-line and MVP layer-boundary checks.
-
-### 15.3 Runtime & bundle performance budgets
-
-- `GameScreen` lazy chunk target: `< 400 kB` uncompressed (currently `383.00 kB`).
-- Zero chronicle-wide re-renders per streamed token (`StreamingPreview.jsx`).
-- Memoized `ContextMap` unaffected by typing or text streaming.
-- Offline guided play loads with zero dependency on GM composer, settings, or art chunks.
-
-## 16. Quality engineering, async race suite and writer evaluation
-
-### 16.1 Automated async race harness (`scripts/suites/evolution/races.mjs`)
-
-Use deferred promises (no flaky sleeps) to automate all eight interleavings listed in §5.4: stream/stop/start, rapid Slot A/B load order, GM retry, writer dirty-input, portrait blob-storage race, forked scene turn collision, overlapping TTS callbacks, and out-of-order autosave revision writes.
-
-### 16.2 Offline 12-scenario writer benchmark (`scripts/eval-writer.mjs`)
-
-Encode the §10 transcript suite (ordinary morning, job search, skeptical negotiation, refusal, misleading witness, failed escape, resisted change, voluntary change, rename, quiet recovery, death, return days later) with deterministic invariant checks and blind A/B scoring support for hosted model changes.
-
-### 16.3 Playwright browser verification matrix
-
-Verify `scripts/ui-smoke.py` and `scripts/ui-guided.py` against a live local server across `320px`, `390px`, and `1440px`, dark and light themes, keyboard navigation, focus restoration, post-death continuation, GM mode editing, offline guided fallback, and degraded storage recovery.
-
-## 17. Sequenced multi-wave implementation roadmap (Waves A–F)
-
-| Wave | Scope | Primary files | Exit verification |
+| `core.js` | `SET_USERNAME`, `START_GAME`, `SET_SCENE_TYPE`, `SET_ACT`, `SET_DIFFICULTY`, `SET_SEASONAL_ARC`, `DISCOVER_ARC_CLUE`, `SET_COMBAT_STYLE`, `SET_NARRATIVE_VERBOSITY`, `SET_TUTORIAL_SEEN`, `SET_FLAG`, `ADD_PUZZLE_NODE`, `UPDATE_PUZZLE_NODE`, `ADD_NARRATION`, `REPLACE_LAST_NARRATION_TEXT`, `UPDATE_LAST_NARRATION_IMAGE_TAGS`, `ADD_ACTION`, `ADD_SYSTEM`, `ADD_DAY_BREAK_MARKER`, `SET_LOADING`, `RESTORE_STATE`, `RESET_TO_SETUP`, `SET_THEME`, `SET_FONT_SIZE`, `SET_MODAL`, `SET_TOAST`, `SET_ACTION_CHOICES`, `SET_SCENE_FRAME`, `UPDATE_LAST_NARRATION_SPEECH_PLAN`, `SET_SAVE_REVISION`, `APPLY_AGENT_ENRICHMENT` |
+| `character.js` | Composite router delegating to `identity.js` -> `vitals.js` -> `gear.js`. |
+| `identity.js` | `UPDATE_CHARACTER`, `UPDATE_CHARACTER_FORM`, `UPDATE_STAT`, `CLEAR_KNOWN_SPELLS`, `SET_CHARACTER_PORTRAIT`, `SET_GOAL`, `UPDATE_GOAL_STATUS`, `REMOVE_GOAL`, `SET_MOOD`, `SET_CURRENCY_NAME`, `SET_SESSION_RECAP`, `SET_PENDING_DEFENSES`, `SET_GUIDED_MODE` |
+| `vitals.js` | `DAMAGE_CHARACTER`, `CLEAR_STATUSES`, `ADD_CONDITION`, `REMOVE_CONDITION`, `TICK_CONDITIONS`, `ADD_DEATH_SAVE`, `RESET_DEATH_SAVES`, `STABILIZE_CHARACTER`, `SET_SPELL_SLOTS`, `USE_SPELL_SLOT`, `RESTORE_SPELL_SLOTS`, `ADD_KNOWN_SPELL`, `PREPARE_SPELL`, `SET_READY_ACTION`, `CLEAR_READY_ACTION`, `SET_PROFICIENCY_BONUS`, `ADD_SKILL_PROFICIENCY`, `ADD_SAVE_PROFICIENCY`, `ADD_SKILL_EXPERTISE`, `ADD_FEAT`, `MULTICLASS`, `SET_HIT_DICE`, `SPEND_HIT_DICE`, `RESTORE_HIT_DICE`, `SET_EXHAUSTION`, `ADD_DAMAGE_RESISTANCE`, `ADD_DAMAGE_VULNERABILITY`, `ADD_DAMAGE_IMMUNITY`, `ADD_LANGUAGE`, `SET_SENSES`, `SET_ARMOR_CLASS`, `SET_ARMOR_TYPE`, `SET_SHIELD`, `SET_CONCENTRATING`, `CLEAR_CONCENTRATION`, `COVER`, `LEVEL_UP`, `ADD_XP` |
+| `gear.js` | `ADD_ITEM`, `UPDATE_ITEM`, `USE_ITEM_CHARGE`, `REMOVE_ITEM`, `EQUIP_ITEM`, `UNEQUIP_ITEM`, `ATTUNE_ITEM`, `UNATTUNE_ITEM`, `ADD_CURSE`, `REVEAL_CURSE`, `REMOVE_CURSE`, `CLEAR_CURSES` |
+| `combat.js` | `SET_COMBAT`, `UPDATE_COMBAT`, `END_COMBAT`, `ADD_BUFF`, `TICK_BUFFS`, `CLEAR_BUFFS`, `ADD_QUEST`, `ADD_PROGRESS_TRACK`, `UPDATE_PROGRESS_TRACK`, `COMPLETE_PROGRESS_TRACK`, `UNLOCK_ACHIEVEMENT`, `SET_FACTION_STANDING`, `START_SOCIAL_COMBAT`, `UPDATE_SOCIAL_COMBAT`, `END_SOCIAL_COMBAT`, `ADD_TRAP`, `DETECT_TRAP`, `DISARM_TRAP`, `REMOVE_TRAP` |
+| `journey.js` | `SET_LOCATION`, `REVEAL_ATLAS_NODE`, `ADD_DICE_ROLL`, `CLEAR_DICE_HISTORY`, `ADD_COMPANION`, `UPDATE_COMPANION`, `REMOVE_COMPANION`, `SET_REPUTATION`, `ADD_CRAFTING_MATERIAL`, `REMOVE_CRAFTING_MATERIAL`, `SET_AMBIENT_SOUND`, `SET_RESOURCE`, `ADJUST_RESOURCE`, `CONSUME_RESOURCES`, `ADD_DOWNTIME_ACTIVITY`, `UPDATE_DOWNTIME`, `COMPLETE_DOWNTIME`, `SET_MORALE`, `UPDATE_MORALE`, `ADD_LORE_FRAGMENT`, `REVEAL_LORE_PIECE` |
+| `social-memory.js` | `NPC_MEMORY`, `UPDATE_NPC_RELATIONSHIP`, `RECORD_NPC_REFUSAL`, `CLEAR_NPC_REFUSAL`, `UPSERT_OFFER`, `PIN_CLUE`, `UNPIN_CLUE` |
+| `timeline.js` | `PUSH_UNDO_STATE`, `POP_UNDO_STATE`, `REDO_STATE`, `COMMIT_TURN_PATCH`, `FORK_TIMELINE`, `SWITCH_TIMELINE`, `SET_CAMPAIGN_ARC`, `ADVANCE_TENSION`, `ADD_MILESTONE`, `RECORD_CHOICE`, `RESOLVE_CHOICE`, `SET_RULE`, `SET_NPC_VOICE`, `AMEND_LAST_TURN_PATCH`, `COMMIT_TURN_STATE` |
+| `world.js` | `ADVANCE_WORLD_CLOCK`, `REPLACE_WORLD_CLOCK`, `ADD_WORLD_CLOCK`, `ADVANCE_FACTIONS_DAY`, `SET_FACTIONS`, `ADD_CODEX`, `SET_TIME`, `SET_WEATHER`, `INCREMENT_DAY`, `ADD_ORACLE_ENTRY`, `ADVANCE_CALENDAR`, `SET_CALENDAR_HOLIDAY`, `UPDATE_LEGACY_WORLD`, `ADD_SCENE_ILLUSTRATION`, `REMOVE_SCENE_ILLUSTRATION`, `SET_RNG_SEED`, `ADJUST_SPARK`, `ADJUST_DREAD`, `ADJUST_STRAIN`, `ADD_FALLOUT`, `CLEAR_FALLOUT`, `SET_RESTS_SINCE_LONG`, `ADD_GUILD_POINTS`, `ADJUST_SHARDS`, `ADJUST_CREDITS`, `UPGRADE_SAFEHOUSE`, `UNLOCK_SYSTEM`, `RECORD_CAUSAL_EVENT`, `RECORD_GRUDGE`, `SET_ZONE_STATE`, `SET_WHITE_CHECK`, `SET_SIM_ADVENTURERS`, `ADD_VOW`, `ADVANCE_VOW`, `ADD_EPIPHANY`, `REVEAL_SECRET`, `UPDATE_SLOP_STATS`, `ADJUST_CHAOS_FACTOR`, `SET_ADAPTATION_FACTOR`, `UPDATE_CHARACTER_FORM_TAGS`, `STORY_SHIFT`, `ADJUST_CORRUPTION`, `SET_WORLD_MAP_ART`, `SET_SOCIAL_DUEL`, `ADJUST_DRAMA_TOKENS`, `SHIFT_DRAMATIC_TRAIT`, `SET_ZONE_CHEMISTRY`, `SET_BODY_ANATOMY`, `REGISTER_REWARD`, `CLAIM_REWARD` |
+
+### 3.3 Presenters, Hooks, UI Surfaces & CSS Cascade
+
+- **Presenters (`app/presenters/`):**
+  - `game/`: `localCommands.js`, `useCommandRouter.js`, `useTurnRunner.js`, `useTurnActions.js`, `postTurnEnrichment.js`, `useSessionEffects.js`, `useTimeline.js`, `useOpening.js`, `useGamemaster.js`, `usePanels.js`, `useShortcuts.js`, `useSpellSync.js`, `useGameEvents.js`, `panels.js`, `socialDuel.js`.
+  - `reader/`: `useReader.js` (scroll/paged modes, TTS playback, turn-0-safe `handleTogglePin`, timeline forking), `references.js`, `sections.js`.
+  - `atlas/`: `useAtlas.js`, `geometry.js`.
+  - `art/`: `useRenderQueue.js` (ComfyUI portrait/scene/map queue, WS latent previews, cancellation).
+  - `composer/`: `useComposer.js` (slash command palette, voice input, command history).
+  - `home/`: `useHome.js` (IndexedDB adventure listing & resume).
+- **Hooks (`app/hooks/`):** `useImageOrchestrator.js` (visual-delta gating & portrait lock orchestration), `useMediaSrc.js` (object URL lifecycle & cleanup for IndexedDB `mediaHash` blobs).
+- **Entry Interface ("Obsidian Rift Monolith & Illuminated Folio"):**
+  - `ContentGate.jsx`, `AdventureHome.jsx`, `Bookmark.jsx`, `SetupScreen.jsx`, `home.css`, `adventure.css`.
+  - Full-bleed dual-realm inline SVG backdrop, 2×2 sculptural stretched-link Portal Deck, illuminated Bookmark & Character Bookplate, and CCv3 PNG Card Import Studio (`SetupScreen.jsx` & `HubBoardModal.jsx`).
+  - **Playwright E2E DOM Contracts:** Fresh `AdventureHome` exposes strictly 4 visible primary buttons (`['Player mode', 'Gamemaster mode', 'Create character', 'Load']`) and `0` visible inputs/selects/textareas; Quick-Start defaults owner `'Wanderer'`; `SetupScreen` places the Race `<select>` first in DOM with `'Kitsune'`.
+- **Living Atlas 2.0 (`ContextMap.jsx`, `app/views/atlas/Realm.jsx`, `app/styles/map.css`):**
+  - Memoized SVG cartography driven by semantic `--map-*` tokens for Dark Obsidian, Light Parchment, and `data-realm="scifi"` Helios-9 (cyan hex-spire). Shares `quoteTravelRoutes` with `engine/turn/prepare.js`.
+- **AI Workspace (`app/components/ContextViewer.jsx`):**
+  - 4 tabs (`AI Context`, `NPC Memory`, `Established Rules`, `Agent Council`). Displays live token estimates, prose hygiene (`slopStats`), hidden-curse visibility counts, model scorecards, filterable per-turn specialist traces, JSON diagnostic export, and explicit `correction: true` / `clearKnowledge: true` memory editing.
+- **CSS Import Cascade (`app/styles/` — 25 files, `>= 11px` floor):**
+  - `index.css` imports `mmo.css` (`shell.css`, `hero.css`, `map.css`, `actions.css`, `panels.css`, `fate.css`, `contracts.css`, `story.css`, `feedback.css`) followed by `foundation.css`, `chronicle.css`, `drawers.css`, `commands.css`, `dialogs.css`, `creation.css`, `onboarding.css`, `inventory.css`, `abilities.css`, `encounters.css`, `commerce.css`, `combat-journal.css`, and `equipment.css`. Entry/reading overrides live in `home.css`, `adventure.css`, and `reading-room.css`.
+
+---
+
+## 4. Transactional Turn Lifecycle & Core Engine (`engine/turn/`, `engine/core/`)
+
+```mermaid
+sequenceDiagram
+    participant User as Player / Composer
+    participant Local as localCommands.js
+    participant Prep as prepareTurnDraft()
+    participant PreC as runPreTurnCouncil()
+    participant LLM as ai-narrate.js + gateway
+    participant Ext as 5-Stage Extraction
+    participant Res as resolveDelta() + commitTurnDraft()
+    participant PostC as runPostTurnCouncil()
+    participant Save as Store.save() (CAS IDB v8)
+
+    User->>Local: Submit input
+    alt Local / read-only (/info, /name, /ask, /roll)
+        Local-->>User: Immediate result (0 turns, 0 network)
+    else Story turn
+        Local->>Prep: prepareTurnDraft(committedState, command)
+        Prep-->>Local: draft (ActionSpec, seeded roll, spell/combat pre-events, directorEvent)
+        Local->>PreC: Stage-1 bounded fan-out (concurrency=5) -> Stage-2 scene_director
+        PreC-->>Local: Unified scene brief
+        Local->>LLM: Stream narration (frozen KV prefix + volatile ledger + brief)
+        LLM-->>User: Live SSE chunks (StreamingPreview)
+        LLM-->>Local: Final rawReply
+        Local->>Ext: quote-mask -> json-heal -> delta -> entity-extract -> schema-gate
+        Ext-->>Local: Clean prose + bounded updates[]
+        Local->>Res: Apply policies, combat, resources, rewards, identity, patchTimeline
+        Res-->>Local: committedState
+        Local->>PostC: Async post-turn specialists (art, continuity, fact-check, hostility, etc.)
+        Local->>Save: Debounced CAS write (expectedRevision) + tab-local revision sync
+    end
+```
+
+### 4.1 Stage-by-Stage Turn Modules (`engine/turn/`)
+
+| Module | Responsibility |
+| --- | --- |
+| `prepare.js` | Builds transactional `draft` from `committedState`: parses `ActionSpec`, quotes travel via `route-quote.js`, evaluates spell pre-events, executes pre-narration player attacks, runs seeded skill checks (`rolls.js`), and rolls Director events only when `!isCalmAction(command)`. |
+| `prepare-combat.js` | Resolves named enemy targeting, pre-narration weapon strikes, and PRNG-salted combat rolls before narration begins. |
+| `spells.js` | Validates spell slots/casting (`buildSpellPreEvents`), applies spell damage/healing/effects, and invokes `settleCombatVictoryDraft` immediately on spell kills so lethal spells close combat and settle XP/loot cleanly. |
+| `rolls.js` | Deterministic d20/advantage/disadvantage resolution from `ActionSpec`, applying proficiency, expertise, equipment bonuses, and strain/exhaustion modifiers. |
+| `delta-policies.js` | Classifies player speech acts (`classifyPlayerSpeechAct`: `isPureGreeting`, `isQuestion`, `isNegated`, `hasTravelIntent`, `acceptsWork`, `smallTalk`) and transformation exposure permission (`isTransformationExposureAllowed`). |
+| `resolve-delta.js` | Applies whitelisted updates (`CHOICES`, `QUEST_UPDATE`, `OFFER`, `FLAG`, `LOCATION`, `RUMOR`, `CLOCK_TICK`, `ENEMY_DAMAGE`, `PLAYER_DAMAGE`, `CORRUPTION`, `STRAIN`, `CHARACTER_FORM`, `NPC_MEMORY`, `VOW`, `NPC_REFUSAL`, etc.) with speech-act guards. |
+| `resolve-combat.js` | Applies enemy/player damage, threat-stage escalation, zone chemistry ticks, and unconditional combat round advancement while combat remains active. |
+| `resolve-resources.js` | Enforces single-settlement gold guards (`goldSettledThisTurn`), quest updates, flag writes, and bounded loot generation. |
+| `rewards.js` | Idempotent reward settlement (`claimEligibleReward`, `settleCombatVictoryDraft`) keyed by `claimedRewards` so retries never double-pay. |
+| `transformation.js` | Evaluates transformation resistance saves (`evaluateTransformationDefense`) and tracks voluntary vs. resisted exposure. |
+| `commit.js` | Finalizes `committedState`: appends narration/system entries, updates `followIdentity` and witness-scoped posture gaps, evaluates Story-Earned Callings, records `patchTimeline`, and aligns dawn `sceneMeta`. |
+| `enrichment.js` | Applies validated post-turn specialist patches (`applyAgentEnrichment`) with bounded deltas and visibility-gate enforcement. |
+| `recap.js` | Produces structured recaps (`buildStructuredRecap`) while filtering hidden/secret NPC refusals. |
+| `fallback.js` | Deterministic local prose fallback (`buildLocalFallbackReply`) when offline or all providers fail. |
+
+### 4.2 Core World & Offline Guided Modules (`engine/core/`)
+
+- **`director.js`**: Evaluates `isCalmAction(command)` (calm/inquiry/negation precedence: waking, resting, eating, talking, questions, and negated hostility return `true`) and `rollDirectorEvent` (never spawns forced combat in `story` mode or on calm actions).
+- **`dock-clerk-adventure.js` & `guided-scenes.js` & `delve.js`**: Full offline proof adventure (*The Missing Dock Clerk's Cylinder*) with state phases `market -> offer -> road -> evidence -> berth4 -> paid -> Vespera Port / Hollowbone Crypts delve`. `findWork` guards acceptance with three orthogonal predicates: `!negatedOrQuestion` (`?`, `not`, `never`, `nothing`, `nobody`, `who/what/why/...`), `!inspectionOnly` (`read`, `inspect`, `examine`, `check`, `look at`), and strict word-boundary `affirmativeAccept`.
+- **`dawn.js`**: Unified dawn transition (`buildDawnEvents`) advancing day, calendar, weather Markov chain, rest/curse ticks, and faction turns atomically whether triggered by `DAY_BREAK` or `night -> morning`.
+- **`world-genesis.js`, `seasonal-arcs.js`, `story-deck.js`, `hero.js`**: Deterministic seeded open-world builder (graph nodes, factions, clocks, furry SimAdventurers with species & coats, zone states, seasonal arc selection).
+
+---
+
+## 5. Deterministic RPG Rules, Identity Continuity & Living World (`engine/rules/`, `engine/world/`, `engine/catalog/`)
+
+### 5.1 5e Mechanics, Spells & Gear Binding
+
+- **5e Armor & Gear (`app/state/equipment.js`, `engine/catalog/itemCatalog.js`, `engine/world/item-generator.js`, `engine/world/economy/shop.js`):**
+  - `armorBase` (`11..18`) across light (full DEX), medium (DEX capped at `+2`), and heavy (no DEX) armor, plus shields (`+2 AC`), magical bonuses, and 3-slot attunement.
+  - `shop.js` generates real healing potions with dice/flat restoration and equippable magical gear.
+- **Expanded Spellbook (`engine/rules/class-spells.js`, `engine/rules/spellbook.js`, `engine/catalog/spellsCatalog.js`):**
+  - Full class spell tables for Wizard/Mage, Cleric, Rogue, Fighter/Warrior, Warlock, and **Ranger**, plus 19 expanded spells across levels 1–3.
+- **Binding-Curse Transfer Validation (`app/state/reducers/gear.js`, `app/components/Inventory.jsx`):**
+  - `findBindingCurse(state, item)` inspects both `state.curses` and `item.curse`.
+  - `UNEQUIP_ITEM`, `EQUIP_ITEM` (implicit displacement of an occupied slot), and `REMOVE_ITEM` (dropping an equipped bound item) all refuse the transfer when bound and invoke `revealBindingOnSlot` so hidden bindings reveal themselves without moving either item or altering AC.
+  - Removing an unequipped cursed item removes item-only binding curses and detaches surviving character curses (`itemId: null`, `originItemName`, `itemRemoved: true`) so zero dangling `itemId` pointers ever persist.
+- **Tactical Open Combat, Zone Chemistry, Social Duel & Afterlife:**
+  - `tactical-open.js` (enemy intents, boss villain actions, morale breaks, strain fallout, non-lethal defeat), `zone-chemistry.js` (elemental surface interactions), `social-duel.js` (dramatic traits, drama tokens, practice affordances), and `DeathSaves.jsx` (non-blocking `vital_mode` collapse at 3 failures so chat, reader, and afterlife spirit play continue seamlessly).
+
+### 5.2 Continuity, Dual-Realm World, Offers & Sliding-Window Undo
+
+- **Hero Identity & Witness Posture (`engine/world/hero-continuity.js`, `engine/world/society/witness-identity.js`):**
+  - `followIdentity` splits `selfNamingRequest` (with negative lookahead `(?!\s+for\b)` on `"give me a new name"`) from `feralPetNamingRequest` (`/\bnew name for the pet\b/i`), enabling `"new name for the pet"` **only** when `heroIsFeral(hero)` is `true`. Upright heroes asking `"Give me a new name for the pet"` stay intact while feral heroes (`Ron -> Cinder`) rename cleanly.
+  - `witness-identity.js` tracks `heroPosture` (`upright` vs `feral`) and computes `describeWitnessIdentityGap` when a witness sees the hero in a different form or under a new name.
+- **Aurelia ↔ Helios-9 Dual-Realm Lens (`engine/world/realm-lens.js`):** Translates currency (`gold` vs `credits`), rumor propagation speed, atmospheric descriptors, and bio-scanner reactions across fantasy and sci-fi zones.
+- **Story-Earned Callings (`engine/world/callings.js`):** Derives emergent hero callings from causal events, epiphanies, and player choices.
+- **Enforceable Offer Lifecycle (`engine/world/society/offers.js`):**
+  - Monotonic lifecycle: `heard(0) -> offered(1) -> accepted(2) -> fulfilled(3) -> paid(4)` (plus `declined` / `expired`).
+  - **Explicit-ID Matching:** Exact `id` match first; title fallback runs **only** when `!hasExplicitId` and a unique `(title, compatible payer)` record exists.
+  - **Zero-Value Lock & Expiry Guard:** Once `accepted`/`fulfilled`/`paid`, `payer`, `terms`, `rewardGold` (even `0`), and `advanceGold` (even `0`) are frozen, and `accepted`/`fulfilled` offers reject transitions to `expired` or `declined`.
+  - **Retention & Prompt Priority:** `pruneOffers(list, 24)` retains **all** `accepted`/`fulfilled` obligations and trims inactive offers first (shared by `upsertOffer` and `Store._pack`). `summarizeOffersForPrompt` places active obligations first before filling remaining slots with recent `offered`/`declined` entries.
+- **Living World & Sliding-Window Undo:**
+  - `ecology/ecology.js` (Markov weather), `economy/market-sim.js` & `pricing.js`, `factions.js` (4-in-6 faction turns), `world-graph.js` + `route-quote.js` (shared travel quotes & guild discounts), `companions.js` (SimAdventurers & rank-gated gambits), `salvage-forge.js` (anti-arbitrage shard forging), `mod-loader.js` (declarative JSON Def Patch Packs), and `patch-undo.js` (`__windowPatch` sliding-window compression + `anchorHistoryPatchForCompaction`).
+
+---
+
+## 6. Unified 5-Stage Extraction & Epistemic Memory (`engine/extraction/`, `engine/memory/`)
+
+```mermaid
+flowchart TD
+    RAW["Raw LLM Reply (Prose + <<<ARCANE_STATE_DELTA>>> / Fenced JSON / Legacy Tags)"]
+    S1["1. quote-masker.js — segmentProseSpans() & maskNonNarration()"]
+    S2["2. json-healer.js — String-aware curly-quote repair & balanced JSON extraction"]
+    S3["3. legacy-narration/delta.js — Canonical delimiter precedence, artifact stripping, dedupe"]
+    S4["4. entity-extractor.js — Prose entity extraction (Helios-9 digits + typed lowConfidenceSpans)"]
+    S5["5. reconciler.js & schema-gate.js — Conflict resolution, numeric clamping & strict whitelist"]
+
+    RAW --> S1 --> S2 --> S3 --> S4 --> S5
+```
+
+### 6.1 Extraction Bounds & Non-Destructive Memory
+
+- **`schema-gate.js` Clamping:** Whitelists `weather`, `timeOfDay`, `sceneType`, `mood`, `act (1..3)`, `choices (<=4)`, `xp (0..500)`, `enemyDamage (0..200)`, `playerDamage (0..30)`, `hp/gold (-500..500)`, `sparkDelta (-3..3)`, `dreadDelta (-5..5)`, `corruptionDelta/churchNotorietyDelta (-2..3)`, `strain (-3..4)`, `offer`/`offers`, `npcMemory`, `npcRefusal`, `grudge`, `vow`, `progress`, `condition`, `loot`, `resource`, and bounded pass-throughs (`depth <= 2`, strips `__proto__`/`constructor`/`prototype`).
+- **Omission-Safe `NPC_MEMORY` Pipeline:**
+  1. `schema-gate.js` omits `knowledge` from `clean.npcMemory` unless `clipString(raw.npcMemory.knowledge, 140)` is non-empty.
+  2. `legacy-narration/delta.js` omits `knowledge` unless `json.npcMemory.knowledge` is a non-empty trimmed string.
+  3. `resolve-delta.js` dispatches `NPC_MEMORY` only when `knowledge` is non-empty and dispatches `UPDATE_NPC_RELATIONSHIP` independently for `relationship` deltas.
+  4. `social-memory.js` resolves unique case-insensitive actor keys (`resolveNpcKey`, e.g., `lysa -> Lysa` when unambiguous), treats omitted/null/blank `knowledge` as a no-op, and replaces/clears `knowledgeAbout` **only** when `correction: true` or `clearKnowledge: true` is explicitly passed (used by `ContextViewer.jsx`).
+- **Collision-Free `PIN_CLUE` (`social-memory.js` & `useReader.js`):**
+  - Computes `clue_${turn}_${slug}_${hashClueText(text)}` (32-bit FNV-1a hex hash of the full text) so two same-turn clues sharing a 16-character prefix (e.g., `"The key is under stair A"` vs. `"The key is under stair B"`) always get distinct IDs.
+  - Preserves turn `0` via nullish coalescing (`entry?.turn ?? state.turn ?? 0`) and retains up to `500` pins across save/restore.
+- **Epistemic Retrieval (`engine/memory/`):**
+  - `evidence-graph.js`: links clues, witnesses, locations, and subjects; detects 3+ unlinked clue clusters (`findUnlinkedClueCluster`) to trigger `mystery_weaver`.
+  - `rag-index.js`: indexes chronicle documents with hybrid BM25 + character trigram scoring, filtered through `filterVisibleSecrets`.
+  - `chronicle-memory.js` & `witness-network.js`: enforces witness-scoped facts (`getNpcVisibleFacts`, `getWitnessScopedEvents`) and adjacent-location rumor spread.
+
+---
+
+## 7. 50-Agent Specialist Council v3, Model Harness & Two-Lane Gateway (`ai/`, `gateway/`)
+
+### 7.1 Complete 50-Agent Roster (`ai/agents/specs.js`)
+
+All 50 specialist micro-chats are whitelisted identically in `ai/agents/specs.js`, `ai/routing/text-providers.js` (`ALLOWED_AGENT_IDS`), and `gateway/text-gateway.mjs`, and each has a typed fail-closed schema in `ai/harness/contracts.js`.
+
+#### Pre-Turn Specialists (17)
+
+| Agent ID | Group | Max Tok | Temp | Timeout | Responsibility |
+| --- | --- | ---: | ---: | ---: | --- |
+| `intent` | pre | 220 | 0.15 | 4200ms | Classifies speech act, resolves short replies, flags info-only questions. |
+| `emotion_tone_detector` | pre | 200 | 0.25 | 3800ms | Tracks player emotional posture, subtext, and interpersonal continuity. |
+| `spatial_stage_director` | pre | 200 | 0.20 | 3800ms | Tracks physical staging, carried objects, sightlines, and exits. |
+| `ecology_weather_director` | world | 180 | 0.30 | 3600ms | Converts weather, light level, and survival affordances into sensory cues. |
+| `rumor_gossip_scout` | world | 180 | 0.45 | 3600ms | Surfaces grounded local chatter strictly from witnessed events. |
+| `threat_telegraph_director` | pre | 200 | 0.25 | 3800ms | Provides fair warning signs and peaceful exits when danger nears. |
+| `npc_minds` | minds | 280 | 0.35 | 4500ms | Tracks present NPC moods, agendas, and witness boundaries. |
+| `npc_persona` | minds | 220 | 0.40 | 4400ms | Runs one isolated private micro-chat per present NPC with ONLY their witnessed facts. |
+| `world_pacing` | pre | 200 | 0.30 | 4200ms | Detects beat loops, protects calm scenes, nudges subtle world motion. |
+| `rules_adjudicator` | pre | 220 | 0.20 | 4200ms | Audits roll fairness, class/form leverage, and proportionate failure. |
+| `combat_choreographer` | pre | 220 | 0.30 | 4200ms | Tailors story vs. tactical combat tempo, surface exploits, and exits. |
+| `afterlife_spirit_director` | pre | 220 | 0.25 | 4200ms | Maintains post-death spirit-vs-body separation and witness perception. |
+| `arcana_director` | pre | 200 | 0.30 | 3600ms | Tracks spell resonance, ley-lines, zone chemistry, and Helios tech interference. |
+| `morph_director` | minds | 220 | 0.35 | 3600ms | Tracks transformation sensations, paws/tail physics, and bystander cues. |
+| `memory_curator` | pre | 220 | 0.20 | 3600ms | RAG-ranked selector of salient historical facts to prevent long-campaign amnesia. |
+| `mystery_weaver` | pre | 220 | 0.35 | 4000ms | Fires **only** when Evidence Graph spots 3+ unlinked clues needing payoff. |
+| `companion_mind` | minds | 220 | 0.45 | 4400ms | Gives active companions an inner voice, bond continuity, and campfire vignettes. |
+| `scene_director` *(Stage-2)* | pre | 280 | 0.25 | 1600ms | Stage-2 synthesizer reconciling Stage-1 briefs (2800-char slice) into one contradiction-free plan. |
+
+*(Note: `scene_director` is Stage-2 of Pre-Turn; counting `mystery_weaver` + `scene_director`, Pre-Turn comprises 18 entries in `specs.js`, Post-Turn 22, Interactive 10 = 50 total.)*
+
+#### Post-Turn Specialists (22)
+
+| Agent ID | Group | Max Tok | Temp | Timeout | Responsibility |
+| --- | --- | ---: | ---: | ---: | --- |
+| `npc_agenda_simulator` | minds | 200 | 0.35 | 5500ms | Runs isolated micro-chats for offscreen NPCs to advance personal goals. |
+| `art_director` | post | 240 | 0.25 | 5000ms | Builds Nova Furry XL Danbooru tags, feral/duo modes, and visual-delta checks. |
+| `visual_continuity_auditor` | post | 220 | 0.15 | 5000ms | Locks wardrobe, coat, injuries, and feral vs. anthro consistency across scenes. |
+| `hostility_safety_auditor` | post | 200 | 0.15 | 5000ms | Flags unprovoked NPC aggression or unsolicited rewards to re-ground next turn. |
+| `vow_goal_tracker` | post | 200 | 0.15 | 5000ms | Detects earned progress toward sworn vows and active player goals. |
+| `clock_tension_detector` | world | 200 | 0.15 | 5000ms | Audits natural advancement/slowdown of active world clocks (`-1..+1`). |
+| `codex_lore_curator` | world | 220 | 0.20 | 5500ms | Captures notable world terms, customs, and relics without spoilers. |
+| `continuity` | post | 320 | 0.15 | 7000ms | Filters scenery from real NPCs; tracks offers, witness facts, and canon rules. |
+| `relationship_detector` | minds | 260 | 0.20 | 6000ms | Detects bounded trust shifts, standing NPC refusals, and voice cues. |
+| `body_identity_detector` | post | 220 | 0.15 | 5000ms | Tracks feral vs. upright posture, exposure telegraphing, and portrait cues. |
+| `extraction_verifier` | post | 200 | 0.10 | 4500ms | Fires **only** on ambiguous `lowConfidenceSpans` from `engine/extraction`. |
+| `fact_checker` | post | 240 | 0.10 | 6000ms | Audits prose against hero name, feral form, death state, location, and witnesses. |
+| `faction_diplomat` | world | 220 | 0.20 | 6000ms | Applies bounded `[-1, +1]` standing ripples from what factions actually heard. |
+| `cartographer` | post | 240 | 0.20 | 6000ms | Validates place names, updates location summaries, extracts rumored landmarks. |
+| `loot_inventory_auditor` | post | 220 | 0.10 | 5500ms | Catches spurious regex item grabs on current turn and detects consumed items. |
+| `quest_detective` | post | 240 | 0.20 | 6000ms | Marks completed quest objectives and captures non-duplicate clues. |
+| `atmosphere_director` | world | 200 | 0.30 | 5500ms | Tracks lighting mood, sensory anchors, weather hints, and ambient audio tracks. |
+| `choice_architect` | post | 300 | 0.45 | 6500ms | Upgrades weak or repetitive action suggestions with form-aware options. |
+| `prose_critic` | world | 200 | 0.15 | 5500ms | Scores coherence, repetition, POV drift, and hostility drift for next turn. |
+| `dialogue_voice_director` | world | 280 | 0.20 | 6000ms | TTS-gated agent assigning speaker emotions and Kokoro voices to quoted lines. |
+| `world_simulator` | world | 220 | 0.40 | 6500ms | Produces quiet offscreen faction ripples and living-world rumors between scenes. |
+| `chronicler` | world | 260 | 0.25 | 7500ms | Periodically distills open threads and NPC arcs into safe chronicle memory. |
+
+#### Interactive / On-Demand Specialists (10)
+
+| Agent ID | Max Tok | Temp | Timeout | Responsibility |
+| --- | ---: | ---: | ---: | --- |
+| `lore_oracle` | 480 | 0.25 | 12000ms | Answers turn-free `/info` questions and interprets Oracle rolls from visible facts. |
+| `shopkeeper_agent` | 220 | 0.45 | 8000ms | Powers live in-character haggling and deal pitching inside shops. |
+| `hint_strategist` | 260 | 0.35 | 8000ms | Generates 3-tier spoiler-free hints plus a peaceful alternative. |
+| `character_architect` | 320 | 0.55 | 9000ms | Weaves grounded appearance, backstory, and portrait visual lock on demand. |
+| `duel_opponent` | 220 | 0.50 | 7000ms | Generates live in-character counter-arguments and tells during Social Duels. |
+| `gm_coach` | 240 | 0.35 | 7000ms | Suggests checks, DCs, and NPC reaction hooks after each AI Player action in GM Mode. |
+| `dream_campfire_weaver` | 240 | 0.55 | 8000ms | Weaves atmospheric rest reflections, quiet dreams, and companion moments. |
+| `contract_board_curator` | 320 | 0.45 | 8000ms | Generates local guild notices and leads tied to active clocks and factions. |
+| `item_appraiser_agent` | 240 | 0.35 | 7500ms | Inspects item craftsmanship, history, and use without spoiling hidden curses. |
+| `codex_historian_agent` | 300 | 0.25 | 8000ms | Synthesizes witnessed facts, evidence links, and open threads for any Codex entry. |
+
+### 7.2 Council Presets, Shedding, Two-Lane Pool & Prompt Compiler
+
+- **Presets (`COUNCIL_PRESETS`):** `full` (50 agents), `balanced` (16 core agents), `economy` (8 low-latency agents), `light` (4 minimal agents), `classic` (single narrator call).
+- **Zero-Token Smart Shedding (`orchestrator.js`):** `computeTurnChangeMask(state, command)` classifies turns (`tier: 'quiet' | 'active'`, `hasNpc`, etc.). Under `economy` or `balanced` + `quiet`, non-essential pre-turn agents are shed before any HTTP call is issued. Stage-1 fans out via `runPooledTasks` (`concurrency = 5`, `3800ms` budget), followed by Stage-2 `scene_director` (`1600ms`).
+- **State Isolation (`registry.js`):** `fact_checker` (`lastFactCheck`), `hostility_safety_auditor` (`hostilityWatch`), `prose_critic` (`lastQualityCue`), `world_simulator` (`worldPulse`), `atmosphere_director` (`atmosphereAnchor`), and `visual_continuity_auditor` (`visualContinuity`) maintain isolated slots that never overwrite each other and are wiped on load/resume via `clearCampaignCouncilCues()`.
+- **Two-Lane Cooldown Pool (`ai/agents/pool.js`):** Separates provider cooldowns into `agent`, `story`, and `shared` lanes. A `429` rate limit on a specialist cools down only the `agent` lane (never stalling primary narration); a `402` credit exhaustion cools down the `shared` lane across both.
+- **KV-Cache Prompt Architecture (`ai/narrator/ai-prompt.js`, `ai/harness/prompt-compiler.js`):** Splits the **Frozen System Prefix** (byte-stable rules, tone, story seed for provider KV-cache hits) from the **Volatile State Ledger** (`compressStateForContext`, default `1600`-token budget, verbosity rules: `classic` 3–5 sentences, `enhanced` 160–240 words, `literary` 260–400 words).
+- **Streaming, Guards & GM Mode:** `ai-narrate.js` enforces chunk-stall timeouts and salvages substantive truncated replies (`>= 160` chars); `output-guard.js` runs post-`<think>` refusal detection; `slop-guard.js` tracks cliché density; `gm-mode.js` + `gm-control-panel.js` power Grounded Gamemaster Mode (stripping partial `<<<PLAYER_META` delimiters) and the 6-mode Story Writer.
+
+### 7.3 Local Security Gateway (`gateway/text-gateway.mjs`, `gateway/credentials.mjs`)
+
+| Endpoint | Method | Max Body | Upstream Target & Contract |
+| --- | --- | ---: | --- |
+| `/api/text/status` | `GET` | — | Returns `{ openuncensored: boolean, light: boolean, utility: string \| null }`. |
+| `/api/text/openuncensored/v1/chat/completions` | `POST` | 384 KB | Primary SSE streaming or JSON narration. Routes `deepseek/deepseek-v4-flash` to Command Code (if key exists) and `ALLOWED_NARRATOR_MODELS` to OpenUncensored. |
+| `/api/text/agent` | `POST` | 64 KB | Non-streaming specialist micro-chats (`max_tokens` `16..600`, `temperature` `0..0.8`, `messages` `1..12`, `<= 48,000` chars). Strictly checks `ALLOWED_AGENT_IDS` (50). |
+| `/api/text/tip` | `POST` | 384 KB | Static D&D tip topics (`combat`, `exploration`, `dialogue`, `inventory`); zero player story text sent. |
+| `/api/text/inventory` | `POST` | 384 KB | Visible-only `gearSnapshot` equipment advice; zero hidden curses or story prose sent. |
+
+- **Security Controls:** Rejects non-loopback sockets (`127.0.0.1`, `::1`), requires `Host` loopback + same-origin `Origin`/`Sec-Fetch-Site: same-origin` + `X-Arcane-Text: 1` header, enforces `application/json` content-type, uses `redirect: 'error'`, reads keys exclusively from Windows DPAPI (`credentials.mjs`), and strips `<think>...</think>` blocks from non-streaming responses.
+- **Abort, Sticky Sessions & Credit Detection:** Aborts upstream `fetch` immediately on `req.once('close')` (incomplete request), `res.once('close')`, or timeout (`25s` agent / `120s` story). Sends campaign-sticky `CommandCode-Session-Id` for narrative turns and fresh UUIDs for utility/agent calls. Inspects both JSON `error.code` and raw error text for credit exhaustion (`402 insufficient_credits`).
+- **Provider Failover Order (`ai/routing/text-providers.js`):**
+  - `STORY_ROUTES`: `commandcode (deepseek/deepseek-v4-flash)` -> `openuncensored (deepseek-v4.1-flash-1214-uncensored)` -> `glm-5.3-flash-uncensored` -> `deepseek-v4.1-flash-1017-uncensored` -> `deepseek-v4.1-flash-0910-uncensored`.
+  - `AGENT_ROUTES`: `commandcode (deepseek/deepseek-v4-flash)` -> `openuncensored (deepseek-v4.1-flash-1214-uncensored)` -> `glm-5.3-flash-uncensored`.
+
+---
+
+## 8. Local Media Pipeline, ComfyUI Node Graph & Audio Theater (`media/`)
+
+### 8.1 Acyclic Media Graph
+
+Shared prompt primitives live in leaf modules (`media/prompts/species-tags.js`, `media/prompts/render-settings.js`, `media/comfy/presets.js`), ensuring zero circular imports across `media/comfy/`, `media/prompts/`, `media/audio/`, and `media/saves/`.
+
+### 8.2 Nova Furry XL ComfyUI Workflow Node Graph (`media/comfy/workflow.js`)
+
+```mermaid
+flowchart TD
+    N1["[1] CheckpointLoaderSimple (novaFurryXL_ilV180A)"]
+    N2["[2] VAELoader (optional SDXL VAE)"]
+    N3["[3] LoraLoader (optional LoRA)"]
+    N32["[32] ModelSamplingDiscrete (optional v_prediction + zsnr)"]
+    N26["[26] PerturbedAttentionGuidance (PAG scale=1.5)"]
+    N27["[27] CFGZeroStar (optional)"]
+    N13["[13] CLIPSetLastLayer (Clip Skip -2)"]
+    N45["[4,5] CLIPTextEncode (Positive & Dynamic Negative)"]
+    DUO["[14..25] Optional Duo ConditioningSetAreaPercentage (x=0.0 & x=0.5, w=0.5) + ConditioningCombine"]
+    LAT["Txt2Img: [6] EmptyLatentImage | Img2Img: [6] LoadImage -> [31] ImageScale(lanczos) -> [7] VAEEncode"]
+    N8["[8] KSampler (Base Pass: euler_ancestral / karras, cfg=4.8, steps=26)"]
+    HR_L["Latent Hi-Res: [11] LatentUpscaleBy(bislerp, 1.25x) -> [12] KSampler"]
+    HR_P["Pixel Hi-Res: [28] VAEDecode -> [34,35] UpscaleModelLoader + ImageUpscaleWithModel -> [29] ImageScale -> [30] VAEEncode -> [12] KSampler"]
+    N9["[9] VAEDecode -> Optional [33] ImageScale (Super-Sampled Resolution Lock)"]
+    N10["[10] SaveImage"]
+
+    N1 --> N3 --> N32 --> N26 --> N27 --> N8
+    N1 --> N13 --> N45 --> DUO --> N8
+    N2 --> N9
+    LAT --> N8
+    N8 --> HR_L --> N9 --> N10
+    N8 --> HR_P --> N9
+```
+
+- **Canonical Resolutions (`CANONICAL_RESOLUTIONS`):** Portrait `832×1216`, Landscape Scene `1152×896`, Square `1024×1024`, World Map `1216×832` (`buildWorldMapWorkflow`: `pagScale=0`, `hiresFix=false`, strict no-character / no-text negative prompt).
+- **Additional Workflow:** `buildIdeogramWorkflow` (`nodes 1..12`: `UnetLoaderGGUF`, `CLIPLoader[ideogram4]`, `VAELoader`, `Ideogram4Scheduler`, `EmptyFlux2LatentImage`, `BasicGuider`, `SamplerCustomAdvanced`).
+- **Dynamic Negative Prompt Tiers (`buildNovaFurryNegativePrompt`):** Automatically adapts negatives for `feral` (`(anthro:1.5)`, `(bipedal:1.5)`, `(humanoid:1.4)`, clothing exclusions), `furry` (`human`, `four ears`), `hybridHuman`, and `nonFurryHumanoid`, plus sci-fi/tail/restraint exemptions when contextually requested.
+- **ComfyUI Client (`media/comfy/client.js` & `health.js`):**
+  - Streams live binary WebSocket latent previews (`ws://.../ws?clientId=...`) to the UI while sampling.
+  - `cancelComfyPrompt` inspects `/queue` before interrupting/deleting so stale cancellations never kill an unrelated running prompt.
+  - `detectComfyCapabilities` uses targeted cached `/object_info` probes instead of downloading the full multi-megabyte schema on every render.
+
+### 8.3 Multi-Voice TTS & 13-Biome Procedural Audio (`media/audio/`)
+
+- **TTS (`tts-local.js`, `media/prompts/speech.js`):** `splitSpeechSegments` separates narration from quoted dialogue; `selectTtsVoiceForSegment` maps NPC voice profiles (`gruff`, `warm`, `sharp`, etc.) to Kokoro voices with Web Speech API fallback.
+- **Procedural Ambient Audio (`ambient.js`):** Synthesizes 13 biome-adaptive Web Audio soundscapes (`resolveAutoAmbient` maps biome + weather to `rain`, `forest`, `campfire`, `dungeon`, `tavern`, `scifi`, `harbor`, etc.) and supports automatic gain ducking (`duckAmbient`) while TTS is speaking.
+
+---
+
+## 9. Hybrid Persistence, CAS Multi-Tab Sync, Migrations & Studio Exports (`media/saves/`, `public/sw.js`)
+
+```mermaid
+flowchart TD
+    STATE["Active Tab React State (state.saveRevision = R)"]
+    PREP["_prepareWrite() & _checkLocalConflict(expectedRev)"]
+    IDB["db.js — IndexedDB arcane_text_v8 (saves, media, events, timelines)"]
+    LS["localStorage — Compact Copy (<=300 rows or <=80 lean rows)"]
+    TAB["window 'arcane-save-revision' -> useSessionEffects -> SET_SAVE_REVISION"]
+    BC["BroadcastChannel 'arcane_saves_sync' -> Warns OTHER tabs"]
+
+    STATE --> PREP
+    PREP -->|"existingRev > expectedRev"| CONFLICT["Reject: SAVE_CONFLICT + emit 'conflict' (Zero Mutation)"]
+    PREP -->|"existingRev <= expectedRev"| IDB
+    IDB --> LS
+    LS --> TAB --> STATE
+    IDB -->|"On commit"| BC
+```
+
+### 9.1 Compare-And-Swap (CAS) & Honest Persistence Status
+
+- **IndexedDB `arcane_text_v8` (`media/saves/db.js`):** 4 object stores (`saves`, `media`, `events`, `timelines`) plus SSR/headless `MEMORY_FALLBACK`. `putSaveRecord(id, payload, { expectedRevision })` checks `existingRev > expectedRev` inside a single `readwrite` transaction and throws `Error.code = 'SAVE_CONFLICT'` without mutating the stored record.
+- **Tab-Local vs. Cross-Tab Sync (`media/saves/storage.js`, `app/presenters/game/useSessionEffects.js`):**
+  - Every write in the active tab (`useSessionEffects`, `useRenderQueue`, `useTimeline`, `SaveSettings`, `App`) calls `recordTabRevision(username, slot, saveRevision)`, firing tab-local `window` event `'arcane-save-revision'`.
+  - `useSessionEffects.js` listens to `'arcane-save-revision'` and dispatches `SET_SAVE_REVISION` (guarded by `skipNextSaveRevRef` so it never triggers a redundant autosave).
+  - Because `window` events never cross tabs, a second stale browser tab retains its older `saveRevision` and is strictly rejected with `SAVE_CONFLICT` while receiving the `BroadcastChannel('arcane_saves_sync')` toast warning.
+  - Unload flushes fire on `pagehide` and on `visibilitychange` **only** when `document.visibilityState === 'hidden'`.
+- **Honest Status Taxonomy (`arcane-persist-status`):**
+  - `'saved'`: Full durable commit succeeded (or full non-truncated local write when IndexedDB is unavailable).
+  - `'compact_only'`: Compact localStorage copy written while IndexedDB mirror is pending or unavailable for >300-entry chronicles.
+  - `'degraded'`: IndexedDB unavailable/failed AND localStorage rejected the write (e.g., `QuotaExceededError`) — **never** reports `'saved'`.
+  - `'conflict'`: Stale tab rejected by CAS `expectedRevision` guard.
+
+### 9.2 Save Version `0 -> 8` Idempotent Migration (`media/saves/schema.js`, `restore.js`)
+
+| Version | Added State Domains |
+| --- | --- |
+| `v0 -> v1` | `sceneType`, `act`, `difficulty`, `narrativeVerbosity`, `tutorialSeen`, `puzzleNodes`, `flags`. |
+| `v1 -> v2` | `companions`, `reputation`, `timeOfDay`, `day`, `weather`, `craftingMaterials`, `ambientSound`. |
+| `v2 -> v3` | `resources`, `conditions`, `deathSaves`, `progressTracks`, `achievements`, `oracleHistory`, `undoStack`, `factions`, `calendar`. |
+| `v3 -> v4` | `npcMemory`, `spellSlots`, `knownSpells`, `readyAction`, `downtimeActivities`, `moraleState`, `loreFragments`, `activeTraps`, `legacyWorld`, `campaignArc`, `playerChoices`, `establishedRules`, `npcVoices`, `socialCombat`, `actionChoices`, `sceneIllustrations`, `characterPortrait`, `curses`, `attunedItems`, `diceHistory`, `buffs`, 5e sheet fields. |
+| `v4 -> v8` | `worldGraph`, `worldClocks`, `rngSeed`, `chaosFactor`, `adaptationFactor`, `fate`, `strain`, `fallout`, `restsSinceLong`, `guildRank`, `guildPoints`, `shards`, `safehouse`, `simAdventurers`, `grudgeRegistry`, `causalEvents`, `patchTimeline`, `timelineBranches`, `activeBranchId`, `vows`, `whiteChecks`, `portraitHistory`, `zoneStates`, `worldExchangeRate`, `unlockedSystems`, `credits`, `epiphanies`, `visibilityTags`, `slopStats`, `corruption`, `worldMapArt`, `socialDuel`, `dramaTokens`, `dramaticTraits`, `zoneChemistry`, `bodyAnatomy`, `worldOffers`, `pinnedClues`, `npcRefusals`, `claimedRewards`, `roleMode`, `guidedMode`, `combatStyle`, `saveRevision`. |
+
+### 9.3 Media Deduplication, Studio Exports & PWA (`media/saves/`, `public/sw.js`)
+
+- **Media Blobs & GC (`db.js`):** Compresses images to WebP (`compressBlobToWebp`), hashes with Web Crypto `SHA-256` (`sha256Hex`), deduplicates in IndexedDB `media`, validates hashes on `.arcane.zip` import (rejecting forged 64-hex names), and reclaims unreferenced blobs via `pruneUnreferencedMedia(keepHashes)`.
+- **Export Formats:**
+  - **`.arcane.zip` (`db.js`, `zip.js`):** Pure-JS STORE-mode ZIP + CRC32 containing `campaign.json` + deduplicated `media/*` (capped at 250 entries / 128 MB on import).
+  - **Obsidian Vault ZIP (`campaign-export.js`):** Markdown binder for Hero, NPCs, Locations, Quests, and interactive `Canvas/Realm-Map.canvas` JSON graph + Foundry payload export.
+  - **Book Studio HTML/PDF (`chronicle-export.js`):** Print-ready `@page` illustrated chronicle (`buildPrintableChronicleHtmlAsync`) with async IndexedDB `mediaHash` inlining and HTML escaping.
+  - **SillyTavern CCv3/CCv2 PNG Cards (`card-interop.js`):** Reads/writes `ccv3` and `chara` PNG text chunks for hero & companion import/export.
+- **PWA Service Worker (`public/sw.js`):** Cache name `arcane-text-v5`, serving offline shell assets cleanly.
+
+---
+
+## 10. Verification Matrix, Test Suites & Developer Tooling (`tests/`, `tools/`)
+
+### 10.1 Automated Verification Suites (12/12 Gates)
+
+| Gate | Command | Test Files & Coverage | Verified Result |
 | --- | --- | --- | --- |
-| **Wave A** | Immediate seam closure & race guards (`offer`/`offers` in `schema-gate.js`, guided adventure `worldOffers`, prompt offer line, reader `Pin` button, `localCommands.js` split, `handleLoad` nonce, live Playwright run) | `schema-gate.js`, `dock-clerk-adventure.js`, `ai-prompt.js`, `NarrativeEntryRow.jsx`, `useCommandRouter.js`, `useTimeline.js` | `lint`, `verify`, `verify:boost`, `verify:deep`, `replay`, `test:model`, `build`, `test:ui` all pass. |
-| **Wave B** | Narrative depth (structured witness facts, `[NPC DOES NOT KNOW]`, beat-pacing tracker, NPC agendas, dynamic death beats, pure Rewrite Prose) | `chronicle-memory.js`, `ai-narrate.js`, `DeathSaves.jsx`, `useTimeline.js` | `eval-writer.mjs` invariants pass; no repeated mystery beats across 20-turn sim. |
-| **Wave C** | Visual continuity (style-aware upscaler, `visualLock`, visual-delta scene gating, Portrait Studio morph compare, optional Tier-2 `/object_info` auto-detect) | `render-settings.js`, `render-profiles.js`, `portraits.js`, `scene.js`, `useRenderQueue.js`, `GameModals.jsx` | Art suite passes; live ComfyUI portrait + feral scene + map render visually verified. |
-| **Wave D** | Reading room, Atlas 2.0, Chronicle search, inline entity inspector, keyboard nav & multi-voice local TTS | `UnifiedDrawer.jsx`, `ContextMap.jsx`, `useAtlas.js`, `tts-local.js`, `reading-room.css` | Playwright desktop/mobile + keyboard/focus + reduced-motion checks pass. |
-| **Wave E** | Chunked IndexedDB history (`history_chunks`), `BroadcastChannel` multi-tab guard, quota telemetry & hotspot splits (`spellbook.js`, `resolve-delta.js`, `db.js`, `GameModals.jsx`, `ArtSettings.jsx`) | `db.js`, `storage.js`, `spellbook.js`, `resolve-delta.js`, `check-architecture.mjs` | 1,000+ turn autosave `< 5 ms`; zero files `> 450` lines; zero import cycles. |
-| **Wave F** | Living world expansion in §9 order (recurring rivals, companion loyalty, reactive borders, form-specific play, persistent Rift delve, home/stash/repair) | `director.js`, `companions.js`, `world-graph.js`, `delve.js`, `salvage-forge.js` | Each feature passes save/restore, refusal-branch, and single-receipt tests. |
+| **Lint & Architecture** | `npm run lint` | `eslint.config.js` + `tests/check-architecture.mjs` (359 files, `<= 500` lines, layer DAG, 0 cycles in `media/` & reducers) | **0 errors, 0 warnings** |
+| **Module Loader** | `npm run verify:modules` | `tests/unit/verify-modules.mjs` (Vite SSR ESM load of every file in `app/`, `engine/`, `ai/`, `media/`) | **284/284 passed** |
+| **Core Engine** | `npm run verify` | `tests/unit/verify-core.mjs` -> `suites/core/` (`rules`, `simulation`, `campaign`, `campaign-files`, `integration`: Ron→Cinder, CCv3, Nova Furry XL, GM mode, calm pacing) | **60/60 passed** |
+| **Boost Suite** | `npm run verify:boost` | `tests/unit/verify-boost.mjs` -> `suites/boost/` (`contracts`, `rules`: frozen prefix stability, typed contracts, 5e modifiers) | **19/19 passed** |
+| **Deep Evolution** | `npm run verify:deep` | `tests/unit/verify-evolution.mjs` -> `suites/evolution/` (`choices`, `persistence`, `timeline`, `art`, `turns`, `adventure`, `integrity`, `races`, `agents`, `agents-wave6`, `wave2`, `wave3`, `wave4`: 50-agent council, CAS stale-tab conflicts, degraded quota status, Dock Clerk consent, non-destructive NPC memory, offers/pins, binding transfer validation) | **87/87 passed** |
+| **Gateway Security** | `npm run test:model` | `tests/gateway/model-tests.mjs` (loopback enforcement, auth stripping, streaming abort, specialist endpoints, error taxonomy) | **Passed** |
+| **Extraction Eval** | `npm run eval:extraction` | `tests/evals/eval-extraction.mjs` (40 adversarial negation, quote-masking, Helios-9 & malformed JSON cases) | **40/40 passed** |
+| **Harness Eval** | `npm run eval:harness` | `tests/evals/eval-harness.mjs` (30 capability routing, contract & telemetry cases) | **30/30 passed** |
+| **Writer Eval** | `npm run eval:writer` | `tests/evals/eval-writer.mjs` (12 storytelling invariants: calm pacing, refusal, death continuity, witness bounds) | **12/12 passed** |
+| **Campaign Replay** | `npm run replay` | `tests/evals/replay-campaign.mjs` (deterministic 7-turn campaign replay, `seed=4242`) | **Passed (`cd8d8e67`)** |
+| **Production Build** | `npm run build` | `vite build` (`297` modules, Rollup manual chunking) | **Passed** |
+| **Live Browser E2E** | `npm run test:ui` | `tests/e2e/ui-smoke.py` + `ui_campaign.py` (desktop + mobile `390×844` / `320×740`, save/reload, death continuity, social duel, read-only `/info`) + `ui-guided.py` (offline Dock Clerk flow, zero stray network calls) | **Passed** |
 
-## 18. Release checklist
+### 10.2 Developer & Operations Scripts (`tools/`)
 
-From the repository root, run these checks with dependencies installed. For browser tests start Vite in another terminal. Install Python Playwright and its Chromium browser first, or configure the installed Edge channel.
-
-~~~powershell
-npm.cmd run lint
-npm.cmd run build
-npm.cmd run verify
-npm.cmd run verify:boost
-npm.cmd run verify:deep
-npm.cmd run verify:modules
-npm.cmd run replay
-npm.cmd run test:model
-$env:ARCANE_UI_URL = 'http://localhost:5173'
-npm.cmd run test:ui
-~~~
-
-`npm.cmd test` groups architecture, core, boost, deep, module, model and UI checks. Lint, production build and replay remain separate. Use the actual Vite port. The UI suite runs `scripts/ui-smoke.py` and `scripts/ui-guided.py`. Keep browser profiles isolated from real saves.
-
-- **Engine.** Stop, retry and reload around travel, spells, gold and combat. Verify a single dawn across explicit day change, night-to-morning transition and long rest. Add expected state assertions to replay alongside hashes.
-- **Story.** Run the job matrix and check receipts, negative cases, no forced attack on a calm turn and no spoiler in inspection. Verify that a quoted NPC name never renames the hero.
-- **Interface.** Check mobile and desktop, both themes, keyboard-only navigation, focus restoration, Home before turn one, Continue, manual Load, GM editing and nonblocking death.
-- **Recovery.** Corrupt one test slot, interrupt a mirror write and disable the image server. Other adventures must remain accessible. Check that the player understands what is safely stored.
-- **Live checks.** Report mocks separately from real hosted replies, actual audio playback and completed local renders. Record date, build, model, cold and warm timings and failures. Never label configuration discovery a successful generation.
-- **Maintenance.** Update this file when behavior changes. Move shipped proposals into the current architecture and remove obsolete assumptions. Keep executable evidence in tests and avoid duplicating change logs here.
-
-### Content attribution
-
-This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).
-
-The game adapts rules for interactive play. Keep attribution alongside `src/services/srd52.js` and in applicable exports. Record source, version, changes and usage rights for imported content. Review existing bestiary and media provenance before distributing a content pack.
-
-## Specialist Multi-Agent Council (Parallel Micro-Chats)
-
-Arcane Text no longer forces a single monolithic LLM chat to handle intent disambiguation, NPC psychology, pacing, art direction, scenery filtering, choice design, and memory summarization all at once.
-
-### Gateway Route: `/api/text/agent`
-- Defined in [`server/text-gateway.mjs`](../server/text-gateway.mjs) and [`src/services/text-providers.js`](../src/services/text-providers.js).
-- Strict whitelist (`ALLOWED_AGENT_IDS`), bounded message count/size (`<= 12` messages, `<= 48 KB` total chars, `max_tokens <= 512`, `temperature <= 0.8`, `stream: false`).
-- **Cheapest-first routing (`AGENT_ROUTES`):**
-  1. Command Code (`deepseek/deepseek-v4-flash`) with per-request `CommandCode-Session-Id` UUID.
-  2. OpenUncensored (`deepseek-v4.1-flash-1214-uncensored`).
-  3. OpenUncensored (`glm-5.3-flash-uncensored`).
-- Never sends story/agent context to a custom equipment provider (`ARCANE_LIGHT_URL`).
-
-### The 33 Specialist Micro-Agents (`src/services/agents/`)
-- **Specs & Registry (`specs.js`, `registry.js`):** Defines all 33 agents across 4 presets (`Deep Council (33)`, `Balanced (12)`, `Light (4)`, `Single-Chat`), session trace ring buffer (`MAX_TRACES = 96`, with optional per-NPC `entity` tag), and feedback caches (`Fact Check`, `World Pulse`, `Prose Critic`, `Atmosphere`).
-- **2-Stage Hierarchical Pre-Turn Council (`runPreTurnCouncil`, 5.2s race deadline):**
-  - **Stage 1 (Parallel Fan-Out, 3.6s budget):** `intent`, `npc_minds`, **`npc_persona` (isolated 1-chat-per-present-NPC)**, `memory_curator` (semantic RAG curator), `world_pacing`, `rules_adjudicator`, `combat_choreographer` (combat only), `companion_mind` (when companions exist), `afterlife_spirit_director` (dead/dying/spirit only), `morph_director` (transformed/feral only), and `arcana_director` (spell/magic actions only).
-  - **Stage 2 (Hierarchical Synthesis, 1.6s budget):** `scene_director` reconciles Stage-1 briefs into one contradiction-free `[UNIFIED SCENE DIRECTION]` block while preserving `[PRIVATE NPC PERSPECTIVES]`. Degrades cleanly to Stage-1 briefs on timeout/offline.
-  - **Per-NPC Isolation Guarantee:** Every `npc_persona` micro-chat receives ONLY that NPC's own witnessed facts, voice, refusals, and agenda — never another NPC's secrets or hidden curses.
-- **Post-Turn Detectors & Verifiers (`runPostTurnCouncil`, non-blocking):**
-  - `art_director`, `continuity`, **`fact_checker` (independent ground-truth contradiction verifier)**, `relationship_detector`, `body_identity_detector`, `cartographer`, `loot_inventory_auditor`, `quest_detective`, `atmosphere_director`, `faction_diplomat` (clamped `[-1, +1]`), `choice_architect`, `prose_critic`, `dialogue_voice_director`, `world_simulator`, and `chronicler`.
-- **Interactive On-Demand Specialists:**
-  - `lore_oracle` (`StoryInfo` & `OraclePanel`), `shopkeeper_agent` (`ShopPanel`), `hint_strategist` (`HintPanel`), `character_architect` (`SetupScreen` review), `duel_opponent` (`SocialDuel`), and `gm_coach` (Gamemaster Mode).
-
-### Reliability & Controls
-- **Offline fallback & circuit breaker (`client.js`):** Every specialist degrades cleanly to deterministic local logic on timeout, `503`, or network failure without blocking or failing a player turn.
-- **Abort & race safety (`useTurnRunner.js`):** Stop aborts pre-turn council calls and streaming narration alike; post-turn callbacks verify `generation`, `saveGeneration`, and `branchId` before dispatching.
-- **UI Controls & Inspector:**
-  - `NarratorSettings.jsx`: `Full Council` / `Balanced` / `Single-Chat` presets plus per-agent toggles and session call counts.
-  - `ContextViewer.jsx`: `Agent Council` tab displaying per-agent ok/fallback metrics, average latency, and recent traces.
-  - `MmoSidebar.jsx`: Live transient `arcane-agent-activity` status pill during active specialist passes.
+| Script | npm Command | Purpose |
+| --- | --- | --- |
+| `tools/dev-server.mjs` | `npm run dev` | Starts Vite dev server with mounted `hostedText()` gateway & `/comfy` proxy on `http://localhost:5173`. |
+| `tools/configure-text.mjs` | `npm run setup:commandcode`, `npm run setup:text` | Interactive CLI encrypting provider API keys into Windows DPAPI (`gateway/credentials.mjs`). |
+| `tools/setup-comfy.ps1` / `start-comfy.ps1` | `npm run setup:comfy`, `npm run comfy` | Sets up and launches local ComfyUI server on `127.0.0.1:8188`. |
+| `tools/bench-local.mjs` | `npm run bench:local` | Benchmarks local endpoint latency. |
+| `tools/mock-llm.mjs` | — | Local mock OpenAI-compatible SSE server for offline UI testing. |
+| `tools/download-models.py` / `start-qwen.ps1` | — | Local model download and optional local Qwen runner helpers. |

@@ -8,6 +8,9 @@ import { runIntegrity } from './suites/evolution/integrity.mjs';
 import { runRaces } from './suites/evolution/races.mjs';
 import { runAgents } from './suites/evolution/agents.mjs';
 import { runAgentsWave6 } from './suites/evolution/agents-wave6.mjs';
+import { runWave2 } from './suites/evolution/wave2.mjs';
+import { runWave3 } from './suites/evolution/wave3.mjs';
+import { runWave4 } from './suites/evolution/wave4.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
@@ -66,7 +69,8 @@ const { getMonster } = await server.ssrLoadModule('/engine/world/systems.js');
 const { createZoneChemistryState, applyZoneChemistry, tickZoneChemistry, summarizeZoneChemistry } = await server.ssrLoadModule('/engine/rules/zone-chemistry.js');
 const { createAnatomyGraph, applyAnatomyMutation, computeAveragedLimbAc, compileAnatomyBooruTags } = await server.ssrLoadModule('/engine/world/anatomy-graph.js');
 const { createSocialDuel, resolveSocialExchange, getSignatureTraits, getPracticeAffordances } = await server.ssrLoadModule('/engine/rules/social-duel.js');
-const { buildActionSpec, interpretFreeTextIntent } = await server.ssrLoadModule('/engine/world/action-spec.js');
+const { interpretFreeTextIntent } = await server.ssrLoadModule('/engine/world/action-spec.js');
+const { followIdentity, restoreIdentity } = await server.ssrLoadModule('/engine/world/hero-continuity.js');
 const { prepareTurnDraft, commitTurnDraft, claimEligibleReward, buildStructuredRecap, buildSpellPreEvents, buildLocalFallbackReply } = await server.ssrLoadModule('/engine/core/turn-engine.js');
 const { buildDawnEvents } = await server.ssrLoadModule('/engine/core/dawn.js');
 const { evaluateTransformationDefense } = await server.ssrLoadModule('/engine/turn/transformation.js');
@@ -167,6 +171,26 @@ const {
   resetModeOverrides,
 } = await server.ssrLoadModule('/media/comfy/render-profiles.js');
 const { castSpell, canCastSpell } = await server.ssrLoadModule('/engine/rules/spellbook.js');
+const { heroPosture, snapshotHeroIdentity, describeWitnessIdentityGap } = await server.ssrLoadModule('/engine/world/society/witness-identity.js');
+const { translateRealmContext } = await server.ssrLoadModule('/engine/world/realm-lens.js');
+const { computeTurnChangeMask } = await server.ssrLoadModule('/ai/agents/shared.js');
+const { buildObsidianCanvasJson, exportMarkdownBinderZip } = await server.ssrLoadModule('/media/saves/campaign-export.js');
+const { parseZipArchive } = await server.ssrLoadModule('/media/saves/zip.js');
+const { buildPurchasedItem } = await server.ssrLoadModule('/engine/world/economy/shop.js');
+const { extractProseEntities } = await server.ssrLoadModule('/engine/extraction/entity-extractor.js');
+const { detectComfyCapabilities } = await server.ssrLoadModule('/media/comfy/comfyui.js');
+const { getSpellsForClass } = await server.ssrLoadModule('/engine/rules/class-spells.js');
+const { getSpell } = await server.ssrLoadModule('/engine/rules/spellbook.js');
+const { evaluateNarrativeCallings } = await server.ssrLoadModule('/engine/world/callings.js');
+const { pruneUnreferencedMedia } = await server.ssrLoadModule('/media/saves/db.js');
+const { buildPrintableChronicleHtmlAsync } = await server.ssrLoadModule('/media/saves/chronicle-export.js');
+const { duckAmbient } = await server.ssrLoadModule('/media/audio/ambient.js');
+const { clearCampaignCouncilCues } = await server.ssrLoadModule('/ai/agents/registry.js');
+const { isCalmAction } = await server.ssrLoadModule('/engine/core/director.js');
+const { patchByteSize } = await server.ssrLoadModule('/engine/rules/patch-undo.js');
+const { generateItem } = await server.ssrLoadModule('/engine/world/item-generator.js');
+const { armorClassWithEquipment } = await server.ssrLoadModule('/app/state/equipment.js');
+const { quoteTravelRoutes } = await server.ssrLoadModule('/engine/world/route-quote.js');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const rng = createSeededRng(90210);
@@ -307,6 +331,30 @@ await runAgentsWave6({
   buildCodexLorePatch, buildOffscreenAgendaPatch,
   runDreamCampfireWeaver, runContractBoardCurator, runItemAppraiserAgent, runCodexHistorianAgent,
   runSpecialistAgent, requestStory, resetProviderCooldowns, generateSceneImagePrompt,
+});
+await runWave2({
+  test, assert, base, prepareTurnDraft, commitTurnDraft,
+  heroPosture, snapshotHeroIdentity, describeWitnessIdentityGap,
+  translateRealmContext, computeTurnChangeMask,
+  resetAgentCircuitBreaker, setAgentCouncilPrefs, runPreTurnCouncil,
+  buildObsidianCanvasJson, exportMarkdownBinderZip, parseZipArchive,
+  buildPrintableChronicleHtml, buildPurchasedItem, buildSpellPreEvents, castSpell, canCastSpell,
+});
+await runWave3({
+  test, assert, base, buildStructuredRecap, isCalmAction,
+  markProviderCooldown, isProviderCoolingDown, resetProviderCooldowns,
+  extractProseEntities, buildNovaFurryWorkflow, detectComfyCapabilities,
+  computeStatePatch, applyStatePatch, patchByteSize,
+  getSpellsForClass, getSpell, evaluateNarrativeCallings,
+  storeMediaBlob, pruneUnreferencedMedia, buildPrintableChronicleHtmlAsync,
+  resolveAutoAmbient, duckAmbient, clearCampaignCouncilCues, setWorldPulse, getWorldPulse,
+  generateItem, armorClassWithEquipment, quoteTravelRoutes,
+});
+await runWave4({
+  test, assert, base, reducer, initialState, Store,
+  putSaveRecord, getSaveRecord, resolveDockClerkGuidedTurn,
+  followIdentity, restoreIdentity, prepareTurnDraft, commitTurnDraft,
+  upsertOffer, summarizeOffersForPrompt,
 });
 let passed = 0;
 for (const [name, fn] of tests) {

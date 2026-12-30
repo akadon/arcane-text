@@ -48,11 +48,18 @@ export function extractProseEntities(prose = '', state = {}) {
     const amount = Number(m[1]);
     if (amount > 0 && amount <= 5000) {
       gold.push({ value: amount, confidence: 0.72, provenance: 'prose_low', evidence: m[0].slice(0, 80) });
-      lowConfidenceSpans.push({ kind: 'gold', value: amount, evidence: m[0].slice(0, 80), confidence: 0.72 });
+      lowConfidenceSpans.push({
+        kind: 'gold',
+        text: m[0].slice(0, 80),
+        reason: 'prose_gold_transfer',
+        value: amount,
+        evidence: m[0].slice(0, 80),
+        confidence: 0.72,
+      });
     }
   }
 
-  const locMatch = masked.match(/\byou\s+(?:arrive\s+at|reach|step\s+into|enter)\s+(?:the\s+)?([A-Z][A-Za-z'-]+(?:\s+[A-Z][A-Za-z'-]+){0,3})(?=\s+(?:under|amid|as|with|in|before|after|where|while)|[.,;!?\n]|$)/i);
+  const locMatch = masked.match(/\byou\s+(?:arrive\s+at|reach|step\s+into|enter)\s+(?:the\s+)?([A-Z][A-Za-z0-9'-]+(?:\s+[A-Z][A-Za-z0-9'-]+){0,3})(?=\s+(?:under|amid|as|with|in|before|after|where|while)|[.,;!?\n]|$)/i);
   if (locMatch?.[1]) {
     const loc = locMatch[1].trim();
     if (!isPlaceFragment(loc) && !isSceneryNoun(loc)) {
@@ -68,7 +75,13 @@ export function extractProseEntities(prose = '', state = {}) {
       : { value: null, confidence: 0 };
 
   if (form.value && form.confidence < 0.76) {
-    lowConfidenceSpans.push({ kind: 'form', value: form.value, confidence: form.confidence });
+    lowConfidenceSpans.push({
+      kind: 'form',
+      text: form.value,
+      reason: 'prose_form_shift',
+      value: form.value,
+      confidence: form.confidence,
+    });
   }
 
   return { npcs, locations, gold, form, lowConfidenceSpans };

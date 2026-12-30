@@ -161,9 +161,10 @@ async function postText(config, data, signal) {
   });
 }
 
-export function checkCompletion(choice) {
-  if (choice?.message?.refusal || choice?.delta?.refusal ||
-      (choice?.finish_reason && choice.finish_reason !== 'stop')) {
+export function checkCompletion(choice, { allowLength = false } = {}) {
+  const reason = choice?.finish_reason;
+  const blockedReason = reason && reason !== 'stop' && !(allowLength && reason === 'length');
+  if (choice?.message?.refusal || choice?.delta?.refusal || blockedReason) {
     throw new Error('The narrator did not finish the reply. Try another action or narrator.');
   }
 }

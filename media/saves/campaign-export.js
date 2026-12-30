@@ -1,5 +1,5 @@
 // Obsidian-friendly Markdown Binder ZIP & Foundry VTT JSON exporters (pure JS, offline).
-import { buildZipArchive } from './db.js';
+import { buildZipArchive } from './zip.js';
 import { inferWeaponMastery } from '../../engine/rules/srd52.js';
 
 const encoder = new TextEncoder();
@@ -13,12 +13,44 @@ function slugify(value, fallback = 'entry') {
   return s || fallback;
 }
 
+function uniqueSlug(value, used, fallback = 'entry') {
+  const base = slugify(value, fallback);
+  if (!used.has(base)) { used.add(base); return base; }
+  let i = 2;
+  while (used.has(`${base}-${i}`)) i += 1;
+  const next = `${base}-${i}`;
+  used.add(next);
+  return next;
+}
+
+function formatNpcMemoryMd(mem) {
+  if (!mem) return '';
+  if (typeof mem === 'string') return `\n## Memory\n- ${mem}`;
+  if (Array.isArray(mem)) {
+    const items = mem.map(m => (typeof m === 'string' ? m : m?.text || '')).filter(Boolean);
+    return items.length ? `\n## Memory\n- ${items.join('\n- ')}` : '';
+  }
+  const lines = [];
+  if (Number.isFinite(mem.relationship)) lines.push(`- **Relationship:** ${mem.relationship}`);
+  if (mem.location) lines.push(`- **Last Seen:** ${mem.location}`);
+  const facts = Array.isArray(mem.knowledgeAbout)
+    ? mem.knowledgeAbout.map(f => (typeof f === 'string' ? f : f?.text || '')).filter(t => t && !/^secret:/i.test(t))
+    : [];
+  for (const f of facts) lines.push(`- ${f}`);
+  return lines.length ? `\n## Memory\n${lines.join('\n')}` : '';
+}
+
+function finiteOr(val, fallback) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function fileEntry(name, content) {
   return { name, data: encoder.encode(String(content || '')) };
 }
 
 function abilityMod(score) {
-  const mod = Math.floor(((Number(score) || 10) - 10) / 2);
+  const mod = Math.floor((finiteOr(score, 10) - 10) / 2);
   return mod >= 0 ? `+${mod}` : `${mod}`;
 }
 
@@ -40,6 +72,7 @@ export function buildMarkdownBinderFiles(state = {}) {
     '- [[Hero]]',
     '- [[Session-Log]]',
     '- [[Quests]]',
+    '- [[Canvas/Realm-Map.canvas|Interactive Realm Map]]',
     '',
     'Exported offline from Arcane Text (SRD 5.2.1 CC-BY-4.0 compatible).',
   ].filter(Boolean).join('\n');
@@ -137,21 +170,23 @@ export function buildMarkdownBinderFiles(state = {}) {
     fileEntry('Quests.md', questLines.join('\n')),
   ];
 
+  const usedNpcSlugs = new Set();
   for (const npc of (state.codex?.npcs || [])) {
     if (!npc?.name) continue;
-    const slug = slugify(npc.name, 'npc');
+    const slug = uniqueSlug(npc.name, usedNpcSlugs, 'npc');
     const body = [
       `# ${npc.name}`,
       npc.role ? `\n**Role:** ${npc.role}` : '',
       npc.description ? `\n${npc.description}` : '',
-      state.npcMemory?.[npc.name] ? `\n## Memory\n- ${Array.isArray(state.npcMemory[npc.name]) ? state.npcMemory[npc.name].join('\n- ') : state.npcMemory[npc.name]}` : '',
+      formatNpcMemoryMd(state.npcMemory?.[npc.name]),
     ].filter(Boolean).join('\n');
     files.push(fileEntry(`NPCs/${slug}.md`, body));
   }
 
+  const usedLocSlugs = new Set();
   for (const node of Object.values(state.worldGraph?.nodes || {})) {
     if (!node?.name || node.status === 'unseen') continue;
-    const slug = slugify(node.name, 'location');
+    const slug = uniqueSlug(node.name, usedLocSlugs, 'location');
     const links = (state.worldGraph?.edges || [])
       .filter(e => e.from === node.name || e.to === node.name)
       .map(e => (e.from === node.name ? e.to : e.from));
@@ -170,7 +205,58 @@ export function buildMarkdownBinderFiles(state = {}) {
     files.push(fileEntry(`Locations/${slug}.md`, body));
   }
 
+  const canvas = buildObsidianCanvasJson(state.worldGraph, state.currentLocation);
+  files.push(fileEntry('Canvas/Realm-Map.canvas', JSON.stringify(canvas, null, 2)));
+
   return files;
+}
+
+export function buildObsidianCanvasJson(worldGraph = {}, currentLocation = '') {
+  const visible = Object.values(worldGraph?.nodes || {}).filter(n => n?.name && n.status !== 'unseen');
+  const idByName = new Map();
+  const usedSlugs = new Set();
+  const nodes = visible.map((n, idx) => {
+    const slug = uniqueSlug(n.name, usedSlugs, 'location');
+    const id = `loc_${idx}_${slug.slice(0, 16)}`;
+    idByName.set(n.name, id);
+    const x = Math.round((Number.isFinite(Number(n.x)) ? Number(n.x) : (idx % 4) * 140) * 2.4);
+    const y = Math.round((Number.isFinite(Number(n.y)) ? Number(n.y) : Math.floor(idx / 4) * 110) * 2.4);
+    const color = n.name === currentLocation
+      ? '3' // yellow/gold
+      : n.environment === 'scifi'
+        ? '5' // cyan
+        : n.status === 'rumored'
+          ? '6' // purple
+          : '4'; // green
+    return {
+      id,
+      type: 'file',
+      file: `Locations/${slug}.md`,
+      x,
+      y,
+      width: 240,
+      height: 110,
+      color,
+    };
+  });
+
+  const seenEdges = new Set();
+  const edges = [];
+  for (const e of (worldGraph?.edges || [])) {
+    const fromNode = idByName.get(e?.from);
+    const toNode = idByName.get(e?.to);
+    if (!fromNode || !toNode || fromNode === toNode) continue;
+    const key = [fromNode, toNode].sort().join('::');
+    if (seenEdges.has(key)) continue;
+    seenEdges.add(key);
+    edges.push({
+      id: `edge_${edges.length}`,
+      fromNode,
+      toNode,
+      label: e.label || '',
+    });
+  }
+  return { nodes, edges };
 }
 
 export function exportMarkdownBinderZip(state = {}) {
@@ -189,7 +275,7 @@ export function buildFoundryExportPayload(state = {}) {
   const stats = hero.stats || {};
   const abilities = {};
   for (const k of ['str', 'dex', 'con', 'int', 'wis', 'cha']) {
-    abilities[k] = { value: Number(stats[k]) || 10 };
+    abilities[k] = { value: finiteOr(stats[k], 10) };
   }
 
   const items = [
@@ -221,8 +307,8 @@ export function buildFoundryExportPayload(state = {}) {
     system: {
       abilities,
       attributes: {
-        hp: { value: Number(hero.hp) || 10, max: Number(hero.maxHp) || 10 },
-        ac: { value: Number(state.armorClass) || 10 },
+        hp: { value: finiteOr(hero.hp, 10), max: finiteOr(hero.maxHp, 10) },
+        ac: { value: finiteOr(state.armorClass, 10) },
       },
       details: {
         biography: { value: hero.description || '' },

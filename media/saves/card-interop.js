@@ -1,27 +1,18 @@
 // Client-side SillyTavern Character Card V3 (ccv3) & V2 (chara) PNG chunk reader/writer.
 // Pure binary Uint8Array parser/serializer with zero external dependencies.
 
+import { crc32 } from './zip.js';
+
 const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 // Minimal 1x1 transparent PNG fallback when exporting without an embedded portrait image.
 const FALLBACK_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(bytes) {
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
+function stripControlDelimiters(str) {
+  return String(str || '')
+    .replace(/<<<\s*(?:ARCANE_STATE_DELTA|PLAYER_META)\s*>>>/gi, '')
+    .replace(/<\/?think>/gi, '')
+    .trim();
 }
 
 function utf8Encode(str) {
@@ -165,13 +156,13 @@ export function writeCharacterCardPng(pngBytes, cardPayload) {
   const baseBytes = pngBytes && pngBytes.length > 0 ? pngBytes : buildMinimalPngBytes();
   const payload = cardPayload?.spec ? cardPayload : buildCharacterCardV3Payload(cardPayload);
   const v3B64 = toBase64Utf8(JSON.stringify(payload));
-  const v2Obj = { ...(payload.data || {}), spec: 'chara_card_v2', spec_version: '2.0' };
+  const v2Obj = { spec: 'chara_card_v2', spec_version: '2.0', data: { ...(payload.data || {}) } };
   const v2B64 = toBase64Utf8(JSON.stringify(v2Obj));
 
   const existing = parsePngChunks(baseBytes).filter(chunk => {
     if (chunk.type !== 'tEXt') return true;
     const nul = chunk.data.indexOf(0);
-    const key = nul >= 0 ? utf8Decode(chunk.data.subarray(0, nul)) : '';
+    const key = (nul >= 0 ? utf8Decode(chunk.data.subarray(0, nul)) : '').toLowerCase();
     return key !== 'ccv3' && key !== 'chara';
   });
 
@@ -217,17 +208,17 @@ export function cardToSimAdventurer(card) {
   const ext = d.extensions?.arcaneText || {};
   return {
     id: `card_${String(d.name || 'stranger').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now().toString(36)}`,
-    name: String(d.name || 'Imported Wanderer').slice(0, 40),
-    class: ext.class || 'Adventurer',
+    name: stripControlDelimiters(d.name || 'Imported Wanderer').slice(0, 40),
+    class: stripControlDelimiters(ext.class || 'Adventurer').slice(0, 32),
     rank: (ext.level || 1) >= 6 ? 'Gold' : (ext.level || 1) >= 3 ? 'Iron' : 'Copper',
     level: ext.level || 1,
     location: 'Aurelia Crossing',
     preset: /healer|cleric|druid/i.test(String(ext.class || d.description)) ? 'healer'
       : /rogue|thief|bard|fox/i.test(String(ext.class || d.description)) ? 'trickster'
       : 'vanguard',
-    lastDeed: `Arrived via Character Card import${d.creator ? ` (${d.creator})` : ''}`,
+    lastDeed: `Arrived via Character Card import${d.creator ? ` (${stripControlDelimiters(d.creator).slice(0, 32)})` : ''}`,
     recruited: false,
     fromCard: true,
-    description: String(d.description || '').slice(0, 220),
+    description: stripControlDelimiters(d.description || '').slice(0, 220),
   };
 }

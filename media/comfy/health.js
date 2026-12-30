@@ -1,6 +1,6 @@
 import { COMFY_BASE, DEFAULT_NOVA_CHECKPOINT, DEFAULT_SDXL_VAE, DEFAULT_UPSCALE_MODEL } from './presets.js';
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export async function isComfyReachable() {
   try {
@@ -57,25 +57,48 @@ export async function listComfyModels() {
   return out;
 }
 
-export async function detectComfyCapabilities() {
+let cachedCapabilities = null;
+let cachedCapabilitiesAt = 0;
+
+export async function detectComfyCapabilities({ force = false } = {}) {
+  if (!force && cachedCapabilities && Date.now() - cachedCapabilitiesAt < 60000) {
+    return cachedCapabilities;
+  }
   const out = {
     reachable: false,
     tier1: { pag: false, cfgZeroStar: false, upscaler: false },
     tier2: { ipAdapter: false, controlNet: false, faceDetailer: false },
   };
-  try {
-    const res = await fetch(`${COMFY_BASE}/object_info`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return out;
-    const info = await res.json().catch(() => null);
-    if (!info || typeof info !== 'object') return out;
-    out.reachable = true;
-    out.tier1.pag = Boolean(info.PerturbedAttentionGuidance);
-    out.tier1.cfgZeroStar = Boolean(info.CFGZeroStar);
-    out.tier1.upscaler = Boolean(info.UpscaleModelLoader);
-    out.tier2.ipAdapter = Boolean(info.IPAdapterApply || info.IPAdapterUnifiedLoader);
-    out.tier2.controlNet = Boolean(info.ControlNetApplyAdvanced);
-    out.tier2.faceDetailer = Boolean(info.FaceDetailer);
-  } catch { /* offline */ }
+  const probe = async (nodeClass) => {
+    try {
+      const res = await fetch(`${COMFY_BASE}/object_info/${encodeURIComponent(nodeClass)}`, { signal: AbortSignal.timeout(2500) });
+      if (!res.ok) return { reachable: false, present: false };
+      const data = await res.json().catch(() => null);
+      return { reachable: true, present: Boolean(data && data[nodeClass]) };
+    } catch {
+      return { reachable: false, present: false };
+    }
+  };
+  const [pag, cfgZero, up, ipA, ipU, cn, fd] = await Promise.all([
+    probe('PerturbedAttentionGuidance'),
+    probe('CFGZeroStar'),
+    probe('UpscaleModelLoader'),
+    probe('IPAdapterApply'),
+    probe('IPAdapterUnifiedLoader'),
+    probe('ControlNetApplyAdvanced'),
+    probe('FaceDetailer'),
+  ]);
+  out.reachable = [pag, cfgZero, up, ipA, ipU, cn, fd].some(r => r.reachable);
+  out.tier1.pag = pag.present;
+  out.tier1.cfgZeroStar = cfgZero.present;
+  out.tier1.upscaler = up.present;
+  out.tier2.ipAdapter = ipA.present || ipU.present;
+  out.tier2.controlNet = cn.present;
+  out.tier2.faceDetailer = fd.present;
+  if (out.reachable) {
+    cachedCapabilities = out;
+    cachedCapabilitiesAt = Date.now();
+  }
   return out;
 }
 

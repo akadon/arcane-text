@@ -1,12 +1,11 @@
-const CACHE = 'arcane-text-v4';
-const SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg', '/crossing.svg'];
+const CACHE = 'arcane-text-v5';
+const SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
       .then(c => c.addAll(SHELL))
-      .catch(() => {})
-      .then(() => self.skipWaiting())
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -14,7 +13,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k.startsWith('arcane-text-') && k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -25,39 +24,56 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Local AI & image generation traffic is live state, never a cached asset.
+  // Live API, local AI, and ComfyUI endpoints must never be served from SW cache.
   if (
-    url.pathname.startsWith('/llm')
+    url.pathname.startsWith('/api/')
     || url.pathname.startsWith('/comfy')
+    || url.pathname.startsWith('/llm')
     || url.pathname.startsWith('/img')
     || url.pathname.startsWith('/v1/')
     || url.pathname === '/health'
   ) return;
 
-  // Navigations stay fresh so a rebuilt app is picked up on the next load.
+  // Navigations stay network-first so rebuilt apps are picked up immediately.
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)
         .then(res => {
-          if (res.ok) {
+          if (res.ok && !/no-store/i.test(res.headers.get('cache-control') || '')) {
             const clone = res.clone();
-            caches.open(CACHE).then(c => c.put('/index.html', clone));
+            caches.open(CACHE).then(c => c.put('/index.html', clone)).catch(() => {});
           }
           return res;
         })
-        .catch(async () => (await caches.match('/index.html')) || caches.match('/'))
+        .catch(async () => (await caches.match('/index.html')) || caches.match('/') || new Response('Offline', { status: 503 })),
     );
     return;
   }
 
-  // Hashed build assets are immutable: cache-first, then fill the cache.
+  // Only Vite's immutable hashed /assets/ are cache-first.
+  if (url.pathname.startsWith('/assets/')) {
+    e.respondWith(
+      caches.match(req).then(cached => cached || fetch(req).then(res => {
+        if (res.ok && !/no-store/i.test(res.headers.get('cache-control') || '')) {
+          const clone = res.clone();
+          caches.open(CACHE).then(c => c.put(req, clone)).catch(() => {});
+        }
+        return res;
+      }).catch(() => new Response('', { status: 503 }))),
+    );
+    return;
+  }
+
+  // Unhashed public assets use network-first with cache fallback.
   e.respondWith(
-    caches.match(req).then(cached => cached || fetch(req).then(res => {
-      if (res.ok) {
-        const clone = res.clone();
-        caches.open(CACHE).then(c => c.put(req, clone));
-      }
-      return res;
-    }))
+    fetch(req)
+      .then(res => {
+        if (res.ok && !/no-store/i.test(res.headers.get('cache-control') || '')) {
+          const clone = res.clone();
+          caches.open(CACHE).then(c => c.put(req, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(async () => (await caches.match(req)) || new Response('', { status: 503 })),
   );
 });

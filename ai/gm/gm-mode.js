@@ -3,6 +3,7 @@ import { stripNarrativeArtifacts } from '../narrator/ai-parser.js';
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { SKILLS } from '../../engine/rules/character-systems.js';
 import { summarizeSeasonalArcForPrompt } from '../../engine/core/seasonal-arcs';
+import { buildGmControlPanel } from './gm-control-panel.js';
 
 export const PLAYER_META_DELIMITER = '<<<PLAYER_META>>>';
 
@@ -35,6 +36,8 @@ export function parseAiPlayerReply(rawText = '') {
     metaRaw = source.slice(delimIdx + PLAYER_META_DELIMITER.length).trim();
     source = source.slice(0, delimIdx).trim();
   } else {
+    const partialDelim = source.search(/<<<PLAYER_META/i);
+    if (partialDelim >= 0) source = source.slice(0, partialDelim).trim();
     const fenced = source.match(/```json\s*([\s\S]*?)\s*```\s*$/i);
     if (fenced) {
       metaRaw = fenced[1].trim();
@@ -255,11 +258,17 @@ export function buildStoryWriterPrompt(state = {}, { mode = 'draft', currentDraf
   const loc = state.currentLocation || 'Aurelia Crossing';
   const transcript = buildChronicleTranscript(state, 4800);
   const arcNote = summarizeSeasonalArcForPrompt(state.seasonalArc);
+  const gmPanel = buildGmControlPanel(state);
+  const gmPanelSummary = [
+    gmPanel?.activeClocks?.length ? `Active clocks: ${gmPanel.activeClocks.slice(0, 3).map(c => `${c.name}(${c.progress}/${c.max})`).join(', ')}` : '',
+    gmPanel?.pressures?.length ? `Pressures: ${gmPanel.pressures.slice(0, 2).join('; ')}` : '',
+  ].filter(Boolean).join(' | ');
 
   const system = [
     `You are the Story Writer AI — a co-GM assistant helping a human Game Master run a solo fantasy RPG for an AI-controlled player named ${heroName}.`,
     buildPlayerCharacterSummary(state),
     arcNote,
+    gmPanelSummary ? `[GM CONTROL PANEL] ${gmPanelSummary}` : '',
     'Output rules:',
     '- Output ONLY ready-to-use GM prose (no preamble, no "Here is a draft", no bullet lists, no markdown headings, no JSON blocks).',
     '- Write in second person ("you") or crisp third-person scene narration suitable for reading to the player.',

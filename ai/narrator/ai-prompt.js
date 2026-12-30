@@ -14,6 +14,8 @@ import { summarizeSeasonalArcForPrompt } from '../../engine/core/seasonal-arcs';
 import { summarizeOffersForPrompt } from '../../engine/world/society/offers.js';
 import { getLocationAtmosphere } from '../../engine/world/ecology/ecology.js';
 import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
+import { translateRealmContext } from '../../engine/world/realm-lens.js';
+import { evaluateNarrativeCallings } from '../../engine/world/callings.js';
 
 const CLASS_DISCOVERY_LENS = {
   Mage: 'Arcane wards, ley-line drift, rune geometry, and unstable spell residue.',
@@ -269,6 +271,7 @@ export function buildVolatileTurnState(character, state = {}) {
     `${r.label || r.kind}: ${r.total}${r.dc ? ` vs DC ${r.dc}` : ''}${r.success === true ? ' success' : r.success === false ? ' failure' : ''}`
   );
   const mainhandMastery = inferWeaponMastery(equipment?.mainhand);
+  const callings = evaluateNarrativeCallings({ ...state, character, currentLocation });
   const arcLine = summarizeSeasonalArcForPrompt(state.seasonalArc);
   const hasSpells = (knownSpells || []).length > 0 || Object.values(spellSlots || {}).some(v => v?.max > 0);
   const inCombat = sceneType === 'combat' || Boolean(combat?.active);
@@ -279,6 +282,10 @@ export function buildVolatileTurnState(character, state = {}) {
   if (currentNode) {
     const attitude = currentNode.speciesAttitude ? ` Local species stance: ${currentNode.speciesAttitude}.` : '';
     volatileScene.push(`Current place (${currentNode.name}${currentNode.subtitle ? ` — ${currentNode.subtitle}` : ''}): ${currentNode.summary}${attitude}${currentNode.regionStyle === 'scifi_arcology' ? ' Lean into sleek sci-fi/magitek atmosphere (chrome towers, neon rails, holo-screens, cyber-clinics).' : ''}`);
+  }
+  const realm = translateRealmContext({ ...state, character, currentLocation });
+  if (realm.realmId === 'scifi') {
+    volatileScene.push(`Realm lens (${realm.label}): currency ${realm.currencyName} (${realm.currencyCode}), ${realm.rumorSpeed}, ${realm.institutionTone}${realm.scannerReaction ? `; ${realm.scannerReaction}` : ''}.`);
   }
   const eco = getLocationAtmosphere({ ...state, timeOfDay, weather });
   const survival = evaluateEnvironmentAffordances({ ...state, character, timeOfDay, resources });
@@ -346,6 +353,7 @@ ${(buffs || []).length ? `- Buffs: ${buffs.map(b => b.name).join(', ')}.` : ''}
 ${morphSummary ? `- Transformation Build (${morphSummary.treeName} Stg ${morphSummary.stage}/${morphSummary.maxStage}): Boon [${morphSummary.boon}] | Flaw [${morphSummary.flaw}]` : ''}
 ${sigTraits.length ? `- Signature Traits: ${sigTraits.map(t => `${t.label}(${t.value})`).join(', ')}.` : ''}
 ${(state.epiphanies || []).length ? `- Stabilized Traits: ${state.epiphanies.map(e => e.name).join(', ')}.` : ''}
+${callings.length ? `- Narrative Callings: ${callings.map(c => `${c.title} (${c.lens})`).join(' | ')}` : ''}
 ${activeVows.length ? `- Sworn Vows: ${activeVows.join('; ')}.` : ''}
 ${refusals.length ? `- Standing NPC Refusals (do NOT yield without new leverage): ${refusals.join('; ')}.` : ''}
 ${voiceLines.length ? `- NPC Voices (preserve speech cadence): ${voiceLines.join(' | ')}.` : ''}

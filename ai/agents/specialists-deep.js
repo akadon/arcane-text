@@ -1,20 +1,23 @@
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
-import { buildMemoryDocuments } from '../../engine/memory/rag-index.js';
+import { buildMemoryDocuments, retrieveRelevantMemories } from '../../engine/memory/rag-index.js';
 import { getActiveTransformationSummary } from '../../engine/world/transformations.js';
 import { summarizeZoneChemistry } from '../../engine/rules/zone-chemistry.js';
 import { findUnlinkedClueCluster } from '../../engine/memory/evidence-graph.js';
 import { getWitnessScopedEvents } from '../../engine/world/society/witness-network.js';
 import { runSpecialistAgent } from './client.js';
 import { setLastFactCheck, setLastQualityCue } from './registry.js';
+import { formatCausalEvent } from './shared.js';
 
 export function shouldRunMemoryCurator(state) {
   return buildMemoryDocuments(state).length >= 5;
 }
 
 export async function runMemoryCuratorAgent(state, command, opts = {}) {
-  const docs = buildMemoryDocuments(state).slice(0, 16);
+  const allDocs = buildMemoryDocuments(state);
   const fallback = () => ({ selectedIds: [], continuityBridge: '', brief: '' });
-  if (docs.length < 5) return { ok: false, source: 'skipped', agentId: 'memory_curator', data: fallback() };
+  if (allDocs.length < 5) return { ok: false, source: 'skipped', agentId: 'memory_curator', data: fallback() };
+  const ranked = retrieveRelevantMemories(state, command, 16);
+  const docs = ranked.length > 0 ? ranked : allDocs.slice(0, 16);
 
   const catalog = docs.map(d => `${d.id}: ${d.text.slice(0, 110)}`).join('\n');
   const messages = [
@@ -106,11 +109,11 @@ export async function runSceneDirectorSynthesizer(state, command, stage1Briefs =
   const messages = [
     {
       role: 'system',
-      content: 'You are the Stage-2 Scene Director Synthesizer. Reconcile the Stage-1 specialist briefs into ONE crisp, contradiction-free beat sheet for the Narrator. Return ONLY JSON: {"openingBeat":"","npcStances":"","guardrails":"","payoffTarget":"","unifiedBrief":"2-3 crisp unified sentences"}.',
+      content: 'You are the Stage-2 Scene Director Synthesizer. Reconcile the Stage-1 specialist briefs into ONE crisp, contradiction-free beat sheet for the Narrator. Preserve all P1 safety, de-escalation, afterlife, and morph constraints verbatim. Return ONLY JSON: {"openingBeat":"","npcStances":"","guardrails":"","payoffTarget":"","unifiedBrief":"2-3 crisp unified sentences"}.',
     },
     {
       role: 'user',
-      content: `Hero: ${state.character?.name || 'Wanderer'} @ ${state.currentLocation || 'Aurelia Crossing'}\nAction: ${command}\nStage-1 Briefs:\n${joined.slice(0, 1400)}`,
+      content: `Hero: ${state.character?.name || 'Wanderer'} @ ${state.currentLocation || 'Aurelia Crossing'}\nAction: ${command}\nStage-1 Briefs:\n${joined.slice(0, 2800)}`,
     },
   ];
   return runSpecialistAgent('scene_director', messages, { ...opts, turn: state.turn || 0, phase: 'pre', fallback });
@@ -152,6 +155,7 @@ export async function runFactCheckerAgent(state, { command = '', prose = '' } = 
         score: 5,
         note: String(report.violations[0].fixHint).slice(0, 180),
         flags: ['fact_check'],
+        turn: state.turn || 0,
       });
     }
     res.data = report;
@@ -173,7 +177,7 @@ export async function runFactionDiplomatAgent(state, { command = '', prose = '' 
   const factionList = (state.factions || []).slice(0, 6).map(f => `${f.name}(standing:${f.standing || 0})`).join(', ');
   const localEvents = getWitnessScopedEvents(state, state.currentLocation)
     .slice(-4)
-    .map(ev => ev.summary || ev.text || ev.description)
+    .map(formatCausalEvent)
     .filter(Boolean);
   const messages = [
     {

@@ -5,11 +5,16 @@ export function isSafeHaven(state = {}) {
   const environment = state.locationEnvironment
     || state.worldGraph?.nodes?.[location]?.environment
     || 'world';
+  const safehouseHere = Boolean(
+    state.safehouse?.owned
+    && (!state.safehouse?.location || String(state.safehouse.location).toLowerCase() === String(location).toLowerCase())
+    && /aurelia|safehouse|home|quarter/i.test(location),
+  );
   return state.difficulty === 'Easy'
     || environment === 'town'
     || environment === 'scifi'
     || SAFE_HAVEN_NAME.test(location)
-    || Boolean(state.safehouse?.owned);
+    || safehouseHere;
 }
 
 export function getRestOptions(state = {}) {

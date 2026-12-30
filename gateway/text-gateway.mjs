@@ -140,7 +140,8 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
     const parsed = await parseRequest(req, target?.model || UTILITY.model).catch(() => null);
     if (!parsed) return send(400, { error: 'invalid_request' });
     const agentId = isAgent ? parsed._agentId : null;
-    const outboundBody = isAgent ? (({ _agentId, ...rest }) => rest)(parsed) : parsed;
+    const outboundBody = isAgent ? { ...parsed } : parsed;
+    if (isAgent) delete outboundBody._agentId;
     if (isAgent) {
       // Never send agent story context to a custom equipment provider.
       if (outboundBody.model === UTILITY.model) {
@@ -165,18 +166,26 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
     if (res.destroyed) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), isAgent ? 25000 : 120000);
+    req.once('close', () => { if (!req.complete) controller.abort(); });
     res.once('close', () => controller.abort());
     try {
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${target.key}` };
-      // Each utility/agent request is a standalone conversation with no previous messages.
-      if (new URL(target.url).hostname === 'api.commandcode.ai') headers['CommandCode-Session-Id'] = randomUUID();
+      // Utility/agent requests use fresh UUIDs; narrative requests honor a campaign-sticky session header if provided.
+      if (new URL(target.url).hostname === 'api.commandcode.ai') {
+        const sticky = !utility && !isAgent && typeof req.headers['x-arcane-session'] === 'string'
+          ? req.headers['x-arcane-session'].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+          : '';
+        headers['CommandCode-Session-Id'] = sticky || randomUUID();
+      }
       const response = await request(target.url, {
         method: 'POST', headers, body: JSON.stringify(outboundBody), redirect: 'error', signal: controller.signal,
       });
       if (!response.ok || !response.body) {
-        const payload = await response.json().catch(() => null);
+        const rawText = await response.text().catch(() => '');
+        let payload = null;
+        try { payload = rawText ? JSON.parse(rawText) : null; } catch { /* plain text error */ }
         const rawCode = payload?.error?.code || payload?.error?.type;
-        const rawMsg = String(payload?.error?.message || '');
+        const rawMsg = String(payload?.error?.message || rawText || '');
         if (rawCode === 'insufficient_credits' || /insufficient\s+credits?|out\s+of\s+credits?|purchase\s+more\s+credits?|credit\s+balance/i.test(rawMsg)) {
           return send(402, { error: 'insufficient_credits' });
         }

@@ -194,13 +194,22 @@ export function generateItem({
   if (base.damageDie) {
     item.damageDie = base.damageDie;
     item.damageType = base.damageType;
-    item.stats.damage = parseInt(base.damageDie.split('d')[1] || '4', 10);
   }
-  if (base.armor) item.stats.armor = base.armor;
+  if (base.armorBase) {
+    item.armorBase = base.armorBase;
+    item.armorType = base.armorType || 'light';
+    item.stats.armor = base.armorBase;
+  } else if (base.armor) {
+    item.stats.armor = base.armor;
+    if (baseType === 'shield') item.shield = true;
+  }
   if (base.charged) item.requiresAttunement = chance(RARITIES[resolvedRarity]?.attuneChance ?? 0.5, random);
   if (base.attune) item.requiresAttunement = chance(RARITIES[resolvedRarity]?.attuneChance ?? 0.5, random) || rarityRank(resolvedRarity) >= 2;
 
   primaryAffix(item, baseType, resolvedRarity, prefix, random);
+  if (baseType === 'weapon' && item.magicBonus) {
+    item.stats.damage = item.magicBonus;
+  }
   for (const effect of chooseAffixes(baseType, resolvedRarity, random)) {
     if (item.effects.some(e => e.id === effect.id)) continue;
     item.effects.push({ ...effect });
@@ -237,7 +246,8 @@ function buildDescription(item) {
   const parts = [];
   const rank = rarityRank(item.rarity);
   if (item.damageDie) parts.push(`${item.damageDie} ${item.damageType} damage.`);
-  if (item.stats?.armor) parts.push(`+${item.stats.armor} AC.`);
+  if (item.armorBase) parts.push(`Base AC ${item.armorBase}.`);
+  else if (item.stats?.armor) parts.push(`+${item.stats.armor} AC.`);
   if (item.attackBonus) parts.push(`+${item.attackBonus} attack.`);
   if (item.acBonus) parts.push(`+${item.acBonus} AC.`);
   const effectText = item.effects.filter(e => e.kind !== 'weapon_bonus' && e.kind !== 'ac').map(e => e.description).join(' ');

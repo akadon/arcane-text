@@ -1,5 +1,6 @@
 import { identifyItem } from '../world/item-generator';
 import { effectiveCharacter } from '../rules/equipment';
+import { settleCombatVictoryDraft } from './rewards.js';
 
 export function buildSpellPreEvents(currentState, spellName, castLevel = null, { castSpell, canCastSpell } = {}) {
   const cast = canCastSpell(currentState, spellName);
@@ -67,6 +68,11 @@ export function buildSpellPreEvents(currentState, spellName, castLevel = null, {
       const newHp = Math.max(0, target.hp - result.damage);
       const enemies = currentState.combat.enemies.map(e => (e.id === target.id ? { ...e, hp: newHp, defeated: newHp <= 0 } : e));
       preEvents.push({ type: 'UPDATE_COMBAT', payload: { enemies } });
+      if (enemies.every(e => e.defeated || e.hp <= 0)) {
+        const victoryEvents = [];
+        settleCombatVictoryDraft({ ...currentState, combat: { ...currentState.combat, enemies } }, victoryEvents);
+        preEvents.push(...victoryEvents);
+      }
     }
   }
   const summary = [`Cast ${data.name}${result.slotLevel ? ` (Lv${result.slotLevel})` : ''}.`, ...result.messages.filter(Boolean)].join(' ');

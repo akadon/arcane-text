@@ -19,11 +19,20 @@ const ACQUISITION_PATTERNS = [
   /\[ACQUIRE\]\s*(.+)/i,
 ];
 
-// Patterns for detecting item usage/consumption
-const USAGE_PATTERNS = [
-  /(?:you\s+)?(?:use|drink|consume|apply|read|throw|equip|wield|don|wear)\s+(?:a|an|the|your)\s+(.+?)(?:\.|,|;|$)/i,
-  /(?:broke|breaks|shatter|destroy|destroyed|lost|lose|drop)\s+(?:a|an|the|your)\s+(.+?)(?:\.|,|;|$)/i,
+// Patterns for detecting item consumption/destruction (never equip/wield/wear/read/use)
+const CONSUMPTION_PATTERNS = [
+  /(?:you\s+)?(?:drink|consume|eat|swallow|quaff|apply)\s+(?:a|an|the|your)\s+(.+?)(?:\.|,|;|$)/i,
 ];
+const LOSS_PATTERNS = [
+  /(?:you\s+)?(?:broke|breaks|shatter|shattered|destroy|destroyed|drop|dropped)\s+(?:a|an|the|your)\s+(.+?)(?:\.|,|;|$)/i,
+];
+
+const SCENERY_SPEAKERS = new Set([
+  'wind', 'rain', 'storm', 'shadow', 'shadows', 'light', 'darkness', 'silence',
+  'thunder', 'fire', 'flame', 'smoke', 'mist', 'fog', 'water', 'river', 'stone',
+  'door', 'gate', 'bell', 'clock', 'voice', 'echo', 'crowd', 'night', 'dawn',
+  'dusk', 'sun', 'moon', 'frost', 'snow', 'sea', 'ocean', 'forest', 'earth',
+]);
 
 // Patterns for NPC mention detection
 const NPC_PATTERNS = [
@@ -72,7 +81,8 @@ const ITEM_HINTS = {
 
 function isNonItemPhrase(text) {
   const cleaned = text.trim().toLowerCase();
-  return NON_ITEM_PHRASES.some(p => cleaned.includes(p)) || cleaned.length < 3 || cleaned.length > 80;
+  const bare = cleaned.replace(/^(?:a|an|the|some|your|his|her|their|its|my)\s+/, '');
+  return NON_ITEM_PHRASES.some(p => cleaned.includes(p) || bare === p || bare.includes(p)) || cleaned.length < 3 || cleaned.length > 80;
 }
 
 function cleanItemName(text) {
@@ -159,16 +169,32 @@ export function detectAcquiredItems(text, existingItems = [], declared = []) {
  */
 export function detectUsedItems(text, inventory = []) {
   const used = [];
-  const invLower = inventory.filter(i => i?.identified !== false && i?.name).map(i => i.name.toLowerCase());
+  const identifiedInv = inventory.filter(i => i?.identified !== false && i?.name);
+  const consumableNames = identifiedInv
+    .filter(i => i.type === 'consumable' || i.consumable || classifyItem(i.name) === 'consumables')
+    .map(i => i.name.toLowerCase());
+  const allInvNames = identifiedInv.map(i => i.name.toLowerCase());
   const masked = maskNonNarration(text);
 
-  for (const pattern of USAGE_PATTERNS) {
+  for (const pattern of CONSUMPTION_PATTERNS) {
     const match = masked.match(pattern);
     if (match) {
       const rawItem = match[1]?.trim();
       if (rawItem && !isNonItemPhrase(rawItem)) {
-        const clean = cleanItemName(rawItem);
-        if (clean && invLower.some(n => n.includes(clean) || clean.includes(n))) {
+        const clean = cleanItemName(rawItem).toLowerCase();
+        if (clean && consumableNames.some(n => n.includes(clean) || clean.includes(n))) {
+          used.push(clean);
+        }
+      }
+    }
+  }
+  for (const pattern of LOSS_PATTERNS) {
+    const match = masked.match(pattern);
+    if (match) {
+      const rawItem = match[1]?.trim();
+      if (rawItem && !isNonItemPhrase(rawItem)) {
+        const clean = cleanItemName(rawItem).toLowerCase();
+        if (clean && allInvNames.some(n => n.includes(clean) || clean.includes(n))) {
           used.push(clean);
         }
       }
@@ -186,15 +212,18 @@ export function detectNpcMentions(text, knownNpcs = []) {
   const mentions = [];
   const seen = new Set();
   function add(name, context = '') {
-    if (!speakerName(name) || seen.has(name.toLowerCase())) return;
+    if (!speakerName(name) || SCENERY_SPEAKERS.has(name.toLowerCase()) || seen.has(name.toLowerCase())) return;
     seen.add(name.toLowerCase());
     mentions.push({ name, context });
   }
+  const raw = String(text || '');
+  const masked = maskNonNarration(raw);
   for (const pattern of NPC_PATTERNS) {
-    for (const match of String(text || '').matchAll(pattern)) add(match[1].trim(), match[2]);
+    const src = pattern.source.includes('\\[NPC\\]') ? raw : masked;
+    for (const match of src.matchAll(pattern)) add(match[1].trim(), match[2]);
   }
   for (const npc of knownNpcs) {
-    if (mentionsName(text, npc?.name)) add(npc.name);
+    if (mentionsName(raw, npc?.name)) add(npc.name);
   }
   return mentions;
 }
@@ -221,8 +250,8 @@ export function detectLocationChange(text) {
   }
 
   const patterns = [
-    /\byou\s+(?:arrive\s+at|reach|travel\s+to|step\s+into|walk\s+into|enter)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
-    /\byou\s+find\s+yourself\s+(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z' -]{2,48})(?:\.|,|;|$)/i,
+    /\byou\s+(?:arrive\s+at|reach|travel\s+to|step\s+into|walk\s+into|enter)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9' -]{2,48})(?:\.|,|;|$)/i,
+    /\byou\s+find\s+yourself\s+(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9' -]{2,48})(?:\.|,|;|$)/i,
   ];
 
   const masked = maskNonNarration(text);
@@ -317,9 +346,11 @@ export function detectCharacterForm(text, currentForm = '') {
     || /(?:your|the)\s+(?:human|original|true|normal)\s+(?:form|body)\s+(?:returns|is restored|surfaces)/i.test(source);
   if (restored) return current === 'human' ? null : 'human';
 
+  const RESIST_TRANSFORM_RE = /\b(?:resist(?:s|ed|ing)?|fails?\s+to|cannot|can't|won't|would\s+not|refus(?:e|es|ed)|stops?\s+short|almost|nearly|never\s+(?:turns?|transforms?|shifts?|morphs?)|fight(?:s|ing)?\s+off|shrugs?\s+off)\b/i;
   // Only sentences that put the PLAYER's body under an explicit transformation verb count.
-  // Mentioning "a red fox darts past, tail flashing" must never transform the hero.
-  const sentences = source.split(/(?<=[.!?])\s+/).filter(s => SELF_BODY_RE.test(s) && TRANSFORM_VERB_RE.test(s));
+  // Mentioning "a red fox darts past, tail flashing" or resisting a hex must never transform the hero.
+  const sentences = source.split(/(?<=[.!?])\s+/)
+    .filter(s => SELF_BODY_RE.test(s) && TRANSFORM_VERB_RE.test(s) && !RESIST_TRANSFORM_RE.test(s));
   if (sentences.length === 0) return null;
 
   for (const sentence of sentences) {

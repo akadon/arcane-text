@@ -6,7 +6,7 @@ import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { isNpcVisible } from '../../engine/memory/chronicle-memory.js';
 import { runSpecialistAgent } from './client.js';
 import { scrubVisibleSecrets } from './shared.js';
-import { setHostilityWatch, setVisualContinuity, setLastQualityCue } from './registry.js';
+import { setHostilityWatch, setVisualContinuity } from './registry.js';
 
 export function shouldRunVowGoalTracker(state) {
   const openVows = (state?.vows || []).some(v => !v.completed);
@@ -76,9 +76,6 @@ export async function runHostilitySafetyAuditor(state, { command = '', prose = '
     const note = String(res.data.correctionNote || '').trim().slice(0, 180);
     if ((res.data.hostilityDrift || res.data.unsolicitedReward || severity !== 'none') && note) {
       setHostilityWatch({ severity, hostilityDrift: Boolean(res.data.hostilityDrift), note, turn: state.turn || 0 });
-      if (severity === 'high') {
-        setLastQualityCue({ score: 5, note, flags: ['hostility_guard'] });
-      }
     } else {
       setHostilityWatch(null);
     }

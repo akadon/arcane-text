@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { useAtlas } from '../presenters/atlas/useAtlas.js';
 import { TIME_ICONS, WEATHER_ICONS, MAP_WIDTH, ENV_ICONS } from '../presenters/atlas/geometry.js';
 import { Realm } from '../views/atlas/Realm.jsx';
-import { getPointcrawlRoutes } from '../../engine/world/world-graph';
+import { quoteTravelRoutes } from '../../engine/world/route-quote.js';
 
 function ContextMap({ expanded = false, onPaintWorldMap }) {
   const {
@@ -325,17 +325,17 @@ function ContextMap({ expanded = false, onPaintWorldMap }) {
             )}
             {selectedNode.name !== location && (
               <div className="map-pin-travel-row">
-                {getPointcrawlRoutes(graph, location, selectedNode.name).slice(0, 2).map((rt, rIdx) => (
+                {quoteTravelRoutes({ ...state, worldGraph: graph, currentLocation: location }, selectedNode.name).slice(0, 2).map((rt, rIdx) => (
                   <button
                     key={rt.id}
                     type="button"
                     className={`btn-tiny ${rIdx === 0 ? 'map-pin-travel' : 'map-pin-travel-alt'}`}
                     disabled={state.loading}
                     onClick={() => travelToNode(selectedNode.name, rt)}
-                    title={rt.note}
+                    title={rt.discountNote ? `${rt.note} (${rt.discountNote})` : rt.note}
                   >
                     {rIdx === 0
-                      ? `Travel to ${selectedNode.name}${rt.goldCost > 0 ? ` · ${rt.goldCost} gp` : ''}`
+                      ? `Travel to ${selectedNode.name}${rt.effectiveCost > 0 ? ` · ${rt.effectiveCost} gp` : rt.rawCost > 0 ? ' · Free (Charter)' : ''}`
                       : `Free Trail (${rt.risk} risk)`}
                   </button>
                 ))}

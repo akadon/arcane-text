@@ -21,6 +21,11 @@ export async function runRelationshipDetector(state, { command = '', prose = '' 
     .map(n => `${n.name}(rel:${state.npcMemory?.[n.name]?.relationship || 0})`)
     .join(', ');
 
+  const activeRefusals = Object.values(state.npcRefusals || {})
+    .slice(-6)
+    .map(r => `${r.npc}: ${r.topic}${r.requiredLeverage ? ` (needs ${r.requiredLeverage})` : ''}`)
+    .join('; ');
+
   const messages = [
     {
       role: 'system',
@@ -28,7 +33,7 @@ export async function runRelationshipDetector(state, { command = '', prose = '' 
     },
     {
       role: 'user',
-      content: `Known NPCs: ${visibleNpcs || 'none'}\nPlayer action: ${command}\nScene:\n${String(prose).slice(0, 1400)}`,
+      content: `Known NPCs: ${visibleNpcs || 'none'}\nActive refusals: ${activeRefusals || 'none'}\nPlayer action: ${command}\nScene:\n${String(prose).slice(0, 1400)}`,
     },
   ];
   return runSpecialistAgent('relationship_detector', messages, { ...opts, turn: state.turn || 0, phase: 'post', fallback });

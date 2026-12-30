@@ -13,8 +13,17 @@ const MEMORY_FALLBACK = {
   timelines: new Map(),
 };
 
-function hasIndexedDb() {
+export function hasIndexedDb() {
   return typeof globalThis !== 'undefined' && typeof globalThis.indexedDB !== 'undefined';
+}
+
+function makeSaveConflictError(existingRev, expectedRev, existingRecord) {
+  const err = new Error(`Save conflict: stored revision ${existingRev} is newer than expected base ${expectedRev}`);
+  err.code = 'SAVE_CONFLICT';
+  err.existingRevision = existingRev;
+  err.expectedRevision = expectedRev;
+  err.existingRecord = existingRecord || null;
+  return err;
 }
 
 let cachedDbPromise = null;
@@ -87,18 +96,24 @@ export async function compressBlobToWebp(blob, maxEdge = 1024, quality = 0.82) {
 }
 
 async function dbTx(storeName, mode, runner) {
-  const db = await openArcaneDb().catch(() => null);
-  if (!db) {
+  if (!hasIndexedDb()) {
     const mem = MEMORY_FALLBACK[storeName];
     return runner(null, mem);
   }
+  const db = await openArcaneDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, mode);
     const store = tx.objectStore(storeName);
     let result;
     const req = runner(store, null);
-    if (req && typeof req === 'object' && 'onsuccess' in req) {
-      req.onsuccess = () => { result = req.result; };
+    if (req && typeof req === 'object' && 'addEventListener' in req) {
+      req.addEventListener('success', () => { result = req.result; });
+    } else if (req && typeof req === 'object' && 'onsuccess' in req) {
+      const prev = req.onsuccess;
+      req.onsuccess = (ev) => {
+        prev?.call(req, ev);
+        result = req.result;
+      };
     } else {
       result = req;
     }
@@ -108,24 +123,43 @@ async function dbTx(storeName, mode, runner) {
   });
 }
 
-export async function putSaveRecord(id, payload) {
-  const record = { id, ...payload, updatedAt: new Date().toISOString() };
-  return dbTx('saves', 'readwrite', (store, mem) => {
-    const incomingRev = Number(record.saveRevision) || 0;
+export async function putSaveRecord(id, payload, options = {}) {
+  const rawExpected = options.expectedRevision ?? payload?._expectedRevision;
+  const expectedRev = rawExpected !== undefined && rawExpected !== null && Number.isFinite(Number(rawExpected))
+    ? Number(rawExpected)
+    : null;
+  const cleanPayload = { ...(payload || {}) };
+  delete cleanPayload._expectedRevision;
+  const record = { id, ...cleanPayload, updatedAt: new Date().toISOString() };
+  const incomingRev = Number(record.saveRevision) || 0;
+  let conflictErr = null;
+  const res = await dbTx('saves', 'readwrite', (store, mem) => {
     if (mem) {
-      const existingRev = Number(mem.get(id)?.saveRevision) || 0;
-      if (existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return mem.get(id);
+      const existing = mem.get(id);
+      const existingRev = Number(existing?.saveRevision) || 0;
+      if (expectedRev !== null && existingRev > expectedRev) {
+        conflictErr = makeSaveConflictError(existingRev, expectedRev, existing);
+        return existing;
+      }
+      if (existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return existing;
       mem.set(id, record);
       return record;
     }
     const check = store.get(id);
     check.onsuccess = () => {
-      const existingRev = Number(check.result?.saveRevision) || 0;
+      const existing = check.result;
+      const existingRev = Number(existing?.saveRevision) || 0;
+      if (expectedRev !== null && existingRev > expectedRev) {
+        conflictErr = makeSaveConflictError(existingRev, expectedRev, existing);
+        return;
+      }
       if (existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return;
       store.put(record);
     };
     return check;
   });
+  if (conflictErr) throw conflictErr;
+  return res;
 }
 
 export async function getSaveRecord(id) {
@@ -256,6 +290,7 @@ export async function exportCampaignBundle(state, username, slot = 'auto') {
     return {
       ...snap,
       characterPortrait: stripEphemeral(snap.characterPortrait),
+      worldMapArt: stripEphemeral(snap.worldMapArt),
       sceneIllustrations: (snap.sceneIllustrations || []).map(stripEphemeral),
       portraitHistory: (snap.portraitHistory || []).map(stripEphemeral),
     };
@@ -263,6 +298,7 @@ export async function exportCampaignBundle(state, username, slot = 'auto') {
   const collectMediaHashes = (target, hashes) => {
     if (!target || typeof target !== 'object') return;
     if (target.characterPortrait?.mediaHash) hashes.add(target.characterPortrait.mediaHash);
+    if (target.worldMapArt?.mediaHash) hashes.add(target.worldMapArt.mediaHash);
     for (const img of (target.sceneIllustrations || [])) {
       if (img?.mediaHash) hashes.add(img.mediaHash);
     }
@@ -272,9 +308,14 @@ export async function exportCampaignBundle(state, username, slot = 'auto') {
   };
   const cleanState = {
     ...state,
+    version: state.version || 8,
+    storyId: state.story?.id || state.storyId,
+    storyTitle: state.story?.title || state.storyTitle,
+    storySnapshot: state.story || state.storySnapshot || null,
     undoStack: [],
     redoStack: [],
     characterPortrait: stripEphemeral(state.characterPortrait),
+    worldMapArt: stripEphemeral(state.worldMapArt),
     sceneIllustrations: (state.sceneIllustrations || []).map(stripEphemeral),
     portraitHistory: (state.portraitHistory || []).map(stripEphemeral),
     timelineBranches: (state.timelineBranches || []).map(b => (
@@ -300,14 +341,25 @@ export async function exportCampaignBundle(state, username, slot = 'auto') {
 
 export async function importCampaignBundle(zipInput) {
   const entries = parseZipArchive(zipInput);
+  if (entries.length > 250) throw new Error('Archive exceeds maximum entry limit');
+  let totalBytes = 0;
+  for (const e of entries) {
+    totalBytes += e.data?.byteLength || 0;
+    if (totalBytes > 128 * 1024 * 1024) throw new Error('Archive exceeds maximum uncompressed size');
+  }
   const campaignEntry = entries.find(e => e.name === 'campaign.json');
   if (!campaignEntry) throw new Error('Archive is missing campaign.json');
   const campaign = JSON.parse(new TextDecoder('utf-8').decode(campaignEntry.data));
   let mediaCount = 0;
   for (const entry of entries) {
-    const m = entry.name.match(/^media\/([^/]+)\.(webp|png|jpg|jpeg)$/i);
+    const m = entry.name.match(/^media\/([a-zA-Z0-9_-]{4,128})\.(webp|png|jpg|jpeg)$/i);
     if (!m) continue;
-    const hash = m[1];
+    const declaredHash = m[1];
+    const computedHash = await sha256Hex(entry.data);
+    // Reject forged SHA-256 hex names (64 hex chars) whose content doesn't match
+    const hash = /^[a-f0-9]{64}$/i.test(declaredHash) && declaredHash.toLowerCase() !== computedHash.toLowerCase()
+      ? computedHash
+      : declaredHash;
     const mime = mimeFromExt(m[2]);
     const record = {
       hash,
@@ -324,4 +376,28 @@ export async function importCampaignBundle(zipInput) {
     mediaCount += 1;
   }
   return { campaign, mediaCount };
+}
+
+export async function pruneUnreferencedMedia(keepHashes = []) {
+  const keep = new Set((Array.isArray(keepHashes) ? keepHashes : []).filter(Boolean));
+  let pruned = 0;
+  let kept = 0;
+  await dbTx('media', 'readwrite', (store, mem) => {
+    if (mem) {
+      for (const hash of [...mem.keys()]) {
+        if (keep.has(hash)) kept += 1;
+        else { mem.delete(hash); pruned += 1; }
+      }
+      return { pruned, kept };
+    }
+    const req = store.getAllKeys();
+    req.addEventListener('success', () => {
+      for (const hash of (req.result || [])) {
+        if (keep.has(hash)) kept += 1;
+        else { store.delete(hash); pruned += 1; }
+      }
+    });
+    return req;
+  });
+  return { pruned, kept };
 }

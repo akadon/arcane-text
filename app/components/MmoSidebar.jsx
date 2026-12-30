@@ -4,6 +4,7 @@ import { useGame } from '../state/GameContext.jsx';
 import { characterPortraitSignature } from '../../media/prompts/media';
 import { useMediaSrc } from '../hooks/useMediaSrc';
 import { Store } from '../../media/saves/storage';
+import { translateRealmContext } from '../../engine/world/realm-lens.js';
 
 export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = null, onRetryArt = null }) {
   const { state, dispatch } = useGame();
@@ -42,6 +43,8 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const form = String(character.form || '').trim();
   const transformedForm = form && !/^(human|original|normal|true|mortal)$/i.test(form) ? form : '';
   const topClock = (state.worldClocks || []).find(c => c.progress > 0 && c.progress < c.max) || (state.worldClocks || [])[0] || null;
+  const realm = translateRealmContext(state);
+  const showCredits = realm.realmId === 'scifi' || (state.credits || 0) > 0;
 
   const actions = [
     { label: 'Hero', onClick: () => openPanel('hero') },
@@ -68,6 +71,9 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
           <img src={portrait} alt={`${character.name || 'Adventurer'} portrait`} />
         ) : (
           <div className="mmo-portrait-fallback" role="img" aria-label="Hero emblem">
+            {artStatus?.active && artStatus.kind === 'portrait' && artStatus.previewUrl && (
+              <img src={artStatus.previewUrl} alt="Live portrait preview" className="mmo-portrait-preview" />
+            )}
             <div className="mmo-portrait-crest">
               <span>{portraitFallback}</span>
             </div>
@@ -177,6 +183,7 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
 
       <div className="mmo-wallet">
         <span title="Gold"><em aria-hidden="true">🪙</em> Gold <b>{resources.gold || 0}</b></span>
+        {showCredits && <span title="Helios-9 Credits"><em aria-hidden="true">💠</em> Credits <b>{state.credits || 0}</b></span>}
         <span className={(resources.rations || 0) <= 2 ? 'low' : undefined} title="Rations"><em aria-hidden="true">🍖</em> Rations <b>{resources.rations || 0}</b></span>
         <span className={(resources.torches || 0) === 0 ? 'low' : undefined} title="Torches"><em aria-hidden="true">🔥</em> Torches <b>{resources.torches || 0}</b></span>
         <span title="Ammunition"><em aria-hidden="true">🏹</em> Ammo <b>{resources.ammo || 0}</b></span>

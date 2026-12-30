@@ -6,7 +6,7 @@ import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 import { computeMarketSnapshot } from '../../engine/world/economy/market-sim.js';
 import { getWitnessScopedEvents } from '../../engine/world/society/witness-network.js';
 import { runSpecialistAgent } from './client.js';
-import { getLastNarration } from './shared.js';
+import { getLastNarration, formatCausalEvent } from './shared.js';
 
 export async function runEmotionToneDetector(state, command, opts = {}) {
   const calm = isCalmAction(command);
@@ -107,7 +107,7 @@ export function shouldRunRumorGossipScout(state) {
 }
 
 export async function runRumorGossipScout(state, command, opts = {}) {
-  const scoped = getWitnessScopedEvents(state, state.currentLocation).slice(-4).map(e => e.summary || e.text || e.object).filter(Boolean);
+  const scoped = getWitnessScopedEvents(state, state.currentLocation).slice(-4).map(formatCausalEvent).filter(Boolean);
   const market = computeMarketSnapshot(state, state.currentLocation);
   const clocks = (state.worldClocks || []).filter(c => c.progress > 0 && c.progress < c.max).slice(0, 3).map(c => `${c.name}(${c.progress}/${c.max})`);
   const spread = propagateRumorsAcrossGraph(

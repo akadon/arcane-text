@@ -3,6 +3,7 @@
 
 import { speakNarration, stopSpeaking } from '../prompts/media';
 import { KOKORO_VOICE_MAP } from '../../ai/agents/shared.js';
+import { duckAmbient } from './ambient.js';
 
 const KEY_ENABLED = 'at_local_tts_enabled';
 const KEY_URL = 'at_local_tts_url';
@@ -67,6 +68,7 @@ export function stopAllTts() {
     try { URL.revokeObjectURL(activeObjectUrl); } catch { /* ignore */ }
     activeObjectUrl = null;
   }
+  duckAmbient(false);
   stopSpeaking();
 }
 
@@ -78,6 +80,7 @@ export async function speakWithLocalOrBrowserTts(text = '', { onEnd, speechPlan 
     .replace(/[*_`>#]/g, '')
     .trim();
   if (!clean) { onEnd?.(); return false; }
+  duckAmbient(true);
 
   const settings = getLocalTtsSettings();
   const session = playback;
@@ -88,18 +91,35 @@ export async function speakWithLocalOrBrowserTts(text = '', { onEnd, speechPlan 
     stopAllTts();
     onEnd?.();
   };
+  const splitLongChunk = (str, voice) => (
+    str.length <= 900
+      ? [{ text: str, voice }]
+      : (str.match(/[\s\S]{1,900}(?:[.!?]\s+|$)|[\s\S]{1,900}(?:\s|$)|[\s\S]{1,900}/g) || [str]).map(t => ({ text: t.trim(), voice })).filter(c => c.text)
+  );
   const buildVoicedChunks = () => {
     if (!settings.enabled || !Array.isArray(speechPlan) || !speechPlan.length) {
-      return (clean.match(/[\s\S]{1,950}(?:[.!?]\s+|$)|[\s\S]{1,950}(?:\s|$)|[\s\S]{1,950}/g) || [clean])
-        .map(t => ({ text: t, voice: settings.voice }));
+      return splitLongChunk(clean, settings.voice);
     }
     const rawSegs = splitSpeechSegments(clean);
-    return rawSegs.map(seg => {
-      if (!seg.isDialogue) return { text: seg.text, voice: settings.voice };
-      const match = speechPlan.find(p => p?.quote && seg.text.includes(String(p.quote).replace(/^[“"]|[”"]$/g, '').slice(0, 18)));
+    let planCursor = 0;
+    const out = [];
+    for (const seg of rawSegs) {
+      if (!seg.isDialogue) {
+        out.push(...splitLongChunk(seg.text, settings.voice));
+        continue;
+      }
+      const normSeg = seg.text.replace(/^[“"]|[”"]$/g, '').toLowerCase();
+      let matchIdx = -1;
+      for (let i = planCursor; i < speechPlan.length; i += 1) {
+        const needle = String(speechPlan[i]?.quote || '').replace(/^[“"]|[”"]$/g, '').slice(0, 18).toLowerCase();
+        if (needle && normSeg.includes(needle)) { matchIdx = i; break; }
+      }
+      const match = matchIdx >= 0 ? speechPlan[matchIdx] : null;
+      if (matchIdx >= 0) planCursor = matchIdx + 1;
       const voice = (match && KOKORO_VOICE_MAP[match.voiceHint]) || settings.voice;
-      return { text: seg.text, voice };
-    });
+      out.push(...splitLongChunk(seg.text, voice));
+    }
+    return out;
   };
   const chunks = buildVoicedChunks();
   async function play(index) {
@@ -130,7 +150,11 @@ export async function speakWithLocalOrBrowserTts(text = '', { onEnd, speechPlan 
         activeObjectUrl = null;
         play(index + 1);
       };
-      audio.onerror = fallback;
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        if (activeObjectUrl === url) activeObjectUrl = null;
+        fallback();
+      };
       await audio.play();
       return true;
     } catch { return fallback(); }

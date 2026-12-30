@@ -197,14 +197,36 @@ export function timelineReducer(state, action) {
       return { ...state, npcVoices: { ...state.npcVoices, [action.payload.name]: { tone: action.payload.tone || 'neutral', vocabulary: action.payload.vocabulary || '', mannerisms: action.payload.mannerisms || '', topics: action.payload.topics || [] } } };
     }
 
+    case 'AMEND_LAST_TURN_PATCH': {
+      const timeline = state.patchTimeline || [];
+      if (!timeline.length) return state;
+      const last = timeline[timeline.length - 1];
+      if ((last.turn || 0) !== (state.turn || 0)) return state;
+      const baseBefore = action.payload?.beforeState;
+      if (!baseBefore) return state;
+      const { forward, inverse } = computeStatePatch(baseBefore, state);
+      const updated = { ...last, forward, inverse };
+      return { ...state, patchTimeline: [...timeline.slice(0, -1), updated] };
+    }
+
     case 'COMMIT_TURN_STATE': {
       const committed = action.payload?.state;
       if (!committed || typeof committed !== 'object') return state;
+      // Preserve live UI/device preferences, newly arrived media, and clues pinned while loading.
+      const existingPinned = state.pinnedClues || [];
+      const committedPinned = committed.pinnedClues || [];
+      const seenPinIds = new Set(committedPinned.map(p => p?.id || p?.text));
+      const mergedPinned = [
+        ...existingPinned.filter(p => p && !seenPinIds.has(p.id || p.text)),
+        ...committedPinned,
+      ].slice(0, 40);
       return {
         ...state,
         ...committed,
-        // The image queue can finish during narration. Its results are independent
-        // of the turn snapshot and must survive the eventual draft commit.
+        theme: state.theme,
+        fontSize: state.fontSize,
+        activeModal: state.activeModal,
+        pinnedClues: mergedPinned,
         characterPortrait: state.characterPortrait,
         portraitHistory: state.portraitHistory,
         sceneIllustrations: state.sceneIllustrations,

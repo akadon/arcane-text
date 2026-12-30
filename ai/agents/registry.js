@@ -1,4 +1,4 @@
-import { AGENT_SPECS, AGENT_IDS, COUNCIL_PRESETS, ALL_ON, BALANCED_ON, LIGHT_ON } from './specs.js';
+import { AGENT_SPECS, AGENT_IDS, COUNCIL_PRESETS, ALL_ON, BALANCED_ON, ECONOMY_ON, LIGHT_ON } from './specs.js';
 
 export { AGENT_SPECS, AGENT_IDS, COUNCIL_PRESETS };
 
@@ -49,6 +49,7 @@ export function setAgentCouncilPrefs(patch = {}) {
     next.preset = patch.preset;
     if (patch.preset === 'full') { next.enabled = true; next.agents = { ...ALL_ON }; }
     else if (patch.preset === 'balanced') { next.enabled = true; next.agents = { ...BALANCED_ON }; }
+    else if (patch.preset === 'economy') { next.enabled = true; next.agents = { ...ECONOMY_ON }; }
     else if (patch.preset === 'light') { next.enabled = true; next.agents = { ...LIGHT_ON }; }
     else if (patch.preset === 'classic') { next.enabled = false; }
   }
@@ -150,6 +151,19 @@ export const setHostilityWatch = (watch) => writeSessionJson(HOSTILITY_WATCH_KEY
 export const getHostilityWatch = () => readSessionJson(HOSTILITY_WATCH_KEY);
 export const setVisualContinuity = (notes) => writeSessionJson(VISUAL_CONTINUITY_KEY, notes);
 export const getVisualContinuity = () => readSessionJson(VISUAL_CONTINUITY_KEY);
+
+export function clearCampaignCouncilCues() {
+  for (const key of [
+    WORLD_PULSE_KEY,
+    QUALITY_CUE_KEY,
+    ATMOSPHERE_KEY,
+    FACT_CHECK_KEY,
+    HOSTILITY_WATCH_KEY,
+    VISUAL_CONTINUITY_KEY,
+  ]) {
+    writeSessionJson(key, null);
+  }
+}
 
 export function emitAgentActivity({ phase = 'idle', activeAgents = [], label = '' } = {}) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;

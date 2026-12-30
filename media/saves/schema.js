@@ -1,6 +1,20 @@
 import { buildOpenWorld } from '../../engine/core/world-genesis';
 import { recordLocationVisit } from '../../engine/world/world-graph';
-import { SAVE_VERSION } from './storage.js';
+
+export const SAVE_VERSION = 8;
+
+function dedupeEdges(edges = []) {
+  const seen = new Set();
+  const out = [];
+  for (const e of edges) {
+    if (!e || !e.from || !e.to) continue;
+    const key = `${e.from}=>${e.to}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+}
 
 function migrate(data) {
   if (!data) return defaults();
@@ -93,7 +107,7 @@ function migrate(data) {
         ...openWorld.worldGraph,
         current: data.currentLocation || existingGraph.current || openWorld.startLocation,
         nodes: { ...openWorld.worldGraph.nodes, ...existingGraph.nodes },
-        edges: [...openWorld.worldGraph.edges, ...(existingGraph.edges || [])],
+        edges: dedupeEdges([...openWorld.worldGraph.edges, ...(existingGraph.edges || [])]),
       }
       : (data.codex?.locations || []).reduce(
         (g, loc) => recordLocationVisit(g, g.current, loc.name, { summary: loc.description || '' }),

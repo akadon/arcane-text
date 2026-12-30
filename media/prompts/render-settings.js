@@ -1,5 +1,4 @@
 import { DEFAULT_NOVA_CHECKPOINT, DEFAULT_SDXL_VAE, DEFAULT_UPSCALE_MODEL, COMFY_QUALITY_PRESETS } from '../comfy/comfyui';
-import { isLocalImageProvider } from './image-settings.js';
 
 export const TTS_VOLUME = 0.9;
 export const TTS_RATE = 0.95;
@@ -47,7 +46,8 @@ export function getComfySettings() {
   };
   try {
     const raw = JSON.parse(localStorage.getItem(COMFY_SETTINGS_KEY) || '{}');
-    return { ...defaults, ...raw, provider: isLocalImageProvider(raw.provider || DEFAULT_IMAGE_PROVIDER) ? (raw.provider || DEFAULT_IMAGE_PROVIDER) : DEFAULT_IMAGE_PROVIDER };
+    const chosen = raw.provider || DEFAULT_IMAGE_PROVIDER;
+    return { ...defaults, ...raw, provider: IMAGE_PROVIDERS[chosen]?.local ? chosen : DEFAULT_IMAGE_PROVIDER };
   } catch {
     return defaults;
   }

@@ -2,6 +2,8 @@
 // sparse event sounds generated with the Web Audio API.
 let ctx = null;
 let master = null;
+let targetVolume = 0.5;
+let isDucked = false;
 let current = null;
 let currentId = 'none';
 let eventTimer = null;
@@ -14,7 +16,7 @@ function getContext() {
   if (!ctx) {
     ctx = new AudioCtor();
     master = ctx.createGain();
-    master.gain.value = 0.5;
+    master.gain.value = targetVolume;
     master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') {
@@ -113,9 +115,31 @@ function build(id) {
     synth.connect(synthGain).connect(master);
     synth.start();
     layers.push({ source: synth, volume: synthGain });
-  } else if (id === 'harbor') {
+  } else if (id === 'harbor' || id === 'coast') {
     layers.push(loopNoise(context, { type: 'lowpass', frequency: 420, gain: 0.075, brown: true }));
     layers.push(loopNoise(context, { type: 'bandpass', frequency: 980, q: 0.5, gain: 0.018 }));
+  } else if (id === 'cave') {
+    layers.push(loopNoise(context, { type: 'lowpass', frequency: 190, gain: 0.065, brown: true }));
+  } else if (id === 'desert') {
+    layers.push(loopNoise(context, { type: 'bandpass', frequency: 650, q: 0.4, gain: 0.055, brown: true }));
+  } else if (id === 'swamp') {
+    layers.push(loopNoise(context, { type: 'lowpass', frequency: 520, gain: 0.055, brown: true }));
+    layers.push(loopNoise(context, { type: 'bandpass', frequency: 2100, q: 0.8, gain: 0.014 }));
+  } else if (id === 'arctic') {
+    layers.push(loopNoise(context, { type: 'bandpass', frequency: 1100, q: 0.5, gain: 0.06, brown: true }));
+  } else if (id === 'city' || id === 'market') {
+    layers.push(loopNoise(context, { type: 'bandpass', frequency: 620, q: 0.7, gain: 0.055, brown: true }));
+  } else if (id === 'battlefield') {
+    layers.push(loopNoise(context, { type: 'lowpass', frequency: 300, gain: 0.085, brown: true }));
+  } else if (id === 'temple') {
+    const hum = context.createOscillator();
+    const humGain = context.createGain();
+    hum.type = 'sine';
+    hum.frequency.value = 110;
+    humGain.gain.value = 0.016;
+    hum.connect(humGain).connect(master);
+    hum.start();
+    layers.push({ source: hum, volume: humGain });
   }
   return layers;
 }
@@ -123,12 +147,19 @@ function build(id) {
 export function resolveAutoAmbient(environment = 'town', weather = 'clear') {
   const w = String(weather || '').toLowerCase();
   if (/rain|storm|downpour/.test(w)) return 'rain';
+  if (/snow|blizzard|frost/.test(w)) return 'arctic';
   const e = String(environment || '').toLowerCase();
   if (e === 'scifi') return 'scifi';
-  if (e === 'port' || e === 'coastal') return 'harbor';
-  if (e === 'dungeon' || e === 'ruins' || e === 'cave') return 'dungeon';
+  if (e === 'port' || e === 'coastal' || e === 'coast') return 'harbor';
+  if (e === 'cave') return 'cave';
+  if (e === 'dungeon' || e === 'ruins') return 'dungeon';
+  if (e === 'swamp' || e === 'marsh') return 'swamp';
+  if (e === 'desert') return 'desert';
   if (e === 'wilderness' || e === 'forest') return 'forest';
   if (e === 'tavern') return 'tavern';
+  if (e === 'temple' || e === 'shrine') return 'temple';
+  if (e === 'market' || e === 'city') return 'market';
+  if (e === 'battlefield') return 'battlefield';
   return 'campfire';
 }
 
@@ -172,12 +203,25 @@ export function setAmbient(id = 'none') {
   const context = getContext();
   if (!context) return;
   context.resume?.().catch(() => {});
+  if (master) {
+    const dest = isDucked ? targetVolume * 0.35 : targetVolume;
+    master.gain.setValueAtTime(0.001, context.currentTime);
+    master.gain.linearRampToValueAtTime(dest, context.currentTime + 0.25);
+  }
   current = build(id);
   scheduleEvents(id);
 }
 
 export function setAmbientVolume(value = 0.5) {
-  if (master && ctx) master.gain.setTargetAtTime(Math.max(0, Math.min(1, value)), ctx.currentTime, 0.05);
+  targetVolume = Math.max(0, Math.min(1, Number(value) || 0));
+  const eff = isDucked ? targetVolume * 0.35 : targetVolume;
+  if (master && ctx) master.gain.setTargetAtTime(eff, ctx.currentTime, 0.05);
+}
+
+export function duckAmbient(ducked = false) {
+  isDucked = Boolean(ducked);
+  const eff = isDucked ? targetVolume * 0.35 : targetVolume;
+  if (master && ctx) master.gain.setTargetAtTime(eff, ctx.currentTime, 0.08);
 }
 
 export function stopAmbient() {

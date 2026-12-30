@@ -1,74 +1,491 @@
-/* Landing page and character builder */
+/* === Entry Interface: The Obsidian Rift Monolith & Illuminated Folio === */
 .adventure-home {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(420px, 42%);
-  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse 68% 48% at 18% 12%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 64%),
+    radial-gradient(ellipse 60% 48% at 84% 16%, rgba(92, 214, 255, 0.11), transparent 64%),
+    var(--bg);
 }
-.cover {
-  display: grid;
-  place-content: end start;
+
+.rift-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rift-stage {
   position: relative;
-  padding: clamp(36px, 6vw, 108px);
-  color: #fff3cc;
-  background: linear-gradient(180deg,#0b201f10 20%,#11292430 52%,#091e1cef 96%), url('/crossing.svg') center/cover;
+  z-index: 1;
+  width: 100%;
+  max-width: 920px;
+  margin: auto;
+  padding: clamp(42px, 6vh, 74px) clamp(18px, 4vw, 40px) clamp(28px, 4vh, 48px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(22px, 3.2vh, 34px);
 }
-.cover::before {
+
+.rift-masthead {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 680px;
+}
+
+.kicker {
+  font: 700 11px/1.4 var(--ui-font);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.rift-masthead h1 {
+  font: 400 clamp(44px, 6.2vw, 76px)/1.03 var(--book);
+  letter-spacing: -0.03em;
+  margin: 0;
+  color: var(--text);
+  text-shadow: 0 8px 34px color-mix(in srgb, var(--gold) 18%, transparent);
+}
+
+.ornament {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: min(320px, 72vw);
+  color: var(--gold);
+  font-size: 13px;
+}
+.ornament::before,
+.ornament::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-gold), transparent);
+}
+
+.masthead-sub {
+  margin: 2px 0 0;
+  font: 400 15px/1.55 var(--ui-font);
+  color: var(--text2);
+}
+
+.home-menu {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.home-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg2));
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* Returning-Hero Illuminated Folio Bookmark */
+.home-menu .bookmark {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg2) 88%, transparent);
+  backdrop-filter: blur(10px);
+  overflow-wrap: anywhere;
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.home-menu .bookmark:hover {
+  border-color: var(--border-gold);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+}
+
+.home-menu .home-continue-primary {
+  border-color: var(--border-gold);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, var(--gold) 20%, var(--bg2)), color-mix(in srgb, var(--bg2) 92%, rgba(92, 214, 255, 0.08)));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+}
+
+.bookmark-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bookmark-title strong {
+  font: 600 16px/1.3 var(--book);
+  color: var(--text);
+}
+
+.home-continue-primary .bookmark-title strong {
+  color: var(--gold-bright, var(--gold));
+}
+
+.bookmark-pill {
+  font: 700 11px/1 var(--ui-font);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-gold);
+  color: var(--gold-bright, var(--gold));
+  background: var(--illuminated);
+}
+
+.home-menu .bookmark small {
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.bookmark-time {
+  opacity: 0.8;
+  font-size: 12px;
+}
+
+/* 2x2 Sculptural Portal Deck (stretched-link buttons preserve exact E2E button text!) */
+.home-routes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.route.portal-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 22px 22px;
+  min-height: 148px;
+  border-radius: 16px;
+  transition: transform 0.2s ease;
+}
+
+.route.portal-card::before {
   content: '';
   position: absolute;
-  inset: 20px;
+  inset: 0 22px auto 22px;
+  height: 2px;
+  border-radius: 999px;
+  z-index: 1;
   pointer-events: none;
-  border: 1px solid #e8cb885c;
+  opacity: 0.72;
 }
-.cover h1 { font: 400 clamp(56px, 7vw, 126px)/1.07 var(--book); letter-spacing: -.05em; margin: 14px 0 20px; }
-.kicker,.cover-caption { font: 650 11px/1.5 var(--ui-font); letter-spacing: .16em; text-transform: uppercase; }
-.cover-caption,.cover .kicker { color: #f5d192; }
-.ornament { display:flex; align-items:center; gap:12px; color:#f1ce88; margin-bottom:15px; }
-.ornament::after { content:''; height:1px; width: min(250px, 35vw); background:linear-gradient(to right,#e5c181,transparent); }
-.home-page { display:flex; padding: 82px clamp(22px,4vw,82px) 36px; min-width:0; }
-.home-menu { width:100%; min-width:0; max-width:32rem; margin:auto; display:grid; border:0; gap:16px; }
-.home-menu h2,.hero-roll h1 { font:400 clamp(31px,3vw,54px)/1.1 var(--book); letter-spacing:-.03em; overflow-wrap:anywhere; }
-.home-menu .kicker { color:var(--accent2); }
-.home-menu button { cursor:pointer; font:600 16px var(--ui-font); text-align:left; color:var(--text); border:1px solid var(--border); background:var(--bg2); border-radius:12px; }
-.home-menu button:hover { border-color:var(--gold); }
-.home-menu .bookmark { display:grid; gap:5px; padding:18px 22px; overflow-wrap:anywhere; }
-.home-menu .home-continue-primary { background:var(--amber); color:#fff9ed; border-color:transparent; }
-.home-menu .home-continue-primary small { color:inherit; }
-.home-menu small { color:var(--text2); line-height:1.45; }
-.home-routes { display:grid; gap:9px; }
-.route { position:relative; isolation:isolate; display:grid; padding:16px 18px 16px 66px; gap:5px; }
-.route button { border:0; padding:0; background:none; }
-.route button::before { content:''; position:absolute; inset:0; border:1px solid var(--border); border-radius:12px; background:var(--bg2); z-index:-1; }
-.route button::after { content:'0' attr(data-index); position:absolute; left:18px; top:17px; font:italic 20px var(--book); color:var(--gold); }
-.route:has(button:enabled):is(:hover,:focus-within) button::before { border-color:var(--accent2); background:var(--bg3); }
-.route small { pointer-events:none; font-size:14px; }
-.route:has(button:disabled) { opacity:.55; }
-.home-menu .btn-load-back { padding:14px; text-align:center; }
-.home-menu .play-note { margin-top:4px; font-size:12px; }
-.app .create-screen { padding:clamp(12px,4vw,50px); background:radial-gradient(ellipse at 30% 0%, var(--bg3), transparent 80%), var(--bg); }
+.portal-card.realm-gold::before { background: linear-gradient(90deg, transparent, var(--gold), transparent); }
+.portal-card.realm-violet::before { background: linear-gradient(90deg, transparent, var(--purple, #b68df5), transparent); }
+.portal-card.realm-cyan::before { background: linear-gradient(90deg, transparent, #5cd6ff, transparent); }
+.portal-card.realm-bronze::before { background: linear-gradient(90deg, transparent, var(--accent2, #c89a56), transparent); }
+
+.portal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  margin-bottom: 2px;
+}
+
+.portal-glyph {
+  width: 28px;
+  height: 28px;
+  color: var(--gold);
+}
+.portal-card.realm-violet .portal-glyph { color: var(--purple, #b68df5); }
+.portal-card.realm-cyan .portal-glyph { color: #5cd6ff; }
+.portal-card.realm-bronze .portal-glyph { color: var(--accent2, #c89a56); }
+
+.portal-arrow {
+  font-size: 16px;
+  color: var(--text2);
+  opacity: 0.65;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.route.portal-card button {
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: 600 20px/1.25 var(--book);
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.route.portal-card button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--bg3) 70%, transparent), color-mix(in srgb, var(--bg2) 92%, transparent));
+  backdrop-filter: blur(12px);
+  z-index: -1;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.route.portal-card:has(button:enabled):is(:hover, :focus-within) {
+  transform: translateY(-2px);
+}
+
+.route.portal-card:has(button:enabled):is(:hover, :focus-within) button::before {
+  border-color: var(--border-gold);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+}
+
+.route.portal-card:has(button:enabled):is(:hover, :focus-within) .portal-arrow {
+  color: var(--gold-bright, var(--gold));
+  transform: translate(2px, -2px);
+  opacity: 1;
+}
+
+.route.portal-card small {
+  pointer-events: none;
+  color: var(--text2);
+  font-size: 13.5px;
+  line-height: 1.48;
+}
+
+.route.portal-card:has(button:disabled) {
+  opacity: 0.55;
+}
+
+/* Chronicle Vault (Load view) */
+.chronicle-vault {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vault-empty {
+  text-align: center;
+  color: var(--text2);
+  margin: 8px 0;
+}
+
+.all-saves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.home-menu .btn-load-back {
+  align-self: center;
+  min-width: 180px;
+  min-height: 44px;
+  padding: 10px 24px;
+  text-align: center;
+  cursor: pointer;
+  font: 600 14px var(--ui-font);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg2);
+}
+
+.home-menu .btn-load-back:hover {
+  border-color: var(--border-gold);
+  color: var(--gold-bright, var(--gold));
+}
+
+.home-foot {
+  text-align: center;
+  padding-top: 4px;
+}
+
+.home-menu .play-note {
+  color: var(--text2);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+/* === Illuminated Character Bookplate (SetupScreen) === */
+.app .create-screen {
+  padding: clamp(16px, 4vw, 48px);
+  background:
+    radial-gradient(ellipse 65% 45% at 24% 0%, color-mix(in srgb, var(--gold) 12%, transparent), transparent 65%),
+    radial-gradient(ellipse 55% 45% at 82% 8%, rgba(92, 214, 255, 0.09), transparent 65%),
+    var(--bg);
+}
+
 .app .hero-roll {
-  width:100%; max-width:620px; display:grid; gap:14px; margin:auto; padding:clamp(15px,3vw,34px);
-  background:var(--bg-panel); border:1px solid var(--border); border-radius:18px; overflow-wrap:anywhere;
+  width: 100%;
+  max-width: 660px;
+  display: grid;
+  gap: 16px;
+  margin: auto;
+  padding: clamp(20px, 3.5vw, 36px);
+  background: var(--bg-panel, var(--bg2));
+  border: 1px solid var(--border-gold, var(--border));
+  border-radius: 20px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.28);
+  overflow-wrap: anywhere;
 }
-.hero-roll label { display:grid; min-width:0; gap:6px; font-size:14px; }
-.hero-roll .setup-input { min-width:0; padding:12px; font:16px var(--ui-font); }
-.hero-roll textarea { min-height:70px; resize:vertical; }
-.hero-roll :is(p,small) { color:var(--text2); line-height:1.5; }
-.roll-fields,.roll-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.roll-stats { grid-template-columns:repeat(3,minmax(0,1fr)); font-variant-numeric:tabular-nums; }
-.roll-stats span { background:var(--bg3); padding:10px 0; border-radius:8px; text-align:center; }
-.hero-roll button { min-height:44px; margin:0; border-radius:9px; }
-@media (max-width:850px) {
-  .adventure-home { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
-  .cover { min-height:clamp(158px,28vh,245px); padding:60px 24px 22px; background-position:center 55%; }
-  .cover::before { inset:10px; }
-  .cover h1 { font-size:clamp(42px,11vw,60px); margin:4px 0; }
-  .cover-caption,.ornament,.home-menu>.kicker { display:none; }
-  .home-page { padding:24px 16px; }
-  .home-menu { gap:12px; }
-  .route { padding:12px 12px 12px 50px; }
-  .route button::after { left:12px; top:11px; }
-  .route small { font-size:13px; }
+
+.bookplate-head {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.hero-roll h1 {
+  font: 400 clamp(30px, 3.4vw, 46px)/1.1 var(--book);
+  letter-spacing: -0.025em;
+  margin: 0;
+  color: var(--text);
+}
+
+.bookplate-head strong {
+  color: var(--gold-bright, var(--gold));
+  font: 600 14px/1.4 var(--ui-font);
+}
+
+.bookplate-lore {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+}
+
+.bookplate-lore p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.hero-roll label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text2);
+}
+
+.hero-roll .setup-input {
+  min-width: 0;
+  padding: 11px 12px;
+  font: 15px var(--ui-font);
+}
+
+.hero-roll textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.hero-roll :is(p, small) {
+  color: var(--text2);
+  line-height: 1.5;
+}
+
+.roll-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.roll-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-stats span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  padding: 9px 4px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.roll-stats span em {
+  font-style: normal;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text2);
+}
+
+.roll-stats span b {
+  font-size: 16px;
+  color: var(--text);
+}
+
+.bookplate-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bookplate-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bookplate-secondary button {
+  flex: 1 1 150px;
+}
+
+.hero-roll button {
+  min-height: 44px;
+  margin: 0;
+  border-radius: 10px;
+}
+
+@media (max-width: 720px) {
+  .rift-stage {
+    padding: 48px 16px 28px;
+    gap: 18px;
+  }
+  .home-routes,
+  .all-saves,
+  .bookplate-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .route.portal-card {
+    min-height: 116px;
+    padding: 16px 18px;
+  }
+  .roll-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

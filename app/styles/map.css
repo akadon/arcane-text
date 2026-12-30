@@ -1,4 +1,50 @@
-/* === Living World Atlas (High-Contrast Dark & Light Themes) === */
+/* === Living World Atlas (High-Contrast Dark Obsidian & Light Parchment) === */
+:root {
+  --map-land: #20312b;
+  --map-highland: #2f3b3f;
+  --map-forest: #163029;
+  --map-sea: #112c3c;
+  --map-coast: #5b8790;
+  --map-marsh: #1f3a37;
+  --map-river: #4f7e89;
+  --map-road: #d8c99a;
+  --map-peak: #5f6c67;
+  --map-peak-stroke: #223030;
+  --map-peak-shade: #364542;
+  --map-snow: #b9c7bf;
+  --map-tree: #3a644e;
+  --map-tree-stroke: #112b24;
+  --map-reed: #5e8280;
+  --map-town-fill: #594a38;
+  --map-town-wall: #e2c28e;
+  --map-town-road: #b9996b;
+  --map-roof: #946b4b;
+  --map-scifi-fill: #102736;
+  --map-label: #dbe0c6;
+}
+:root[data-theme="light"] {
+  --map-land: #dfd5be;
+  --map-highland: #cfc5ae;
+  --map-forest: #c4cfba;
+  --map-sea: #b8cfd6;
+  --map-coast: #6f949e;
+  --map-marsh: #c8d2c3;
+  --map-river: #7aa3b0;
+  --map-road: #8f6e3a;
+  --map-peak: #b2a793;
+  --map-peak-stroke: #6e6352;
+  --map-peak-shade: #968b77;
+  --map-snow: #f5f1e6;
+  --map-tree: #789472;
+  --map-tree-stroke: #4c6449;
+  --map-reed: #6c8a85;
+  --map-town-fill: #c9b592;
+  --map-town-wall: #7a5827;
+  --map-town-road: #9c7a49;
+  --map-roof: #b47d54;
+  --map-scifi-fill: #cfe4ec;
+  --map-label: #3a3428;
+}
 .context-map { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .context-map-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
@@ -83,7 +129,10 @@
   fill: #f4efe4; font-size: 9px; font-weight: 700;
   paint-order: stroke; stroke: rgba(10, 16, 22, 0.94); stroke-width: 3.6px; stroke-linejoin: round;
 }
-:root[data-theme="light"] .map-node-circle { fill: #faf5eb; stroke: #8f6422; }
+:root[data-theme="light"] .map-node-pin:not(.selected):not(.scifi):not(.rumored) .map-node-circle { fill: #faf5eb; stroke: #8f6422; }
+:root[data-theme="light"] .map-node-pin.rumored:not(.selected) .map-node-circle { fill: rgba(250, 245, 235, 0.9); stroke: #8f6422; }
+:root[data-theme="light"] .map-node-pin.scifi .map-node-circle { fill: #e1f4fb; stroke: #0e7fa3; }
+:root[data-theme="light"] .map-node-pin.scifi .map-node-core { fill: #0e7fa3; }
 :root[data-theme="light"] .map-node-q { fill: #7a5216; }
 :root[data-theme="light"] .map-node-label {
   fill: #1f2421; stroke: rgba(248, 242, 230, 0.92);

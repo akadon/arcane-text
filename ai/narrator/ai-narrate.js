@@ -272,7 +272,7 @@ Give three distinct options tied to visible people, objects or routes in JSON. I
 }
 
 // Keep reasoning, transport errors and unfinished streams outside the chronicle.
-export async function readNarration(response, onChunk) {
+export async function readNarration(response, onChunk, { chunkStallMs = 25000 } = {}) {
   let text = '';
   let complete = false;
   let usage;
@@ -280,13 +280,14 @@ export async function readNarration(response, onChunk) {
     if (data.error) throw new Error('The provider interrupted this turn.');
     usage = data.usage || usage;
     const choice = data.choices?.[0];
-    checkCompletion(choice);
+    const substantive = text.trim().length >= 160;
+    checkCompletion(choice, { allowLength: substantive });
     const chunk = choice?.delta?.content ?? choice?.message?.content;
     if (typeof chunk === 'string' && chunk.length) {
       text += chunk;
       onChunk?.(chunk, text);
     }
-    if (choice?.finish_reason === 'stop') complete = true;
+    if (choice?.finish_reason === 'stop' || (choice?.finish_reason === 'length' && text.trim().length >= 160)) complete = true;
   }
   if (response.headers.get('content-type')?.includes('application/json')) {
     consume(await response.json());
@@ -300,9 +301,19 @@ export async function readNarration(response, onChunk) {
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
+    const readWithStallTimeout = () => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reader.cancel().catch(() => {});
+        reject(new Error('Stream stalled while waiting for the next chunk.'));
+      }, chunkStallMs);
+      reader.read().then(
+        val => { clearTimeout(timer); resolve(val); },
+        err => { clearTimeout(timer); reject(err); },
+      );
+    });
     try {
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await readWithStallTimeout();
         if (done) break;
         const lines = (buffer + value).split('\n');
         buffer = lines.pop();
@@ -322,7 +333,7 @@ export async function requestStory(body, signal, onChunk, options = {}) {
   const startedAt = Date.now();
   const skippedProviders = new Set();
   const ranked = rankRoutesForTask(STORY_ROUTES);
-  const nonCooling = ranked.filter(r => !r.provider || !isProviderCoolingDown(r.provider));
+  const nonCooling = ranked.filter(r => !r.provider || !isProviderCoolingDown(r.provider, 'story'));
   const routes = nonCooling.length ? nonCooling : ranked;
   let failure;
   for (const route of routes) {

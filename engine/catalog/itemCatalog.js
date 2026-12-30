@@ -25,12 +25,12 @@ export const BASES = {
     { id: 'crossbow', name: 'Heavy Crossbow', damageDie: '1d10', damageType: 'piercing', value: 50, tags: ['ranged', 'heavy', 'two-handed'] },
   ],
   armor: [
-    { id: 'leather', name: 'Leather Armor', armor: 1, value: 10, attacker: false },
-    { id: 'studded', name: 'Studded Leather', armor: 2, value: 45 },
-    { id: 'chain_shirt', name: 'Chain Shirt', armor: 3, value: 50 },
-    { id: 'breastplate', name: 'Breastplate', armor: 4, value: 400 },
-    { id: 'half_plate', name: 'Half Plate', armor: 5, value: 750 },
-    { id: 'plate', name: 'Plate Armor', armor: 8, value: 1500 },
+    { id: 'leather', name: 'Leather Armor', armorBase: 11, armorType: 'light', value: 10 },
+    { id: 'studded', name: 'Studded Leather', armorBase: 12, armorType: 'light', value: 45 },
+    { id: 'chain_shirt', name: 'Chain Shirt', armorBase: 13, armorType: 'medium', value: 50 },
+    { id: 'breastplate', name: 'Breastplate', armorBase: 14, armorType: 'medium', value: 400 },
+    { id: 'half_plate', name: 'Half Plate', armorBase: 15, armorType: 'medium', value: 750 },
+    { id: 'plate', name: 'Plate Armor', armorBase: 18, armorType: 'heavy', value: 1500 },
   ],
   shield: [{ id: 'shield', name: 'Shield', armor: 2, value: 10 }],
   ring: [

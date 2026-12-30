@@ -73,7 +73,7 @@
   color: var(--text2);
   border-radius: 4px;
   padding: 0 5px;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   line-height: 1.5;
 }
@@ -150,11 +150,11 @@
   font-size: 11.5px;
   color: var(--text);
 }
-.settings-mode-head span { font-size: 10.5px; color: var(--gold); }
+.settings-mode-head span { font-size: 11px; color: var(--gold); }
 .settings-mode-desc {
   display: block;
   margin: 2px 0 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text2);
 }
 .settings-lora-warn {
@@ -221,7 +221,7 @@
 .gallery-prompt-details summary { cursor: pointer; color: var(--text2); }
 .gallery-prompt-text {
   margin: 4px 0 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.4;
   max-height: 76px;
   overflow-y: auto;

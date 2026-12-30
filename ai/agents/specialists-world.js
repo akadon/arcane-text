@@ -1,5 +1,5 @@
 import { runSpecialistAgent } from './client.js';
-import { setWorldPulse, setLastQualityCue } from './registry.js';
+import { setWorldPulse, setLastQualityCue, getLastQualityCue } from './registry.js';
 
 export function shouldRunCartographer(state, { command = '', prose = '', locationChanged = false } = {}) {
   if (locationChanged) return true;
@@ -116,7 +116,11 @@ export async function runProseCritic(state, { command = '', prose = '' } = {}, o
         ].filter(Boolean),
       });
     } else {
-      setLastQualityCue(null);
+      const prev = getLastQualityCue();
+      const preserveGuard = prev?.turn === (state.turn || 0)
+        && Array.isArray(prev?.flags)
+        && prev.flags.some(f => f === 'fact_check' || f === 'hostility_guard');
+      if (!preserveGuard) setLastQualityCue(null);
     }
   }
   return res;

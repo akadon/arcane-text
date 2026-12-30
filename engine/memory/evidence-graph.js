@@ -19,7 +19,7 @@ export function buildEvidenceGraph(state = {}) {
     nodes.push({ id: `clue:${clue.id}`, kind: 'clue', label: clue.text, tokens: tokensOf(clue.text), location: clue.location || '' });
   }
   for (const npc of (state.codex?.npcs || [])) {
-    if (!npc?.name) continue;
+    if (!npc?.name || npc.hidden || npc.visibility === 'hidden') continue;
     nodes.push({ id: `npc:${npc.name}`, kind: 'npc', label: npc.name, tokens: tokensOf(`${npc.name} ${npc.description || ''}`) });
   }
   for (const q of (state.quests?.active || [])) {
@@ -35,7 +35,9 @@ export function buildEvidenceGraph(state = {}) {
     for (let j = i + 1; j < nodes.length; j += 1) {
       let overlap = 0;
       for (const tok of nodes[i].tokens) if (nodes[j].tokens.has(tok)) overlap += 1;
-      if (overlap >= 1) edges.push({ from: nodes[i].id, to: nodes[j].id, weight: overlap });
+      const directNameLink = (nodes[i].kind === 'npc' && nodes[j].label.toLowerCase().includes(nodes[i].label.toLowerCase()))
+        || (nodes[j].kind === 'npc' && nodes[i].label.toLowerCase().includes(nodes[j].label.toLowerCase()));
+      if (overlap >= 2 || directNameLink) edges.push({ from: nodes[i].id, to: nodes[j].id, weight: Math.max(overlap, directNameLink ? 2 : 0) });
     }
   }
   return { nodes, edges };
@@ -59,8 +61,8 @@ export function findUnlinkedClueCluster(state = {}) {
   const clues = graph.nodes.filter(n => n.kind === 'clue');
   const linkedClueIds = new Set();
   for (const e of graph.edges) {
-    if (e.from.startsWith('clue:')) linkedClueIds.add(e.from);
-    if (e.to.startsWith('clue:')) linkedClueIds.add(e.to);
+    if (e.from.startsWith('clue:') && !e.to.startsWith('clue:')) linkedClueIds.add(e.from);
+    if (e.to.startsWith('clue:') && !e.from.startsWith('clue:')) linkedClueIds.add(e.to);
   }
   const unlinked = clues.filter(c => !linkedClueIds.has(c.id)).map(c => c.label);
   return {

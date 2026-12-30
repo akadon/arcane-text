@@ -286,10 +286,11 @@ export function applyAgentEnrichment(state, patch = {}) {
   if (Array.isArray(patch.clockDeltas) && patch.clockDeltas.length && Array.isArray(next.worldClocks)) {
     const worldClocks = next.worldClocks.map(c => {
       const hit = patch.clockDeltas.find(d => d.id === c.id);
-      if (!hit || c.progress >= c.max) return c;
-      const delta = Math.max(-1, Math.min(1, Number(hit.delta) || 0));
-      const progress = Math.max(0, Math.min(c.max, (Number(c.progress) || 0) + delta));
-      return { ...c, progress, completed: progress >= c.max };
+      const max = Number(c.max) || 4;
+      if (!hit || (Number(c.progress) || 0) >= max) return c;
+      const delta = Math.max(-1, Math.min(1, Math.round(Number(hit.delta) || 0)));
+      const progress = Math.max(0, Math.min(max, (Number(c.progress) || 0) + delta));
+      return { ...c, progress, completed: progress >= max };
     });
     next = { ...next, worldClocks };
   }

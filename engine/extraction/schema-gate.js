@@ -229,10 +229,11 @@ export function sanitizeStateDelta(raw) {
   }
 
   if (raw.npcMemory && typeof raw.npcMemory === 'object' && clipString(raw.npcMemory.name, 50)) {
+    const knowledge = clipString(raw.npcMemory.knowledge, 140);
     clean.npcMemory = {
       name: clipString(raw.npcMemory.name, 50),
       relationship: clampInt(raw.npcMemory.relationship, -5, 5, 0),
-      knowledge: clipString(raw.npcMemory.knowledge, 140),
+      ...(knowledge ? { knowledge } : {}),
     };
   }
 

@@ -128,14 +128,14 @@ export const ITEM_CATALOG = CATEGORIES.flatMap((category, categoryIndex) =>
   })
 );
 
-export function getRandomItem({ category, rarity, cursed, holy } = {}) {
+export function getRandomItem({ category, rarity, cursed, holy, random = Math.random } = {}) {
   let pool = ITEM_CATALOG;
   if (category) pool = pool.filter(item => item.category === String(category).toLowerCase());
   if (rarity) pool = pool.filter(item => item.rarity === String(rarity).toLowerCase());
   if (cursed) pool = pool.filter(item => item.tags.includes('cursed'));
   if (holy) pool = pool.filter(item => item.tags.includes('holy'));
   if (pool.length === 0) pool = ITEM_CATALOG;
-  return pool[Math.floor(Math.random() * pool.length)];
+  return pool[Math.floor(random() * pool.length)];
 }
 
 export function searchItems(query = '') {

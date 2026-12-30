@@ -95,7 +95,10 @@ function findWork(step, cmd, state, success) {
     });
   }
   if (/walk away|market|decline|refuse/.test(cmd)) return scene('You follow the smell of hot bread past the stalls. The baker has a full crew. A pair of porters sit on the curb splitting a loaf. Across the square the wage board is still drawing a crowd.', [jobs, option('Unload salt · 3 gp', 'unload salt at the quay for day wages'), crypt], { ...phase('market'), offer: { ...DOCK_OFFER, status: 'declined' } });
-  if (step === 'offer' && /sign|accept|take the (job|contract)|agree/.test(cmd)) {
+  const negatedOrQuestion = /\?|\b(?:not|never|nothing|nobody|no one|none|neither|won't|don't|do not|wouldn't|can't|cannot|refuse|decline|why|who|what|which|when|where|how|should i|what if|before i)\b/i.test(cmd);
+  const inspectionOnly = /^\s*(?:read|inspect|examine|check|look at|study|view|scan|show)\b/i.test(cmd);
+  const affirmativeAccept = /\b(?:sign\s+(?:the\s+)?(?:contract|ledger|offer|paper|it|up|on)|(?:i\s+)?sign\b(?!\s+(?:of|on the wall|says|reads))|accept(?:\s+(?:the\s+)?(?:job|contract|offer|work|deal|it))?|take the (?:job|contract|offer|work)|agree(?:\s+to\s+(?:the\s+)?(?:job|contract|offer|terms|deal|it|work))?)\b/i.test(cmd);
+  if (step === 'offer' && !negatedOrQuestion && !inspectionOnly && affirmativeAccept) {
     return scene(`The clerk waits for your signature before he turns the map your way. “Copy the last entry in Maren’s ledger. Bring it here. Leave the cargo alone.” He draws a line from the plaza to the old bonded warehouse at Berth Four.
 
 Halfway down the wharf road, an iron chain snaps taut across your path. A man with a cargo hook steps out from behind a cart. He checks the guild stamp on your sleeve before he looks at your face.

@@ -4,7 +4,7 @@
   padding: 3px 6px; font-size: 11px;
 }
 .npc-rel-name { color: var(--text); font-weight: 500; }
-.npc-rel-val { font-family: var(--mono-font); font-size: 10px; font-weight: 600; }
+.npc-rel-val { font-family: var(--mono-font); font-size: 11px; font-weight: 600; }
 .npc-rel-val.positive { color: var(--accent2); }
 .npc-rel-val.negative { color: var(--danger); }
 
@@ -27,7 +27,7 @@
 .trap-item.detected { color: var(--warn); }
 .trap-item.disarmed { color: var(--accent2); text-decoration: line-through; }
 .trap-item.hidden { color: var(--text2); }
-.trap-dc { font-family: var(--mono-font); font-size: 10px; color: var(--text2); }
+.trap-dc { font-family: var(--mono-font); font-size: 11px; color: var(--text2); }
 
 /* === Morale Display === */
 .morale-display {
@@ -91,7 +91,7 @@
 }
 .rule-item {
   display: flex; justify-content: space-between; align-items: baseline;
-  padding: 2px 0; font-size: 10px;
+  padding: 2px 0; font-size: 11px;
 }
 .rule-key { color: var(--purple); font-family: var(--mono-font); font-weight: 600; }
 .rule-text { color: var(--text2); flex: 1; margin-left: 8px; text-align: right; }
@@ -103,7 +103,7 @@
 }
 .illustration-desc { font-size: 11px; color: var(--text2); }
 .illustration-prompt {
-  font-size: 10px; color: var(--text2); font-style: italic;
+  font-size: 11px; color: var(--text2); font-style: italic;
   margin-top: 4px; padding: 4px 8px; background: var(--bg);
   border-radius: 4px; line-height: 1.4;
 }
@@ -118,14 +118,14 @@
 .puzzle-desc { font-size: var(--font-sm); color: var(--text); line-height: 1.5; }
 .puzzle-hints { margin-top: 6px; }
 .puzzle-hint-item {
-  font-size: 10px; color: var(--text2); padding: 2px 0;
+  font-size: 11px; color: var(--text2); padding: 2px 0;
   font-style: italic;
 }
 
 /* === NPC Voice Preview === */
 .npc-voice-preview {
   padding: 4px 8px; background: var(--bg3); border-radius: 4px;
-  font-size: 10px; margin: 2px 0;
+  font-size: 11px; margin: 2px 0;
 }
 .voice-tone { color: var(--gold); font-weight: 600; }
 .voice-details { color: var(--text2); }
@@ -133,7 +133,7 @@
 /* === Legacy World Stats === */
 .legacy-stats {
   padding: 8px; background: var(--bg3); border-radius: var(--radius);
-  font-size: 10px; color: var(--text2);
+  font-size: 11px; color: var(--text2);
   margin: 4px 0;
 }
 .legacy-stats span { display: block; padding: 1px 0; }

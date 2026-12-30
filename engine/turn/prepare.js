@@ -1,7 +1,8 @@
 import { resolveActionSpecById, interpretFreeTextIntent } from '../world/action-spec';
 import { isPlaceFragment, recoverPlace } from '../extraction/narrative-parser';
 import { applyEvent, applyClockTickDraft } from './events.js';
-import { getPointcrawlRoutes, rollOverloadedHazardDie } from '../world/world-graph';
+import { rollOverloadedHazardDie } from '../world/world-graph';
+import { quoteTravelRoutes } from '../world/route-quote.js';
 import { createSeededRng } from '../rules/prng';
 import { resolveStrainFallout, getEnemyNextIntent } from '../rules/tactical-open';
 import { SPELL_VERBS } from './transformation.js';
@@ -72,16 +73,14 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
     const matchedNode = exactNode || (partialMatches.length === 1 ? partialMatches[0] : null);
     if (matchedNode && matchedNode.name !== draftState.currentLocation) {
       locationChanged = true;
-      const routes = getPointcrawlRoutes(draftState.worldGraph, draftState.currentLocation, matchedNode.name);
+      const routes = quoteTravelRoutes(draftState, matchedNode.name);
       const chartered = routes[0];
       const trail = routes[1] || chartered;
       let effectiveCost = 0;
       let routeUsed = trail;
       if (!isBackcountry && chartered) {
-        const hasCharter = (draftState.safehouse?.upgrades || []).includes('guild_charter');
-        const rankMult = ['Iron', 'Silver', 'Gold', 'Mithril', 'Adamantite'].includes(draftState.guildRank) ? 0.5 : 1;
-        const rawCost = hasCharter ? 0 : Math.ceil((chartered.goldCost || 0) * rankMult);
-        if (rawCost > 0 && (draftState.resources?.gold || 0) >= rawCost) {
+        const rawCost = chartered.effectiveCost;
+        if (rawCost > 0 && chartered.affordable) {
           effectiveCost = rawCost;
           routeUsed = chartered;
           draftState = applyEvent(draftState, events, 'ADJUST_RESOURCE', { resource: 'gold', delta: -effectiveCost });
@@ -161,7 +160,8 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
   // 3. Authoritative Check Resolution (Structured ActionSpec -> RetryWhiteCheck -> FreeTextIntent)
   const turnRand = createSeededRng((draftState.rngSeed || 1337) + (draftState.turn || 0) * 71 + cmd.length);
   if (!options.skipChecks) {
-    if (SPELL_VERBS.some(v => cmdLower.includes(v)) && (Math.floor(turnRand() * 20) + 1) === 1) {
+    const hasSpellVerb = SPELL_VERBS.some(v => new RegExp(`\\b${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(cmdLower));
+    if (hasSpellVerb && (Math.floor(turnRand() * 20) + 1) === 1) {
       draftState = applyEvent(draftState, events, 'ADD_SYSTEM', { text: `Wild magic surge! ${getWildSurge(turnRand)}` });
     }
     if (/\b(attack|strike|slash|stab|shoot|swing)\b/.test(cmdLower) && (Math.floor(turnRand() * 20) + 1) === 1) {
@@ -260,22 +260,21 @@ export function prepareTurnDraft({ committedState, command, options = {} } = {})
   }
 
   // 4. Pre-Narration Player Attack Resolution in Active Combat (so a slain foe CANNOT strike back!)
-  const attackStep = resolvePreNarrationPlayerAttack({ draftState, events, check, turnRand });
+  const attackStep = resolvePreNarrationPlayerAttack({ draftState, events, check, turnRand, cmd });
   draftState = attackStep.draftState;
   const { preResolvedPlayerHit } = attackStep;
 
   // 5. Pre-Turn Fate Director (held inside draft until commit!)
   const directorRand = createSeededRng((draftState.rngSeed || 1337) + (draftState.turn || 0) * 131 + 17);
   const currentDanger = draftState.worldGraph?.nodes?.[draftState.currentLocation]?.danger || 1;
-  const skipForCalmStory = storyCombat && (
-    isCalmAction(cmd)
+  const calmOrSafeTurn = isCalmAction(cmd)
     || draftState.sceneType === 'downtime'
     || (draftState.turn || 0) < 3
-    || (!locationChanged && currentDanger <= 1)
-  );
+    || (!locationChanged && currentDanger <= 1);
+  const skipForCalmStory = storyCombat && calmOrSafeTurn;
   const candidate = (options.skipDirector || draftState.guidedMode || draftState.character.hp <= 0 || skipForCalmStory)
     ? null : rollDirectorEvent(draftState, cmd, directorRand);
-  const directorEvent = storyCombat && candidate?.spawnCombat ? null : candidate;
+  const directorEvent = (storyCombat || calmOrSafeTurn) && candidate?.spawnCombat ? null : candidate;
   const nextRngSeed = Math.max(1, Math.floor(directorRand() * 0x7fffffff));
   draftState = applyEvent(draftState, events, 'SET_RNG_SEED', nextRngSeed);
   if ((draftState.turn || 0) >= 2 && !draftState.unlockedSystems?.guild) {

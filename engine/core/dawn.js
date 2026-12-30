@@ -54,10 +54,12 @@ export function buildDawnEvents(state = {}, { random = null, includeWorldTick = 
       });
     }
     const weatherRand = createSeededRng((state.rngSeed || 1337) + nextDay * 97);
+    const seasons = ['spring', 'summer', 'autumn', 'winter'];
+    const season = state.calendar?.season || seasons[Math.floor(((nextDay - 1) % 120) / 30)];
     const nextWeather = advanceWeatherMarkov(
       state.weather || 'clear',
       state.locationEnvironment || 'town',
-      state.calendar?.season || 'autumn',
+      season,
       weatherRand,
     );
     if (nextWeather && nextWeather !== state.weather) {

@@ -245,7 +245,14 @@ function useGamemaster({
   const handleGmRollCheck = useCallback((skill) => {
     if (!skill) return;
     const current = stateRef.current;
-    const result = rollSkillCheck(effectiveCharacter(current), skill, 12);
+    const result = rollSkillCheck({
+      character: effectiveCharacter(current),
+      skill,
+      dc: 12,
+      proficiencyBonus: current.proficiencyBonus,
+      skillProficiencies: current.skillProficiencies,
+      skillExpertise: current.skillExpertise,
+    });
     const entry = pushRoll(result, `${current.character?.name || 'Hero'} · ${skill}`);
     lastGmRollRef.current = entry;
     setLastPlayerCheck(null);

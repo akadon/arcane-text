@@ -298,7 +298,26 @@ export function coreReducer(state, action) {
       return { ...state, loading: action.payload };
 
     case 'RESTORE_STATE':
-      return { ...state, ...action.payload, screen: 'game', loading: false };
+      return {
+        ...initialState,
+        username: action.payload?.username ?? state.username,
+        theme: state.theme,
+        fontSize: state.fontSize,
+        ...action.payload,
+        undoStack: Array.isArray(action.payload?.undoStack) ? action.payload.undoStack : [],
+        redoStack: [],
+        screen: 'game',
+        loading: false,
+      };
+
+    case 'RESET_TO_SETUP':
+      return {
+        ...initialState,
+        screen: 'setup',
+        username: state.username,
+        theme: state.theme,
+        fontSize: state.fontSize,
+      };
 
     case 'SET_THEME': {
       localStorage.setItem('at_theme', action.payload);
@@ -342,6 +361,9 @@ export function coreReducer(state, action) {
       }
       return state;
     }
+
+    case 'SET_SAVE_REVISION':
+      return { ...state, saveRevision: Number(action.payload) || 0 };
 
     case 'APPLY_AGENT_ENRICHMENT':
       return applyAgentEnrichment(state, action.payload);

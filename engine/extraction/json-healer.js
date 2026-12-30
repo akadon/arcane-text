@@ -1,14 +1,63 @@
 // Stage 2: Character-level balanced JSON extractor & self-healer for messy/truncated LLM output.
 
+function normalizeCurlyOutsideStrings(input = '') {
+  let out = '';
+  let quoteMode = null; // null | 'ascii' | 'curly'
+  let escaped = false;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (quoteMode) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (quoteMode === 'ascii') {
+        out += ch;
+        if (ch === '"') quoteMode = null;
+        continue;
+      }
+      // quoteMode === 'curly'
+      if (ch === '”' || ch === '"') {
+        out += '"';
+        quoteMode = null;
+        continue;
+      }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      out += '"';
+      quoteMode = 'ascii';
+      continue;
+    }
+    if (ch === '“' || ch === '”') {
+      out += '"';
+      quoteMode = 'curly';
+      continue;
+    }
+    if (ch === '‘' || ch === '’') {
+      out += "'";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export function healJsonText(raw = '') {
   let text = String(raw || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
     .trim();
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenced) text = fenced[1].trim();
   else text = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  text = normalizeCurlyOutsideStrings(text);
   // Remove trailing commas before closing object/array delimiters
   text = text.replace(/,\s*([}\]])/g, '$1');
   return text;
@@ -57,6 +106,15 @@ export function extractBalancedJson(raw = '') {
 }
 
 export function parseHealedJson(raw = '') {
+  const trimmed = String(raw || '').trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const strict = JSON.parse(trimmed);
+      if (strict && typeof strict === 'object' && !Array.isArray(strict)) {
+        return { ok: true, data: strict, healed: false, truncated: false };
+      }
+    } catch { /* fall through to balanced healer */ }
+  }
   const { candidate, truncated, healed } = extractBalancedJson(raw);
   if (!candidate) return { ok: false, data: null, healed, truncated };
   try {

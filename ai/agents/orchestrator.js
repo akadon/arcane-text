@@ -1,9 +1,10 @@
 import {
   AGENT_SPECS, emitAgentActivity, getAgentCouncilPrefs, isAgentEnabled,
-  getWorldPulse, getLastQualityCue, getAtmosphereAnchor, getHostilityWatch,
+  getWorldPulse, getLastQualityCue, getAtmosphereAnchor, getHostilityWatch, getLastFactCheck,
 } from './registry.js';
 import { runPooledTasks } from './pool.js';
-import { combineSignals } from './shared.js';
+import { combineSignals, computeTurnChangeMask } from './shared.js';
+import { getLocalTtsSettings } from '../../media/audio/tts-local.js';
 import { compilePrioritySections } from '../harness/index.js';
 import {
   formatIntentBrief, formatNpcBrief, formatPacingBrief,
@@ -75,26 +76,34 @@ export async function runPreTurnCouncil(state, command, {
   if (state?.guidedMode || !prefs?.enabled) {
     return { enabled: false, briefsText: '', results: {} };
   }
-  const runCombat = isAgentEnabled('combat_choreographer', prefs) && shouldRunCombatChoreographer(state);
-  const runCompanion = isAgentEnabled('companion_mind', prefs) && shouldRunCompanionMind(state);
-  const runAfterlife = isAgentEnabled('afterlife_spirit_director', prefs) && shouldRunAfterlifeDirector(state);
-  const runMemory = isAgentEnabled('memory_curator', prefs) && shouldRunMemoryCurator(state);
-  const runMorph = isAgentEnabled('morph_director', prefs) && shouldRunMorphDirector(state);
-  const runArcana = isAgentEnabled('arcana_director', prefs) && shouldRunArcanaDirector(state, command, { spellCast });
-  const runMystery = isAgentEnabled('mystery_weaver', prefs) && shouldRunMysteryWeaver(state);
-  const runEcology = isAgentEnabled('ecology_weather_director', prefs) && shouldRunEcologyDirector(state);
-  const runGossip = isAgentEnabled('rumor_gossip_scout', prefs) && shouldRunRumorGossipScout(state);
-  const runTelegraph = isAgentEnabled('threat_telegraph_director', prefs) && shouldRunThreatTelegraph(state);
+  const mask = computeTurnChangeMask(state, command);
+  const smartShed = prefs?.preset === 'economy' || (prefs?.preset === 'balanced' && mask.tier === 'quiet');
+  const allowPre = (id) => {
+    if (!isAgentEnabled(id, prefs)) return false;
+    if (!smartShed) return true;
+    return ['intent', 'npc_minds', 'npc_persona', 'rules_adjudicator', 'morph_director', 'afterlife_spirit_director', 'combat_choreographer'].includes(id);
+  };
+  const runCombat = allowPre('combat_choreographer') && shouldRunCombatChoreographer(state);
+  const runCompanion = allowPre('companion_mind') && shouldRunCompanionMind(state);
+  const runAfterlife = allowPre('afterlife_spirit_director') && shouldRunAfterlifeDirector(state);
+  const runMemory = allowPre('memory_curator') && shouldRunMemoryCurator(state);
+  const runMorph = allowPre('morph_director') && shouldRunMorphDirector(state);
+  const runArcana = allowPre('arcana_director') && shouldRunArcanaDirector(state, command, { spellCast });
+  const runMystery = allowPre('mystery_weaver') && shouldRunMysteryWeaver(state);
+  const runEcology = allowPre('ecology_weather_director') && shouldRunEcologyDirector(state);
+  const runGossip = allowPre('rumor_gossip_scout') && shouldRunRumorGossipScout(state);
+  const runTelegraph = allowPre('threat_telegraph_director') && shouldRunThreatTelegraph(state);
+  const runPersona = allowPre('npc_persona') && (!smartShed || mask.hasNpc);
 
   const active = [
-    isAgentEnabled('intent', prefs) ? 'intent' : null,
-    isAgentEnabled('emotion_tone_detector', prefs) ? 'emotion_tone_detector' : null,
-    isAgentEnabled('spatial_stage_director', prefs) ? 'spatial_stage_director' : null,
-    isAgentEnabled('npc_minds', prefs) ? 'npc_minds' : null,
-    isAgentEnabled('npc_persona', prefs) ? 'npc_persona' : null,
-    isAgentEnabled('rules_adjudicator', prefs) ? 'rules_adjudicator' : null,
+    allowPre('intent') ? 'intent' : null,
+    allowPre('emotion_tone_detector') ? 'emotion_tone_detector' : null,
+    allowPre('spatial_stage_director') ? 'spatial_stage_director' : null,
+    allowPre('npc_minds') ? 'npc_minds' : null,
+    runPersona ? 'npc_persona' : null,
+    allowPre('rules_adjudicator') ? 'rules_adjudicator' : null,
     runMemory ? 'memory_curator' : null,
-    isAgentEnabled('world_pacing', prefs) ? 'world_pacing' : null,
+    allowPre('world_pacing') ? 'world_pacing' : null,
     runEcology ? 'ecology_weather_director' : null,
     runGossip ? 'rumor_gossip_scout' : null,
     runTelegraph ? 'threat_telegraph_director' : null,
@@ -115,14 +124,14 @@ export async function runPreTurnCouncil(state, command, {
       intentRes, emotionRes, spatialRes, npcRes, personaRes, rulesRes, memRes, pacingRes,
       ecoRes, gossipRes, telegraphRes, combatRes, compRes, spiritRes, morphRes, arcanaRes, mysteryRes,
     ] = await runPooledTasks([
-      () => (isAgentEnabled('intent', prefs) ? runIntentAgent(state, command, { signal: stage1Signal, prefs }) : null),
-      () => (isAgentEnabled('emotion_tone_detector', prefs) ? runEmotionToneDetector(state, command, { signal: stage1Signal, prefs }) : null),
-      () => (isAgentEnabled('spatial_stage_director', prefs) ? runSpatialStageDirector(state, command, { signal: stage1Signal, prefs }) : null),
-      () => (isAgentEnabled('npc_minds', prefs) ? runNpcDirectorAgent(state, command, { signal: stage1Signal, prefs }) : null),
-      () => (isAgentEnabled('npc_persona', prefs) ? runNpcPersonaAgents(state, command, { signal: stage1Signal, prefs }) : []),
-      () => (isAgentEnabled('rules_adjudicator', prefs) ? runRulesAdjudicator(state, command, { signal: stage1Signal, prefs }) : null),
+      () => (allowPre('intent') ? runIntentAgent(state, command, { signal: stage1Signal, prefs }) : null),
+      () => (allowPre('emotion_tone_detector') ? runEmotionToneDetector(state, command, { signal: stage1Signal, prefs }) : null),
+      () => (allowPre('spatial_stage_director') ? runSpatialStageDirector(state, command, { signal: stage1Signal, prefs }) : null),
+      () => (allowPre('npc_minds') ? runNpcDirectorAgent(state, command, { signal: stage1Signal, prefs }) : null),
+      () => (runPersona ? runNpcPersonaAgents(state, command, { signal: stage1Signal, prefs }) : []),
+      () => (allowPre('rules_adjudicator') ? runRulesAdjudicator(state, command, { signal: stage1Signal, prefs }) : null),
       () => (runMemory ? runMemoryCuratorAgent(state, command, { signal: stage1Signal, prefs }) : null),
-      () => (isAgentEnabled('world_pacing', prefs) ? runWorldPacingAgent(state, command, { signal: stage1Signal, prefs }) : null),
+      () => (allowPre('world_pacing') ? runWorldPacingAgent(state, command, { signal: stage1Signal, prefs }) : null),
       () => (runEcology ? runEcologyWeatherDirector(state, command, { signal: stage1Signal, prefs }) : null),
       () => (runGossip ? runRumorGossipScout(state, command, { signal: stage1Signal, prefs }) : null),
       () => (runTelegraph ? runThreatTelegraphDirector(state, command, { signal: stage1Signal, prefs }) : null),
@@ -157,6 +166,10 @@ export async function runPreTurnCouncil(state, command, {
     const qualityCue = getLastQualityCue();
     const atmosphere = getAtmosphereAnchor();
     const hostilityWatch = getHostilityWatch();
+    const factCheck = getLastFactCheck();
+    const factCheckNote = factCheck?.severity === 'major' && factCheck?.violations?.[0]?.fixHint
+      ? String(factCheck.violations[0].fixHint).slice(0, 140)
+      : '';
 
     const stage1Briefs = [
       formatIntentBrief(intent),
@@ -175,6 +188,7 @@ export async function runPreTurnCouncil(state, command, {
       formatMorphBrief(morph),
       formatArcanaBrief(arcana),
       formatMysteryBrief(mystery),
+      factCheckNote ? `[FACT CHECK GUARD] ${factCheckNote}` : '',
       hostilityWatch?.note ? `[DE-ESCALATION GUARD] ${hostilityWatch.note.slice(0, 140)}` : '',
       pulse?.brief ? `[WORLD PULSE] ${pulse.brief.slice(0, 140)}` : '',
       qualityCue?.note ? `[QUALITY GUARD] ${qualityCue.note.slice(0, 140)}` : '',
@@ -184,7 +198,7 @@ export async function runPreTurnCouncil(state, command, {
     const personaBlock = formatNpcPersonaBriefs(personas);
     let sceneDirector = null;
     const remainingMs = timeoutMs - (Date.now() - startedAt);
-    if (isAgentEnabled('scene_director', prefs) && stage1Briefs.length >= 3 && remainingMs >= 1100 && !signal?.aborted) {
+    if (!smartShed && isAgentEnabled('scene_director', prefs) && stage1Briefs.length >= 3 && remainingMs >= 1100 && !signal?.aborted) {
       emitAgentActivity({ phase: 'pre', activeAgents: ['scene_director'], label: 'Stage 2: Scene Director…' });
       const synSignal = combineSignals(signal, Math.min(1600, remainingMs));
       const synRes = await runSceneDirectorSynthesizer(state, command, stage1Briefs, { signal: synSignal, prefs }).catch(() => null);
@@ -195,12 +209,14 @@ export async function runPreTurnCouncil(state, command, {
     const compiled = unifiedBlock
       ? compilePrioritySections([
         { id: 'scene_director', priority: 1, content: unifiedBlock },
+        { id: 'fact_check_guard', priority: 1, content: factCheckNote ? `[FACT CHECK GUARD] ${factCheckNote}` : '' },
         { id: 'hostility_guard', priority: 1, content: hostilityWatch?.note ? `[DE-ESCALATION GUARD] ${hostilityWatch.note.slice(0, 140)}` : '' },
         { id: 'npc_personas', priority: 2, content: personaBlock },
       ], 520)
       : compilePrioritySections([
         { id: 'intent', priority: 1, content: formatIntentBrief(intent) },
         { id: 'rules', priority: 1, content: formatAdjudicationBrief(rules) },
+        { id: 'fact_check_guard', priority: 1, content: factCheckNote ? `[FACT CHECK GUARD] ${factCheckNote}` : '' },
         { id: 'hostility_guard', priority: 1, content: hostilityWatch?.note ? `[DE-ESCALATION GUARD] ${hostilityWatch.note.slice(0, 140)}` : '' },
         { id: 'afterlife', priority: 1, content: formatAfterlifeBrief(afterlife) },
         { id: 'morph', priority: 1, content: formatMorphBrief(morph) },
@@ -239,6 +255,10 @@ export async function runPreTurnCouncil(state, command, {
 export async function runPostTurnCouncil(state, turnPayload = {}, callbacks = {}, options = {}) {
   const prefs = options.prefs || getAgentCouncilPrefs();
   const { signal, concurrency = 4 } = options;
+  if (state?.guidedMode || !prefs?.enabled || signal?.aborted) {
+    callbacks.onArtReady?.(null);
+    return { active: [] };
+  }
   const active = [];
   const taskFns = [];
 
@@ -269,7 +289,8 @@ export async function runPostTurnCouncil(state, turnPayload = {}, callbacks = {}
   schedule('vow_goal_tracker', shouldRunVowGoalTracker(state), () => runVowGoalTracker(state, turnPayload, { signal, prefs }), callbacks.onVowGoalReady);
   schedule('cartographer', shouldRunCartographer(state, turnPayload), () => runCartographerAgent(state, turnPayload, { signal, prefs }), callbacks.onCartographerReady);
   schedule('loot_inventory_auditor', shouldRunLootAuditor(state, turnPayload), () => runLootInventoryAuditor(state, turnPayload, { signal, prefs }), callbacks.onLootAuditReady);
-  schedule('dialogue_voice_director', shouldRunDialogueVoiceDirector(turnPayload.prose), () => runDialogueVoiceDirector(state, turnPayload, { signal, prefs }), callbacks.onSpeechPlanReady);
+  const ttsAllowsVoice = prefs?.preset === 'full' || getLocalTtsSettings().enabled;
+  schedule('dialogue_voice_director', ttsAllowsVoice && shouldRunDialogueVoiceDirector(turnPayload.prose), () => runDialogueVoiceDirector(state, turnPayload, { signal, prefs }), callbacks.onSpeechPlanReady);
   // Priority 3: Choices, Critic, Clocks, Codex Lore, Atmosphere, World Sim, Factions, Offscreen NPCs, Chronicler
   schedule('choice_architect', true, () => runChoiceArchitect(state, turnPayload, { signal, prefs }), callbacks.onChoicesReady);
   schedule('prose_critic', true, () => runProseCritic(state, turnPayload, { signal, prefs }), callbacks.onProseCriticReady);

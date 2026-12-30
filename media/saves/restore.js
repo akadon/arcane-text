@@ -8,6 +8,7 @@ import { anchorHistoryPatchForCompaction } from '../../engine/rules/patch-undo';
 function restore(data, stories) {
   const migrated = recoverPlace(migrate(data));
   const story = migrated.storySnapshot
+    || migrated.story
     || (stories || []).find(s => s.id === migrated.storyId)
     || buildOpenWorld(1337).story;
   return {

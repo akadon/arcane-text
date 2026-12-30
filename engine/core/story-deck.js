@@ -347,18 +347,37 @@ export function hydrateTemplate(template, ctx = {}, random = Math.random) {
   return out;
 }
 
+const BIOME_ALIASES = {
+  marsh: 'swamp', bog: 'swamp', fen: 'swamp', mire: 'swamp',
+  crypt: 'dungeon', cavern: 'cave', underground: 'dungeon', vault: 'dungeon',
+  harbor: 'coast', port: 'coast', sea: 'coast', wharf: 'coast', dock: 'coast',
+  arcology: 'scifi', cyber: 'scifi', station: 'scifi', orbital: 'scifi',
+  village: 'town', plaza: 'town', market: 'town', tavern: 'town',
+  glade: 'forest', woods: 'forest', wilderness: 'forest', grove: 'forest',
+  peak: 'mountain', highland: 'mountain', ridge: 'mountain',
+};
+
+function normalizeBiome(biome = 'world') {
+  const b = String(biome || 'world').toLowerCase().trim();
+  return BIOME_ALIASES[b] || b;
+}
+
 export function pickCreativeThreat(biome = 'world', random = Math.random) {
-  const b = String(biome || 'world').toLowerCase();
+  const raw = String(biome || 'world').toLowerCase().trim();
+  const b = normalizeBiome(raw);
   const threats = applyActiveModPacks({ threats: CREATIVE_THREATS }).threats;
-  const matching = threats.filter(t => Array.isArray(t.biomes) ? t.biomes.includes(b) : true);
-  const pool = matching.length > 0 ? matching : threats;
+  const exact = threats.filter(t => Array.isArray(t.biomes) ? t.biomes.includes(raw) : true);
+  const aliased = exact.length > 0 ? exact : threats.filter(t => Array.isArray(t.biomes) ? t.biomes.includes(b) : true);
+  const pool = aliased.length > 0 ? aliased : threats;
   return pool[Math.floor(random() * pool.length)];
 }
 
 export function pickVignette(biome = 'world', ctx = {}, random = Math.random) {
-  const b = String(biome || 'world').toLowerCase();
-  const matching = OPEN_WORLD_VIGNETTES.filter(v => v.biomes.includes(b));
-  const pool = matching.length > 0 ? matching : OPEN_WORLD_VIGNETTES;
+  const raw = String(biome || 'world').toLowerCase().trim();
+  const b = normalizeBiome(raw);
+  const exact = OPEN_WORLD_VIGNETTES.filter(v => v.biomes.includes(raw));
+  const aliased = exact.length > 0 ? exact : OPEN_WORLD_VIGNETTES.filter(v => v.biomes.includes(b));
+  const pool = aliased.length > 0 ? aliased : OPEN_WORLD_VIGNETTES;
   const pick = pool[Math.floor(random() * pool.length)];
   return {
     ...pick,
@@ -416,7 +435,7 @@ export const QBN_STORYLETS = [
 ];
 
 export function pickQbnStorylet(state = {}, biome = 'world', ctx = {}, random = Math.random) {
-  const b = String(biome || 'world').toLowerCase();
+  const b = normalizeBiome(biome);
   const tags = new Set((state.character?.formTags || []).map(t => String(t).toLowerCase()));
   const weather = String(state.weather || 'clear').toLowerCase();
   const storylets = applyActiveModPacks({ storylets: QBN_STORYLETS }).storylets;

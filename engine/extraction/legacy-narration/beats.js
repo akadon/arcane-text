@@ -8,9 +8,9 @@ export function classifySceneBeat(text = '', command = '') {
   if (/\b(?:attack|strike|slash|stab|ambush|clash|lunge|parry|blood)\b/.test(combined)) return 'conflict';
   if (/\b(?:ears prick|tail bursts|fur spreads|muzzle|scales spread|transform|morph|hex takes hold)\b/.test(combined)) return 'transformation_onset';
   if (/\b(?:offer|contract|terms|wage|bargain|deal|negotiate|sign|agree|decline)\b/.test(combined)) return 'negotiation';
+  if (/\b(?:clue|seal|wax|mark|cipher|manifest|ledger|crate|standing stone|rune|etched)\b/.test(combined)) return 'clue_found';
   if (/\b(?:arrive|gate|dock|bridge|harbor|cross(?:es|ed)|step into|enter(?:s|ed))\b/.test(combined)) return 'travel_arrival';
   if (/\b(?:warning|omen|whisper|footsteps|shadow moves|unease|tremor|creak)\b/.test(combined)) return 'hazard_warning';
-  if (/\b(?:clue|seal|wax|mark|cipher|manifest|ledger|crate|standing stone|rune|etched)\b/.test(combined)) return 'clue_found';
   if (/\b(?:ask|question|tell me|what|why|how|who|where)\b/.test(String(command || '').toLowerCase())) return 'inquiry';
   return 'exploration';
 }

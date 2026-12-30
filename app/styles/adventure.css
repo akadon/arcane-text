@@ -24,8 +24,16 @@ button:focus-visible, .app :is(input,summary,[tabindex]):focus-visible {
 }
 .app .btn-primary, .content-gate .btn-primary { background: var(--amber); color: #fffbf2; font-weight: 650; }
 .app .btn-primary:hover, .content-gate .btn-primary:hover { background: #8a6622; }
-.content-gate { background: linear-gradient(rgba(43, 36, 30, 0.82), rgba(43, 36, 30, 0.9)), url('/crossing.svg') center 53% / cover; overflow-y: auto; }
+.content-gate {
+  background:
+    radial-gradient(ellipse 68% 52% at 22% 14%, rgba(232, 192, 118, 0.16), transparent 62%),
+    radial-gradient(ellipse 58% 50% at 80% 18%, rgba(92, 214, 255, 0.13), transparent 62%),
+    rgba(10, 14, 20, 0.94);
+  overflow-y: auto;
+}
 .content-gate .content-gate-card { margin: auto; background: var(--bg2); padding: clamp(24px, 5vw, 42px); border-color: var(--border-gold); }
+.content-gate-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.content-gate-sigil { color: var(--gold); font-size: 16px; opacity: 0.8; }
 .content-gate-card h2 { font: 30px/1.2 var(--book); }
 .content-gate-card p { line-height: 1.65; }
 .content-gate-card button { min-height: 48px; }
@@ -176,7 +184,7 @@ button:focus-visible, .app :is(input,summary,[tabindex]):focus-visible {
   .mobile-nav button:hover { color: var(--accent); }
   .app .mmo-grid .mmo-chat-pane { border: 0; border-radius: 0; overflow: visible; }
   .app .mmo-story-bar { padding: 6px var(--gutter); gap: 6px; }
-  .chapter .kicker { font-size: 10px; letter-spacing: .08em; }
+  .chapter .kicker { font-size: 11px; letter-spacing: .08em; }
   .chapter h2 { font-size: 21px; margin-top: 0; }
   .app .desk-only { display: none; }
   .app .mmo-story-bar button { min-height: 40px; }

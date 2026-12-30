@@ -332,13 +332,13 @@ Do not dump the lore or resolve the central conflict in the opening. Improvise n
   })
 );
 
-export function getRandomStory({ genre, difficulty, premise } = {}) {
+export function getRandomStory({ genre, difficulty, premise, random = Math.random } = {}) {
   let pool = STORY_CATALOG;
   if (genre) pool = pool.filter(story => story.genreKey === String(genre).toLowerCase());
   if (difficulty) pool = pool.filter(story => story.difficulty === String(difficulty));
   if (premise) pool = pool.filter(story => story.premise === String(premise).toLowerCase());
   if (pool.length === 0) pool = STORY_CATALOG;
-  return pool[Math.floor(Math.random() * pool.length)];
+  return pool[Math.floor(random() * pool.length)];
 }
 
 export function searchStories(query = '') {

@@ -210,7 +210,13 @@ export function jsonToUpdates(json) {
   if (json.stable) updates.push({ type: 'STABLE' });
 
   // New fields for 15-feature expansion
-  if (json.npcMemory) updates.push({ type: 'NPC_MEMORY', name: json.npcMemory.name, relationship: json.npcMemory.relationship || 0, knowledge: json.npcMemory.knowledge || '' });
+  if (json.npcMemory) {
+    const memUpdate = { type: 'NPC_MEMORY', name: json.npcMemory.name, relationship: json.npcMemory.relationship || 0 };
+    if (typeof json.npcMemory.knowledge === 'string' && json.npcMemory.knowledge.trim()) {
+      memUpdate.knowledge = json.npcMemory.knowledge.trim();
+    }
+    updates.push(memUpdate);
+  }
   if (json.npcVoice) updates.push({ type: 'NPC_VOICE', name: json.npcVoice.name, tone: json.npcVoice.tone, vocabulary: json.npcVoice.vocabulary, mannerisms: json.npcVoice.mannerisms });
   if (json.readyAction) updates.push({ type: 'READY_ACTION', action: json.readyAction.action, trigger: json.readyAction.trigger });
   if (json.downtime) updates.push({ type: 'DOWNTIME', activity: json.downtime.activity, progress: json.downtime.progress, target: json.downtime.target });

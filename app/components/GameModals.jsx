@@ -1,6 +1,6 @@
 export { GalleryModal } from '../views/game/GalleryModal.jsx';
 export { PortraitModal } from '../views/game/PortraitModal.jsx';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { Store } from '../../media/saves/storage';
 import { ACHIEVEMENTS } from '../../engine/world/systems';
@@ -9,8 +9,34 @@ import ContextMap from './ContextMap.jsx';
 
 export function SaveLoadModal({ onSave, onLoad, onClose }) {
   const { state } = useGame();
-  const [, setRevision] = useState(0);
-  const saves = Object.entries(Store.get(state.username)).filter(([k]) => k.startsWith('slot_'));
+  const [revision, setRevision] = useState(0);
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState(null);
+  const [idbSaves, setIdbSaves] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    Store.adventures()
+      .then(list => {
+        if (!active) return;
+        setIdbSaves(list.filter(s => s.owner === state.username && s.slot !== 'auto'));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [state.username, revision]);
+
+  const localSaves = Object.entries(Store.get(state.username)).filter(([k]) => k.startsWith('slot_'));
+  const slotMap = new Map();
+  for (const s of idbSaves) {
+    slotMap.set(`slot_${s.slot}`, {
+      character: { name: s.name, class: s.heroClass },
+      currentLocation: s.place,
+      turn: s.turn,
+      level: s.level || 1,
+      savedAt: s.time ? new Date(s.time).toISOString() : '',
+    });
+  }
+  for (const [k, v] of localSaves) slotMap.set(k, v);
+  const saves = Array.from(slotMap.entries());
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -34,15 +60,22 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
                   <div className="save-slot-info">
                     <span>{data[1].character?.name}</span>
                     <span>{data[1].currentLocation || 'Aurelia'} · Turn {data[1].turn}, Lv {data[1].level}</span>
-                    <span className="save-date">{new Date(data[1].savedAt).toLocaleDateString()}</span>
+                    <span className="save-date">{data[1].savedAt ? new Date(data[1].savedAt).toLocaleDateString() : ''}</span>
                   </div>
                 ) : (
                   <div className="save-slot-empty">Empty</div>
                 )}
                 <div className="save-slot-actions">
-                  <button className="btn-tiny" onClick={() => { onSave(slot); setRevision(r => r + 1); }}>Save</button>
+                  <button className="btn-tiny" onClick={() => { onSave(slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Save</button>
                   {data && <button className="btn-tiny" onClick={() => { if (window.confirm('Load this save? Current progress will be lost.')) onLoad(slot); }}>Load</button>}
-                  {data && <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); setRevision(r => r + 1); }}>Del</button>}
+                  {data && (confirmDeleteSlot === slot ? (
+                    <>
+                      <button className="btn-tiny danger" onClick={() => { Store.delete(state.username, slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Confirm</button>
+                      <button className="btn-tiny" onClick={() => setConfirmDeleteSlot(null)}>Cancel</button>
+                    </>
+                  ) : (
+                    <button className="btn-tiny danger" onClick={() => setConfirmDeleteSlot(slot)}>Del</button>
+                  ))}
                 </div>
               </div>
             );

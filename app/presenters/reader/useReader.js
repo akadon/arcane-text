@@ -226,11 +226,13 @@ function useReader({ onViewingHistoricalChange, jumpToLatestSignal }) {
       dispatch('UNPIN_CLUE', existing.id);
       dispatch('SET_TOAST', 'Unpinned clue');
     } else {
+      const turn = entry?.turn ?? state.turn ?? 0;
       dispatch('PIN_CLUE', {
+        ...(entry?.id ? { id: `pin_${entry.id}` } : {}),
         text,
         location: entry?.sceneMeta?.location || state.currentLocation || 'Aurelia Crossing',
         day: entry?.sceneMeta?.day || state.day || 1,
-        turn: entry?.turn || state.turn || 0,
+        turn,
       });
       dispatch('SET_TOAST', 'Pinned clue to Chronicle');
     }

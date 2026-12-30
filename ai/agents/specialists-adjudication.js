@@ -1,9 +1,11 @@
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { isNpcVisible } from '../../engine/memory/chronicle-memory.js';
 import { getNpcVisibleFacts } from '../../engine/world/society/witness.js';
+import { describeWitnessIdentityGap } from '../../engine/world/society/witness-identity.js';
 import { getWitnessScopedEvents } from '../../engine/world/society/witness-network.js';
 import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 import { runSpecialistAgent } from './client.js';
+import { formatCausalEvent, formatVisibleFact } from './shared.js';
 
 function getLastNarrationText(history, maxLen = 500) {
   const arr = history || [];
@@ -53,9 +55,10 @@ export async function runNpcPersonaAgents(state, command, opts = {}) {
     const codexEntry = (state.codex?.npcs || []).find(n => String(n?.name || '').toLowerCase() === npcName.toLowerCase()) || {};
     const scopedEvents = getWitnessScopedEvents(state, npcName)
       .slice(-3)
-      .map(ev => ev.summary || ev.text || ev.description)
+      .map(formatCausalEvent)
       .filter(Boolean);
-    const ownFacts = [...new Set([...(mem.knowledgeAbout || []), ...getNpcVisibleFacts(state, npcName), ...scopedEvents])].slice(-6);
+    const visibleFacts = getNpcVisibleFacts(state.npcMemory, npcName).map(formatVisibleFact).filter(Boolean);
+    const ownFacts = [...new Set([...(mem.knowledgeAbout || []), ...visibleFacts, ...scopedEvents])].slice(-6);
     const voice = state.npcVoices?.[npcName] || null;
     const ownRefusals = Object.values(state.npcRefusals || {})
       .filter(r => String(r?.npc || '').toLowerCase() === npcName.toLowerCase())
@@ -71,6 +74,7 @@ export async function runNpcPersonaAgents(state, command, opts = {}) {
       updatedAgenda: mem.agenda || '',
     });
 
+    const identityGap = describeWitnessIdentityGap(npcName, mem, state.character);
     const messages = [
       {
         role: 'system',
@@ -78,7 +82,7 @@ export async function runNpcPersonaAgents(state, command, opts = {}) {
       },
       {
         role: 'user',
-        content: `Role: ${codexEntry.description || 'local resident'}\nRelationship with ${state.character?.name || 'hero'}: ${mem.relationship || 0}\nVoice: ${voice ? `${voice.tone || ''} ${voice.mannerisms || ''}`.trim() : 'natural'}\nYour agenda: ${mem.agenda || 'go about your day'}\nStanding refusals: ${ownRefusals.join('; ') || 'none'}\nFacts YOU personally witnessed: ${ownFacts.join('; ') || 'none yet'}\nPlayer action: ${command}`,
+        content: `Role: ${codexEntry.description || 'local resident'}\nRelationship with ${state.character?.name || 'hero'}: ${mem.relationship || 0}\nVoice: ${voice ? `${voice.tone || ''} ${voice.mannerisms || ''}`.trim() : 'natural'}\nYour agenda: ${mem.agenda || 'go about your day'}\nStanding refusals: ${ownRefusals.join('; ') || 'none'}\nFacts YOU personally witnessed: ${ownFacts.join('; ') || 'none yet'}${identityGap ? `\nWitnessed hero identity: ${identityGap}` : ''}\nPlayer action: ${command}`,
       },
     ];
 

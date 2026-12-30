@@ -8,10 +8,21 @@ import { evaluateEnemyMorale, resolveEnemyTurn } from '../rules/tactical-open';
 import { resolveWeaponMasteryEffect } from '../rules/srd52';
 import { settleCombatVictoryDraft } from './rewards.js';
 
-export function resolvePreNarrationPlayerAttack({ draftState, events, check, turnRand }) {
+function pickEnemyTarget(enemies = [], cmd = '') {
+  const live = enemies.filter(e => !e.defeated && e.hp > 0);
+  if (!live.length) return null;
+  const lower = String(cmd || '').toLowerCase();
+  if (lower) {
+    const named = live.find(e => e.name && lower.includes(String(e.name).toLowerCase()));
+    if (named) return named;
+  }
+  return live[0];
+}
+
+export function resolvePreNarrationPlayerAttack({ draftState, events, check, turnRand, cmd = '' }) {
   let preResolvedPlayerHit = null;
   if (check?.skill === 'attack' && check.success && draftState.combat?.active) {
-    const target = (draftState.combat.enemies || []).find(e => !e.defeated && e.hp > 0);
+    const target = pickEnemyTarget(draftState.combat.enemies, cmd);
     if (target) {
       const weapon = draftState.equipment?.mainhand;
       const dmgDie = weapon?.damageDie || '1d8';
@@ -49,7 +60,7 @@ export function resolvePreNarrationPlayerAttack({ draftState, events, check, tur
       }
     }
   } else if (check?.skill === 'attack' && !check.success && draftState.combat?.active) {
-    const target = (draftState.combat.enemies || []).find(e => !e.defeated && e.hp > 0);
+    const target = pickEnemyTarget(draftState.combat.enemies, cmd);
     const weapon = draftState.equipment?.mainhand;
     const strMod = Math.floor(((effectiveStats(draftState).str || 10) - 10) / 2);
     const graze = target ? resolveWeaponMasteryEffect(weapon, { hit: false, abilityMod: strMod, targetName: target.name }) : null;
@@ -77,7 +88,7 @@ export function resolvePreNarrationEnemyTurn({ committedState, draftState, event
   if (committedState.combat?.active && draftState.combat?.active && !escapedCleanly) {
     const liveFoes = (draftState.combat.enemies || []).filter(e => !e.defeated && e.hp > 0);
     if (liveFoes.length > 0) {
-      const enemyRand = createSeededRng((committedState.rngSeed || 1337) + (committedState.turn || 0) * 131 + 17);
+      const enemyRand = createSeededRng((committedState.rngSeed || 1337) + (committedState.turn || 0) * 137 + 41);
       const enemyTurn = resolveEnemyTurn(draftState, committedState.combat?.nextIntent, enemyRand);
       if (enemyTurn) {
         resolvedEnemyTurn = enemyTurn;

@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { prepareTurnDraft } from '../../../engine/core/turn-engine';
 import { createSeededRng } from '../../../engine/rules/prng';
 import { activeCurses } from '../../../engine/rules/curses';
-import { canCastSpell } from '../../../engine/rules/spellbook';
+import { canCastSpell, getSpell } from '../../../engine/rules/spellbook';
 import { generateShop, getBuyPrice, canAfford, buildPurchasedItem, getSellPrice } from '../../../engine/world/economy';
 import { getZoneMarketMultiplier, getSpeciesAttitudeMarketMultiplier } from '../../../engine/world/salvage-forge';
 import { getRandomPlace } from '../../../engine/catalog/content/index';
@@ -60,10 +60,16 @@ function useCommandRouter({
       return;
     }
 
-    if (!isChoicePick && (cmdLower === 'shop' || cmdLower.startsWith('shop ') || /^(visit|browse)\s+shop/i.test(cmdLower))) {
+    const hasSlash = String(rawInput || '').trim().startsWith('/');
+    const shopAliases = { weapons: 'blacksmith', smith: 'blacksmith', blacksmith: 'blacksmith', armor: 'armorer', armorer: 'armorer', potions: 'apothecary', apothecary: 'apothecary', temple: 'temple', magic: 'magic_shop', tavern: 'tavern', general: 'general_store', tech: 'cyber_clinic', cyber: 'cyber_clinic', clinic: 'cyber_clinic' };
+    const shopArg = cmdLower.startsWith('shop ') ? cmdLower.slice(5).trim() : '';
+    const isShopCmd = cmdLower === 'shop'
+      || (hasSlash && cmdLower.startsWith('shop '))
+      || (shopArg && Boolean(shopAliases[shopArg]))
+      || /^(visit|browse)\s+shop(?:\s|$)/i.test(cmdLower);
+    if (!isChoicePick && isShopCmd) {
       const req = cmdLower.replace(/^(visit|browse)\s+/, '').replace(/^shop\s*/, '').trim();
-      const aliases = { weapons: 'blacksmith', smith: 'blacksmith', blacksmith: 'blacksmith', armor: 'armorer', armorer: 'armorer', potions: 'apothecary', apothecary: 'apothecary', temple: 'temple', magic: 'magic_shop', tavern: 'tavern', general: 'general_store', tech: 'cyber_clinic', cyber: 'cyber_clinic', clinic: 'cyber_clinic' };
-      const shopType = req ? (aliases[req] || 'general_store') : (current.locationEnvironment === 'scifi' ? 'cyber_clinic' : current.locationEnvironment === 'town' ? 'general_store' : 'tavern');
+      const shopType = req ? (shopAliases[req] || 'general_store') : (current.locationEnvironment === 'scifi' ? 'cyber_clinic' : current.locationEnvironment === 'town' ? 'general_store' : 'tavern');
       const shopRand = createSeededRng((current.rngSeed || 1337) + (current.turn || 0) * 43 + String(shopType || '').length);
       const shop = generateShop(current.currentLocation, shopType || 'general_store', shopRand);
       const zoneMult = getZoneMarketMultiplier(current.zoneStates?.[current.currentLocation]);
@@ -100,7 +106,7 @@ function useCommandRouter({
       return;
     }
 
-    if (!isChoicePick && (cmdLower === 'place' || cmdLower.startsWith('place '))) {
+    if (!isChoicePick && (cmdLower === 'place' || (hasSlash && cmdLower.startsWith('place ')))) {
       const placeRand = createSeededRng((current.rngSeed || 1337) + (current.turn || 0) * 67 + cmd.length);
       const place = getRandomPlace(cmd.slice(5).trim() ? { environment: cmd.slice(5).trim().toLowerCase() } : {}, placeRand);
       const prepared = prepareTurnDraft({
@@ -119,7 +125,7 @@ function useCommandRouter({
     }
 
     const castMatch = !isChoicePick ? cmdLower.match(/^cast\s+(.+?)(?:\s+at\s+level\s+(\d))?$/i) : null;
-    if (castMatch) {
+    if (castMatch && (hasSlash || Boolean(getSpell(castMatch[1].trim())))) {
       await handleSpellCast(castMatch[1].trim(), cmd, castMatch[2] ? parseInt(castMatch[2], 10) : null);
       return;
     }

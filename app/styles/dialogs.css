@@ -30,7 +30,7 @@
 .save-slot:hover { border-color: var(--gold); }
 .save-slot-num { font-weight: 700; min-width: 50px; color: var(--gold); }
 .save-slot-info { flex: 1; display: flex; flex-direction: column; font-size: var(--font-sm); }
-.save-date { color: var(--text2); font-size: 10px; }
+.save-date { color: var(--text2); font-size: 11px; }
 .save-slot-empty { flex: 1; color: var(--text2); font-size: var(--font-sm); }
 .save-slot-actions { display: flex; gap: 4px; }
 
@@ -88,7 +88,7 @@ kbd {
 .journal-action { border-left-color: var(--gold); }
 .journal-system { border-left-color: var(--text2); }
 .journal-turn {
-  color: var(--text2); font-size: 10px; min-width: 28px; flex-shrink: 0;
+  color: var(--text2); font-size: 11px; min-width: 28px; flex-shrink: 0;
   font-family: var(--mono-font);
 }
 .journal-text { line-height: 1.4; }

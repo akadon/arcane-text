@@ -1,14 +1,13 @@
 import { IMAGE_STYLES } from './image-settings.js';
 import { isFullFeralForm } from '../comfy/render-profiles';
-import { inferSpeciesTags, inferSpeciesTexture, extractFeralColorCues } from './portraits.js';
+import { extractFeralColorCues } from './portraits.js';
+import { inferSpeciesTags, inferSpeciesTexture, finalizePromptTags } from './species-tags.js';
 import { proseToBooruTags } from './composition.js';
 import { compileAnatomyBooruTags } from '../../engine/world/anatomy-graph';
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 
 const PRESERVE_UNDERSCORE_RE = /^(?:score_\d(?:_up)?|source_(?:furry|anime|cartoon|pony)|rating_(?:safe|questionable))$/i;
 const FERAL_CONFLICT_TAG_RE = /\b(anthro|bipedal|humanoid|standing|upright|1boy|1girl|hooded|cloak|tunic|armor|boots|pants|robe|clothes|clothing|attire)\b/i;
-const CLOSE_FRAMING_RE = /\b(close[- ]?up|headshot|upper body|bust shot|cowboy shot|face focus)\b/i;
-const WIDE_FRAMING_RE = /\b(full body|full figure|wide shot|long shot|establishing shot)\b/i;
 
 /**
  * Clean untrusted GM or user-edited booru tags:
@@ -51,33 +50,7 @@ export function sanitizeGmImageTags(rawTags = '', options = {}) {
   return out;
 }
 
-/**
- * Deduplicate and resolve framing conflicts across ordered prompt buckets so core
- * subject, pose, and GM scene tags land inside CLIP's first ~75-token window.
- */
-export function finalizePromptTags(segments = [], options = {}) {
-  const explicitTags = String(options.explicitTags || '');
-  const preferClose = CLOSE_FRAMING_RE.test(explicitTags);
-  const preferWide = !preferClose && WIDE_FRAMING_RE.test(explicitTags);
-  const seen = new Set();
-  const out = [];
-
-  for (const seg of segments) {
-    if (!seg) continue;
-    const tokens = String(seg).split(',').map(t => t.trim()).filter(Boolean);
-    for (const tok of tokens) {
-      const norm = tok.toLowerCase().replace(/\s+/g, ' ');
-      if (!norm || norm === 'break') continue;
-      if (preferClose && WIDE_FRAMING_RE.test(norm) && !CLOSE_FRAMING_RE.test(norm)) continue;
-      if (preferWide && CLOSE_FRAMING_RE.test(norm) && !WIDE_FRAMING_RE.test(norm)) continue;
-      const dedupeKey = norm.replace(/^\(([^:]+):[\d.]+\)$/, '$1');
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      out.push(tok);
-    }
-  }
-  return out.join(', ');
-}
+export { finalizePromptTags };
 
 export function scoreSceneVisualDelta({
   locationChanged = false,

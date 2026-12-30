@@ -61,7 +61,7 @@
   line-height: 1.4;
 }
 .scene-block-item { display: flex; flex-direction: column; gap: 1px; }
-.scene-block-item b { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--gold); }
+.scene-block-item b { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--gold); }
 .scene-block-item span { color: var(--text); }
 
 .narrative-pager-bar {
@@ -139,7 +139,7 @@
   text-align: left;
 }
 .composer-picker-chip:hover { border-color: var(--gold); color: var(--gold-bright); }
-.composer-picker-chip small { color: var(--text2); font-family: var(--mono-font); font-size: 10.5px; }
+.composer-picker-chip small { color: var(--text2); font-family: var(--mono-font); font-size: 11px; }
 
 .map-mode-tabs { display: inline-flex; gap: 4px; }
 .local-tactical-view {
@@ -168,7 +168,7 @@
   font-size: 11.5px;
 }
 .local-zone-card.active { border-color: var(--gold); background: rgba(158,118,44,0.09); }
-.local-zone-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--gold); font-weight: 700; }
+.local-zone-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--gold); font-weight: 700; }
 .local-token-chip {
   display: inline-flex;
   align-items: center;
@@ -212,4 +212,4 @@
   font-size: 11.5px;
   color: var(--text);
 }
-.combat-morale-tag { font-style: normal; font-size: 10.5px; color: var(--gold-bright); text-transform: uppercase; }
+.combat-morale-tag { font-style: normal; font-size: 11px; color: var(--gold-bright); text-transform: uppercase; }

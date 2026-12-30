@@ -204,7 +204,9 @@ export function parseDiceCommand(input) {
   m = text.match(/^(?:check|skill check)\s+([a-z_ ]+?)(?:\s+(adv|advantage|dis|disadvantage))?$/i);
   if (m) {
     const skill = m[1].trim().toLowerCase().replace(/\s+/g, '_');
-    return { type: 'skill', skill, mode: /adv/i.test(m[2] || '') ? 'advantage' : /dis/i.test(m[2] || '') ? 'disadvantage' : 'normal' };
+    if (SKILLS[skill]) {
+      return { type: 'skill', skill, mode: /adv/i.test(m[2] || '') ? 'advantage' : /dis/i.test(m[2] || '') ? 'disadvantage' : 'normal' };
+    }
   }
   m = text.match(/^roll\s+([a-z_ ]+?)(?:\s+(adv|advantage|dis|disadvantage))?$/i);
   if (m) {

@@ -312,6 +312,10 @@ export const BALANCED_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
   'continuity', 'fact_checker', 'hostility_safety_auditor', 'relationship_detector',
   'body_identity_detector', 'quest_detective', 'lore_oracle',
 ].includes(id)]));
+export const ECONOMY_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
+  'intent', 'npc_minds', 'rules_adjudicator', 'art_director',
+  'continuity', 'fact_checker', 'hostility_safety_auditor', 'lore_oracle',
+].includes(id)]));
 export const LIGHT_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
   'intent', 'art_director', 'lore_oracle', 'hint_strategist',
 ].includes(id)]));
@@ -319,6 +323,7 @@ export const LIGHT_ON = Object.fromEntries(AGENT_IDS.map(id => [id, [
 export const COUNCIL_PRESETS = {
   full: { id: 'full', label: 'Deep Council (50)', desc: 'All 50 specialist micro-agents + per-NPC fan-outs + Stage-2 synthesizer.' },
   balanced: { id: 'balanced', label: 'Balanced (16)', desc: 'Core intent, emotion, staging, per-NPC minds, visual ID, hostility guard & oracle.' },
+  economy: { id: 'economy', label: 'Economy (8)', desc: 'Low-latency core: Intent, NPC Minds, Rules, Art, Continuity, Fact Check, Hostility & Oracle.' },
   light: { id: 'light', label: 'Light (4)', desc: 'Fast minimal set: Intent, Art Director, Oracle & Hints.' },
   classic: { id: 'classic', label: 'Single-Chat', desc: 'Classic single narrator request without extra micro-chats.' },
 };

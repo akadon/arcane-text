@@ -40,6 +40,11 @@ function isArrayPatch(val) {
     && Number.isInteger(val.__arrayPatch.start) && Array.isArray(val.__arrayPatch.tail);
 }
 
+function isWindowPatch(val) {
+  return isPlainObject(val) && isPlainObject(val.__windowPatch) && Object.keys(val).length === 1
+    && Number.isInteger(val.__windowPatch.shift) && Array.isArray(val.__windowPatch.shiftedIn);
+}
+
 function deepEqual(a, b) {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
@@ -80,6 +85,25 @@ function diffValue(prev, next, depth, arrayBaseOffset = null) {
   if (next === undefined) return DELETE;
 
   if (Array.isArray(prev) && Array.isArray(next)) {
+    // Sliding-window diff for bounded rolling arrays (e.g. 40-entry diceHistory)
+    if (prev.length === next.length && prev.length >= 10) {
+      for (let shift = 1; shift <= 3 && shift < prev.length; shift += 1) {
+        let forwardMatch = true;
+        for (let i = 0; i < prev.length - shift; i += 1) {
+          if (!deepEqual(prev[i + shift], next[i])) { forwardMatch = false; break; }
+        }
+        if (forwardMatch) {
+          return { __windowPatch: { shift, shiftedIn: cloneVal(next.slice(prev.length - shift)) } };
+        }
+        let backwardMatch = true;
+        for (let i = 0; i < prev.length - shift; i += 1) {
+          if (!deepEqual(prev[i], next[i + shift])) { backwardMatch = false; break; }
+        }
+        if (backwardMatch) {
+          return { __windowPatch: { shift: -shift, shiftedIn: cloneVal(next.slice(0, shift)) } };
+        }
+      }
+    }
     const start = commonPrefixLength(prev, next);
     // Only worth it when a meaningful shared prefix exists (append / tail edits).
     if (start > 0 && start * 2 >= prev.length) {
@@ -113,6 +137,17 @@ function applyValue(base, patch, arrayBaseOffset = null) {
       else out[key] = applyValue(out[key], sub, null);
     }
     return out;
+  }
+  if (isWindowPatch(patch)) {
+    const { shift, shiftedIn } = patch.__windowPatch;
+    const arr = Array.isArray(base) ? base : [];
+    if (shift > 0 && shift <= arr.length) {
+      return [...arr.slice(shift), ...cloneVal(shiftedIn)];
+    }
+    if (shift < 0 && -shift <= arr.length) {
+      return [...cloneVal(shiftedIn), ...arr.slice(0, arr.length + shift)];
+    }
+    return arr;
   }
   if (isArrayPatch(patch)) {
     const ap = patch.__arrayPatch;

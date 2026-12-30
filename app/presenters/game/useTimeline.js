@@ -4,6 +4,7 @@ import { stripNarrativeArtifacts } from '../../../ai/index';
 import { getLastQualityCue, getLastFactCheck } from '../../../ai/agents/index';
 import { applyStatePatch, isPatchCompatibleWithState } from '../../../engine/rules/patch-undo';
 import { stopAllTts } from '../../../media/audio/tts-local';
+import { clearCampaignCouncilCues } from '../../../ai/agents/registry.js';
 import { prepareTurnDraft } from '../../../engine/core/turn-engine';
 import { Store } from '../../../media/saves/storage';
 import { getStories } from '../../../engine/catalog/gameData';
@@ -81,6 +82,9 @@ function useTimeline({
     if (!lastNarr || state.guidedMode || state.loading || regeneratingRef.current) {
       return replayAction(lastActionText, false);
     }
+    const gen = ++turnGenerationRef.current;
+    const saveGen = saveGenerationRef.current;
+    stopAllTts();
     regeneratingRef.current = true;
     dispatch('SET_LOADING', true);
     try {
@@ -98,28 +102,37 @@ function useTimeline({
           { role: 'user', content: lastNarr.text },
         ],
       });
+      if (gen !== turnGenerationRef.current || saveGen !== saveGenerationRef.current) return;
       const clean = stripNarrativeArtifacts(text);
       if (clean) dispatch('REPLACE_LAST_NARRATION_TEXT', clean);
       dispatch('SET_TOAST', 'Rewrote prose (no dice or rewards changed)');
     } catch (err) {
+      if (gen !== turnGenerationRef.current || saveGen !== saveGenerationRef.current) return;
       dispatch('SET_TOAST', `Rewrite failed: ${err?.message || 'narrator unavailable'}`);
     } finally {
-      dispatch('SET_LOADING', false);
+      if (gen === turnGenerationRef.current && saveGen === saveGenerationRef.current) {
+        dispatch('SET_LOADING', false);
+        setTimeout(() => dispatch('SET_TOAST', null), 2400);
+      }
       regeneratingRef.current = false;
-      setTimeout(() => dispatch('SET_TOAST', null), 2400);
     }
-  }, [dispatch, lastActionText, regeneratingRef, replayAction, state.guidedMode, state.history, state.loading]);
+  }, [dispatch, lastActionText, regeneratingRef, replayAction, saveGenerationRef, state.guidedMode, state.history, state.loading, turnGenerationRef]);
 
   const handleRegenerate = useCallback(() => handleRewriteProse(), [handleRewriteProse]);
   const handleEditRegenerate = useCallback(command => replayAction(command, true), [replayAction]);
 
   const handleUndo = useCallback(() => {
     if ((state.undoStack?.length || 0) === 0 && (state.patchTimeline?.length || 0) === 0) return;
+    turnGenerationRef.current += 1;
+    inFlightRef.current = false;
+    activeDraftRef.current = null;
+    if (streamRef.current) { streamRef.current.abort(); streamRef.current = null; }
+    stream.publish('');
     stopAllTts();
     dispatch('POP_UNDO_STATE');
     dispatch('SET_TOAST', 'Undid last turn');
     setTimeout(() => dispatch('SET_TOAST', null), 2000);
-  }, [state.undoStack?.length, state.patchTimeline?.length, dispatch]);
+  }, [state.undoStack?.length, state.patchTimeline?.length, activeDraftRef, dispatch, inFlightRef, stream, streamRef, turnGenerationRef]);
 
   const handleSave = (slot) => {
     try { Store.save(state.username, slot, state); dispatch('SET_TOAST', 'Saved!'); }
@@ -137,6 +150,7 @@ function useTimeline({
     inFlightRef.current = false;
     activeDraftRef.current = null;
     stopAllTts();
+    clearCampaignCouncilCues();
     setTurnNotice(null);
     stream.publish('');
     images.resetForLoad();

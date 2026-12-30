@@ -153,7 +153,7 @@ await runCampaignFiles({
 let passed = 0;
 for (const [name, fn] of tests) {
   try {
-    fn();
+    await fn();
     console.log(`PASS ${name}`);
     passed++;
   } catch (err) {

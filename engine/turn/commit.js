@@ -17,6 +17,7 @@ import { lootLabel } from '../world/item-generator';
 import { extractEntityContext } from '../memory/chronicle-memory';
 import { applyFormAndAnatomyEvents } from './transformation.js';
 import { followIdentity } from '../world/hero-continuity.js';
+import { snapshotHeroIdentity } from '../world/society/witness-identity.js';
 import { detectFavorChange } from '../world/relationships';
 import { buildStructuredRecap } from './recap.js';
 
@@ -87,7 +88,7 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
   const { declaredItems, smallTalk, changeAllowed, threatShift, unlockedAchievements } = resolution;
 
   // Advance combat telemetry (Escalation Die, next telegraphed Intent, Boss Villain Actions, Companion Gambit)
-  if (nextState.combat?.active && !updates.some(u => u.type === 'COMBAT_END' || u.type === 'ENEMY_DAMAGE')) {
+  if (nextState.combat?.active && !updates.some(u => u.type === 'COMBAT_END')) {
     const nextRound = (nextState.combat.round || 1) + 1;
     const activeFoe = (nextState.combat.enemies || []).find(e => !e.defeated && e.hp > 0);
     const nextIntent = activeFoe ? getEnemyNextIntent(activeFoe, nextRound, nextState.combat.threatTrait) : null;
@@ -196,6 +197,7 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
     }
   }
 
+  let heroRenamed = false;
   if (!draft.skipStateUpdates && !options.isOpening) {
     const hero = nextState.character;
     const identity = followIdentity(hero, draft.command, cleanProse, imageMetaUpdate?.mode, formChanged);
@@ -204,20 +206,30 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
         name: identity.name, formerNames: identity.formerNames, storyBody: identity.storyBody, identityVersion: 1,
       });
       if (hero.name !== identity.name) {
+        heroRenamed = true;
         nextState = applyEvent(nextState, events, 'ADD_SYSTEM', { text: `Now known as ${identity.name} · formerly ${hero.name}` });
       }
     }
   }
 
-  // NPC memory, voices & favor tracking for present NPCs
+  // NPC memory, voices, witness-scoped hero identity & favor tracking for present NPCs
+  const heroIdentityNow = snapshotHeroIdentity(nextState.character);
   for (const npc of (nextState.codex?.npcs || [])) {
     if (npc.name && cleanProse.toLowerCase().includes(npc.name.toLowerCase())) {
-      if (!nextState.npcMemory?.[npc.name]) {
+      const existingMem = nextState.npcMemory?.[npc.name];
+      if (!existingMem) {
         nextState = applyEvent(nextState, events, 'NPC_MEMORY', {
           name: npc.name,
           text: `Met at ${nextState.currentLocation}`,
           knowledge: `met at ${nextState.currentLocation}`,
           location: nextState.currentLocation,
+          knownHeroIdentity: heroIdentityNow,
+        });
+      } else if ((formChanged || heroRenamed) && (!existingMem.location || existingMem.location === nextState.currentLocation)) {
+        nextState = applyEvent(nextState, events, 'NPC_MEMORY', {
+          name: npc.name,
+          location: nextState.currentLocation,
+          knownHeroIdentity: heroIdentityNow,
         });
       }
       if (!nextState.npcVoices?.[npc.name]) {

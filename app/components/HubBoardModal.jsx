@@ -1,13 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { GUILD_RANKS } from '../../engine/world/companions';
 import { creditsToGold, quoteRiftExchange } from '../../engine/world/salvage-forge';
 import { runContractBoardCurator } from '../../ai/agents/index';
+import { readCharacterCardPng, cardToSimAdventurer } from '../../media/saves/card-interop.js';
 
 export default function HubBoardModal({ onClose, onSelectContract }) {
   const { state, dispatch } = useGame();
   const [aiContracts, setAiContracts] = useState([]);
   const [refreshingBoard, setRefreshingBoard] = useState(false);
+  const [importedSims, setImportedSims] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('at_card_sims') || '[]');
+      return Array.isArray(stored) ? stored : [];
+    } catch { return []; }
+  });
+  const cardInputRef = useRef(null);
   const loc = state.currentLocation || 'Aurelia Crossing';
   const env = state.locationEnvironment || state.worldGraph?.nodes?.[loc]?.environment || 'town';
   const isScifi = env === 'scifi' || /helios/i.test(loc);
@@ -47,12 +55,30 @@ export default function HubBoardModal({ onClose, onSelectContract }) {
   const simRoster = useMemo(() => {
     const base = state.simAdventurers || [];
     const companionNames = new Set((state.companions || []).map(c => String(c.name || '').toLowerCase()));
-    let imported;
-    try { imported = JSON.parse(localStorage.getItem('at_card_sims') || '[]'); } catch { imported = []; }
     const seen = new Set(base.map(s => String(s.name || '').toLowerCase()));
-    const combined = [...base, ...(Array.isArray(imported) ? imported.filter(s => s?.name && !seen.has(s.name.toLowerCase())) : [])];
+    const combined = [...base, ...importedSims.filter(s => s?.name && !seen.has(s.name.toLowerCase()))];
     return combined.filter(s => !s.recruited && !companionNames.has(String(s.name || '').toLowerCase()));
-  }, [state.simAdventurers, state.companions]);
+  }, [state.simAdventurers, state.companions, importedSims]);
+
+  const handleImportCompanionCard = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const parsed = readCharacterCardPng(bytes);
+      const sim = parsed ? cardToSimAdventurer(parsed, loc) : null;
+      if (!sim?.name) throw new Error();
+      const next = [...importedSims.filter(x => x?.name !== sim.name), { ...sim, fromCard: true }].slice(-12);
+      try { localStorage.setItem('at_card_sims', JSON.stringify(next)); } catch { /* ignore */ }
+      setImportedSims(next);
+      dispatch('SET_TOAST', `Imported companion card: ${sim.name}`);
+      setTimeout(() => dispatch('SET_TOAST', null), 2400);
+    } catch {
+      dispatch('SET_TOAST', 'Could not read CCv3/CCv2 PNG card.');
+      setTimeout(() => dispatch('SET_TOAST', null), 2400);
+    }
+  };
   const quote = quoteRiftExchange(state);
   const pocketCredits = state.credits || 0;
   const creditsFor10Gp = quote.creditsFor10Gp;
@@ -188,21 +214,23 @@ export default function HubBoardModal({ onClose, onSelectContract }) {
             })}
           </div>
 
+          <div className="hub-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Wanderers on the Board (Zero-LLM SimAdventurers)</span>
+            <button type="button" className="btn-tiny" onClick={() => cardInputRef.current?.click()}>Import Companion (.png)</button>
+            <input ref={cardInputRef} type="file" accept="image/png" hidden onChange={handleImportCompanionCard} />
+          </div>
           {simRoster.length > 0 && (
-            <>
-              <div className="hub-section-title">Wanderers on the Board (Zero-LLM SimAdventurers)</div>
-              <div className="hub-sims">
-                {simRoster.slice(0, 4).map(sim => (
-                  <div key={sim.id} className="hub-sim-row">
-                    <div>
-                      <strong>{sim.name}</strong> <small>Lv {sim.level} {sim.species ? `${sim.species} ` : ''}{sim.class} · {sim.rank}</small>
-                      <div className="hub-sim-deed">{sim.coat ? `${sim.coat} · ` : ''}{sim.lastDeed}</div>
-                    </div>
-                    <button type="button" className="btn-tiny" onClick={() => recruitSim(sim)}>Recruit</button>
+            <div className="hub-sims">
+              {simRoster.slice(0, 6).map(sim => (
+                <div key={sim.id} className="hub-sim-row">
+                  <div>
+                    <strong>{sim.name}</strong> <small>Lv {sim.level} {sim.species ? `${sim.species} ` : ''}{sim.class} · {sim.rank}</small>
+                    <div className="hub-sim-deed">{sim.coat ? `${sim.coat} · ` : ''}{sim.lastDeed}</div>
                   </div>
-                ))}
-              </div>
-            </>
+                  <button type="button" className="btn-tiny" onClick={() => recruitSim(sim)}>Recruit</button>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       </div>

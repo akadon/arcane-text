@@ -2,9 +2,11 @@ import { classifyPlayerSpeechAct } from '../../engine/turn/delta-policies.js';
 import { isCalmAction } from '../../engine/core/director.js';
 import { summarizeOffersForPrompt } from '../../engine/world/society/offers.js';
 import { getNpcVisibleFacts } from '../../engine/world/society/witness.js';
+import { describeWitnessIdentityGap } from '../../engine/world/society/witness-identity.js';
 import { detectBeatLoop, buildWitnessBoundaries } from '../../engine/extraction/legacy-narration/beats.js';
 import { isNpcVisible } from '../../engine/memory/chronicle-memory.js';
 import { runSpecialistAgent } from './client.js';
+import { formatVisibleFact } from './shared.js';
 
 function getLastNarrationSnippet(history, maxLen = 520) {
   const arr = history || [];
@@ -94,13 +96,14 @@ export async function runIntentAgent(state, command, opts = {}) {
     emotionalTone: calm ? 'calm' : 'neutral',
     explicitRename: '',
     clarificationNeeded: false,
+    clarificationQuestion: '',
     brief: act.isNegated ? 'Respect the refusal; do not force acceptance or quests.' : '',
   });
 
   const messages = [
     {
       role: 'system',
-      content: 'You are an RPG Intent Detector. Classify the player input strictly as JSON: {"speechAct":"inquiry|refusal|acceptance|negotiation|calm_beat|travel|hazard|action","resolvedIntent":"short summary","targetNpc":"","targetOffer":"","pureInfoQuestion":false,"shouldAdvanceTime":true,"emotionalTone":"calm|curious|cautious|warm|tense|neutral","explicitRename":"","clarificationNeeded":false,"brief":"one crisp instruction for the GM"}. Never invent quests or threats.',
+      content: 'You are an RPG Intent Detector. Classify the player input strictly as JSON: {"speechAct":"inquiry|refusal|acceptance|negotiation|calm_beat|travel|hazard|action","resolvedIntent":"short summary","targetNpc":"","targetOffer":"","pureInfoQuestion":false,"shouldAdvanceTime":true,"emotionalTone":"calm|curious|cautious|warm|tense|neutral","explicitRename":"","clarificationNeeded":false,"clarificationQuestion":"","brief":"one crisp instruction for the GM"}. Never invent quests or threats.',
     },
     {
       role: 'user',
@@ -125,7 +128,7 @@ export async function runNpcDirectorAgent(state, command, opts = {}) {
   const fallback = () => ({
     presentNpcs: npcs.map(({ name }) => {
       const mem = state.npcMemory?.[name] || {};
-      const facts = getNpcVisibleFacts(state, name);
+      const facts = getNpcVisibleFacts(state.npcMemory, name).map(formatVisibleFact).filter(Boolean);
       return {
         name,
         mood: mem.relationship > 2 ? 'friendly' : mem.relationship < -2 ? 'wary' : 'neutral',
@@ -139,8 +142,9 @@ export async function runNpcDirectorAgent(state, command, opts = {}) {
 
   const npcBlock = npcs.map(({ name, source }) => {
     const mem = state.npcMemory?.[name] || {};
-    const facts = getNpcVisibleFacts(state, name).slice(-3).join('; ');
-    return `- ${name} [${source}] rel:${mem.relationship || 0}${mem.agenda ? ` agenda:${mem.agenda}` : ''}${facts ? ` witnessed:${facts}` : ''}`;
+    const facts = getNpcVisibleFacts(state.npcMemory, name).map(formatVisibleFact).filter(Boolean).slice(-3).join('; ');
+    const idGap = describeWitnessIdentityGap(name, mem, state.character);
+    return `- ${name} [${source}] rel:${mem.relationship || 0}${mem.agenda ? ` agenda:${mem.agenda}` : ''}${facts ? ` witnessed:${facts}` : ''}${idGap ? ` | ${idGap}` : ''}`;
   }).join('\n');
 
   const messages = [

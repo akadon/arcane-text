@@ -29,6 +29,12 @@ export const SPELL_LISTS = {
     level2: ['Misty Step', 'Darkness', 'Hold Person', 'Invisibility'],
     level3: ['Hunger of Hadar', 'Fly', 'Counterspell'],
   },
+  ranger: {
+    cantrips: [],
+    level1: ['Goodberry', "Hunter's Mark", 'Cure Wounds'],
+    level2: ['Pass Without Trace', 'Silence'],
+    level3: ['Conjure Barrage', 'Daylight'],
+  },
 };
 
 export function getSpellsForClass(className, casterLevel = 3) {

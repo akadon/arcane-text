@@ -19,14 +19,15 @@ export function hasSentenceLoop(text = '') {
 
 export function inspectModelOutput(text = '', { expectJson = false } = {}) {
   const raw = String(text || '');
+  const stripped = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const issues = [];
-  const refusal = REFUSAL_RE.test(raw.trim());
+  const refusal = REFUSAL_RE.test(stripped);
   if (refusal) issues.push('refusal');
   if (/<think>/i.test(raw)) issues.push('think_leak');
-  if (!expectJson && hasSentenceLoop(raw)) issues.push('repetition_loop');
-  if (!raw.trim()) issues.push('empty');
+  if (!expectJson && hasSentenceLoop(stripped)) issues.push('repetition_loop');
+  if (!stripped) issues.push('empty');
   return {
-    ok: !refusal && raw.trim().length > 0,
+    ok: !refusal && stripped.length > 0,
     refusal,
     issues,
   };

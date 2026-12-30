@@ -2,7 +2,7 @@ import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { IMAGE_STYLES } from './image-settings.js';
 import { getComfySettings } from './render-settings.js';
 import { compileAnatomyBooruTags } from '../../engine/world/anatomy-graph';
-import { finalizePromptTags } from './scene.js';
+import { findSpeciesEntry, inferSpeciesTags, inferSpeciesTexture, finalizePromptTags } from './species-tags.js';
 
 export function characterPortraitSignature(character = {}, bodyAnatomy = null) {
   const anatomy = bodyAnatomy || character.bodyAnatomy || null;
@@ -25,40 +25,7 @@ export function characterPortraitSignature(character = {}, bodyAnatomy = null) {
   ].map(value => String(value || '')).join('|');
 }
 
-const SPECIES_TAG_MAP = [
-  { id: 'fox', re: /kitsune|nine-tail|foxfolk|vixen|fox/i, tags: 'furry, anthro, fox, vulpine, fluffy fox tail, fox ears, fox snout, paws', neg: 'fox, vulpine, fox tail' },
-  { id: 'wolf', re: /wolfkin|lupine|dreadwolf|wolf/i, tags: 'furry, anthro, wolf, canine, thick wolf tail, fangs, lupine ears, muscular, fur', neg: 'wolf, lupine, canine' },
-  { id: 'feline', re: /felinid|lynx|panther|cat|tiger|lion|sphinx/i, tags: 'furry, anthro, feline, lynx ears, sleek tail, whiskers, claws, fur', neg: 'cat, feline, lynx' },
-  { id: 'dragon', re: /drakkin|dragon|wyvern|wyrm|kobold|scalie|ember/i, tags: 'furry, scalie, anthro dragon, horns, reptilian scales, dragon tail, clawed hands', neg: 'dragon, scalie, reptilian scales, dragon horns' },
-  { id: 'deer', re: /stagkin|cervid|deer|elk/i, tags: 'furry, anthro deer, antlers, cervid, soft fur, amber eyes, forest mystic', neg: 'deer, cervid, antlers' },
-  { id: 'avian', re: /aven|griffin|avian|tengu|bird|raven|owl/i, tags: 'furry, avian, anthro griffin, feathered wings, plumage, sharp beak, talons', neg: 'bird, avian, beak, feathered wings' },
-  { id: 'aquatic', re: /siren|shark|aquatic|tidekin|leviathan|abyssal|gill/i, tags: 'furry, aquatic, anthro shark-siren, glowing fins, gills, pearlescent scales, tail', neg: 'shark, siren, gills, aquatic fins' },
-  { id: 'fey', re: /fey|dryad|thorn|faun|satyr|archfey/i, tags: 'feywild creature, horns, botanical antlers, leaf crown, glowing eyes, enchanted aura', neg: 'dryad, botanical antlers, leaf crown' },
-  { id: 'synth', re: /synth|cyborg|chrome|nanite|circuit|paragon|rift-ascended/i, tags: 'magitek cyborg, synth, chrome plating, glowing cyan energy seams, futuristic visor', neg: 'robot, cyborg, chrome plating' },
-];
-
 const PARTIAL_STAGE1_RE = /\b(fox[- ]eared|cat[- ]eared|wolf[- ]eared|lynx[- ]eared|wolf[- ]marked|fey[- ]touched|circuit[- ]veined|gill[- ]marked|scale[- ]kissed)\b/i;
-
-function findSpeciesEntry(text = '') {
-  const s = String(text || '');
-  return SPECIES_TAG_MAP.find(m => m.re.test(s)) || null;
-}
-
-function inferSpeciesTags(text = '') {
-  return findSpeciesEntry(text)?.tags || '';
-}
-
-export function inferSpeciesTexture(text = '') {
-  const s = String(text || '').toLowerCase();
-  if (/drakkin|dragon|wyvern|wyrm|kobold|scalie/.test(s)) return 'iridescent reptilian scales, detailed horned anatomy';
-  if (/aven|griffin|avian|tengu|bird|raven|owl/.test(s)) return 'glossy layered feathers, detailed plumage';
-  if (/siren|shark|aquatic|tidekin|leviathan|abyssal|gill/.test(s)) return 'glistening pearlescent scales, sleek aquatic fins';
-  if (/synth|cyborg|chrome|nanite|circuit|paragon/.test(s)) return 'sleek chrome magitek plating, glowing energy seams';
-  if (/kitsune|fox|wolf|felinid|lynx|panther|cat|tiger|lion|sphinx|stagkin|deer|elk|faun|satyr|furry|anthro|feral|beastfolk/.test(s)) {
-    return 'detailed fluffy fur, expressive snout';
-  }
-  return 'detailed skin and attire, expressive eyes';
-}
 
 const HUMANOID_WEAR_RE = /\b(cloak|hood|hooded|tunic|armor|boots|robe|gloves|belt|pants|shirt|attire|outfit|skirt|scarf|pauldron|helmet|vest|cape|trousers|dress|hair|build|frame)\b/i;
 
@@ -136,7 +103,6 @@ export function generateCharacterPortraitPrompt(character = {}, style = IMAGE_ST
     ? compileAnatomyBooruTags(resolvedAnatomy, character).join(', ')
     : '';
   const classBackdrop = CLASS_PORTRAIT_BACKDROPS[cls.toLowerCase()] || 'atmospheric sunlit fantasy guild courtyard background';
-  // Place quality tags, primary species/subject, coat identity, and anatomy inside CLIP's first 75-token window.
   const details = [
     style,
     subjectLine,
@@ -156,4 +122,4 @@ export function generateCharacterPortraitPrompt(character = {}, style = IMAGE_ST
 
 export async function generateImage() { return '/comfy/prompt'; }
 
-export { findSpeciesEntry, inferSpeciesTags };
+export { findSpeciesEntry, inferSpeciesTags, inferSpeciesTexture };

@@ -30,7 +30,7 @@
 .editor-body { padding: 12px 16px; max-height: 50vh; overflow-y: auto; }
 .editor-section-label {
   display: flex; align-items: center; justify-content: space-between;
-  font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.8px;
+  font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.8px;
   padding: 10px 0 6px; border-top: 1px solid var(--border); margin-top: 4px;
 }
 .editor-section-label:first-child { border-top: none; margin-top: 0; }
@@ -43,7 +43,7 @@
 .editor-entry.builtin { opacity: 0.6; }
 .editor-entry-name { font-weight: 600; }
 .editor-entry-badge {
-  font-size: 9px; padding: 1px 5px; background: var(--bg); color: var(--text2);
+  font-size: 11px; padding: 1px 5px; background: var(--bg); color: var(--text2);
   border-radius: 3px; text-transform: uppercase;
 }
 .editor-entry-actions { display: flex; gap: 4px; }
@@ -86,7 +86,7 @@
   .class-grid { grid-template-columns: 1fr; }
   .background-grid { grid-template-columns: 1fr; }
   .stat-preview-bar { font-size: var(--font-sm); padding: 6px 2px; }
-  .wizard-stepper { font-size: 10px; }
+  .wizard-stepper { font-size: 11px; }
   .stepper-dot { width: 10px; height: 10px; }
   .stat-row { flex-wrap: wrap; }
   .stat-row-bonuses { gap: 2px; }
@@ -123,7 +123,7 @@
   .slash-palette { max-height: 40vh; }
   .slash-item { padding: 6px 10px; font-size: 11px; }
   .action-controls { gap: 1px; }
-  .action-ctrl-btn { padding: 1px 4px; font-size: 10px; }
+  .action-ctrl-btn { padding: 1px 4px; font-size: 11px; }
   .footer-conditions,
   .footer-death-saves,
   .footer-spells,

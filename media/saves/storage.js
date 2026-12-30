@@ -2,14 +2,14 @@ import { emptyWorldGraph } from '../../engine/world/world-graph';
 import { restoreIdentity } from '../../engine/world/hero-continuity.js';
 import {
   putSaveRecord, requestPersistentStorage, openArcaneDb, listSaveHeaders, listSaveRecords,
-  getSaveRecord, deleteSaveRecord,
+  getSaveRecord, deleteSaveRecord, hasIndexedDb,
 } from './db';
-import { migrate, defaults } from './schema.js';
+import { migrate, defaults, SAVE_VERSION } from './schema.js';
 import { restore } from './restore.js';
 import { anchorHistoryPatchForCompaction } from '../../engine/rules/patch-undo.js';
+import { pruneOffers } from '../../engine/world/society/offers.js';
 
 const PREFIX = 'at_saves_';
-const SAVE_VERSION = 8;
 const revisionBySlot = new Map();
 const TAB_ID = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 let syncChannel = null;
@@ -20,6 +20,13 @@ function getSyncChannel() {
 }
 function broadcastSave(username, slot, saveRevision) {
   try { getSyncChannel()?.postMessage({ tabId: TAB_ID, username, slot, saveRevision }); } catch { /* ignore */ }
+}
+function recordTabRevision(username, slot, saveRevision) {
+  const owner = username || 'default';
+  revisionBySlot.set(`${owner}:${slot}`, saveRevision);
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    try { window.dispatchEvent(new CustomEvent('arcane-save-revision', { detail: { username: owner, slot, saveRevision } })); } catch { /* ignore */ }
+  }
 }
 export function subscribeSaveSync(handler) {
   const ch = getSyncChannel();
@@ -38,35 +45,31 @@ function emitPersistStatus(state, detail = '') {
 }
 
 function compactStateForLocal(packed, lean = false) {
-  const isVolatileUrl = (u) => Boolean(u && (u.startsWith('data:') || u.startsWith('blob:')));
-  const portrait = packed.characterPortrait?.mediaHash
-    ? { ...packed.characterPortrait, url: isVolatileUrl(packed.characterPortrait.url) ? '' : packed.characterPortrait.url }
-    : packed.characterPortrait;
-  const sceneIllustrations = (packed.sceneIllustrations || []).map(img => (
-    img?.mediaHash && isVolatileUrl(img?.url) ? { ...img, url: '' } : img
-  ));
-  const portraitHistory = (packed.portraitHistory || []).map(entry => (
-    entry?.mediaHash && isVolatileUrl(entry?.url) ? { ...entry, url: '' } : entry
+  const isVolatile = (u) => Boolean(u && (u.startsWith('data:') || u.startsWith('blob:')));
+  const stripImg = (img) => (img?.mediaHash && isVolatile(img?.url) ? { ...img, url: '' } : img);
+  const stripSnap = (s) => (!s || typeof s !== 'object' ? s : {
+    ...s,
+    characterPortrait: stripImg(s.characterPortrait),
+    worldMapArt: stripImg(s.worldMapArt),
+    sceneIllustrations: (s.sceneIllustrations || []).map(stripImg),
+    portraitHistory: (s.portraitHistory || []).map(stripImg),
+  });
+  const timelineBranches = (packed.timelineBranches || []).map(b => (
+    b?.snapshot ? { ...b, snapshot: stripSnap(b.snapshot) } : b
   ));
   const oldArchived = Number(packed.archivedHistoryCount) || 0;
   const history = packed.history.slice(lean ? -80 : -300);
   const newArchived = oldArchived + packed.history.length - history.length;
   const patchTimeline = anchorHistoryPatchForCompaction(packed.patchTimeline || [], oldArchived, newArchived);
   const base = {
-    ...packed, characterPortrait: portrait, sceneIllustrations, portraitHistory, history,
-    patchTimeline,
-    archivedHistoryCount: newArchived,
-    compacted: newArchived > oldArchived || lean,
+    ...stripSnap(packed), timelineBranches, history, patchTimeline,
+    archivedHistoryCount: newArchived, compacted: newArchived > oldArchived || lean,
   };
   if (!lean) return base;
   return {
     ...base,
     patchTimeline: base.patchTimeline.slice(-10),
-    timelineBranches: (base.timelineBranches || []).map(b => ({
-      ...b,
-      snapshot: null,
-      needsFullSave: Boolean(b.snapshot || b.needsFullSave),
-    })),
+    timelineBranches: timelineBranches.map(b => ({ ...b, snapshot: null, needsFullSave: Boolean(b.snapshot || b.needsFullSave) })),
   };
 }
 
@@ -150,8 +153,8 @@ export const Store = {
       availableRewards: (state.availableRewards || []).slice(-24),
       npcRefusals: state.npcRefusals || {},
       pendingDefenses: state.pendingDefenses || [],
-      worldOffers: (state.worldOffers || []).slice(-24),
-      pinnedClues: (state.pinnedClues || []).slice(-40),
+      worldOffers: pruneOffers(state.worldOffers || [], 24),
+      pinnedClues: (state.pinnedClues || []).slice(0, 500),
       guidedMode: Boolean(state.guidedMode),
       roleMode: state.roleMode === 'gm' ? 'gm' : 'player',
       seasonalArc: state.seasonalArc || null,
@@ -252,67 +255,141 @@ export const Store = {
       }));
   },
 
-  _saveLocal(username, slot, state) {
-    const key = this.key(username);
-    const raw = localStorage.getItem(key);
-    let data = {};
-    if (raw) {
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        // Never write an empty bucket over a corrupt one; that would destroy
-        // every slot for this user. Surface the problem instead.
-        throw new Error('Save data is corrupt; refusing to overwrite it');
-      }
+  _readLocalBucket(username) {
+    const raw = localStorage.getItem(this.key(username));
+    if (!raw) return {};
+    let data;
+    try { data = JSON.parse(raw); } catch {
+      throw new Error('Save data is corrupt; refusing to overwrite it');
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('Save data has an invalid shape');
     }
-    const packed = this._pack(state);
-    const slotKey = `${username || 'default'}:${slot}`;
-    const existingRev = Number(data[`slot_${slot}`]?.saveRevision) || 0;
-    const prevRev = Math.max(revisionBySlot.get(slotKey) || 0, existingRev, Number(packed.saveRevision) || 0);
-    packed.saveRevision = prevRev + 1;
-    revisionBySlot.set(slotKey, packed.saveRevision);
+    return data;
+  },
+
+  _resolveExpectedRev(state, options = {}) {
+    if (options?.force) return null;
+    if (options?.expectedRevision !== undefined && options?.expectedRevision !== null && Number.isFinite(Number(options.expectedRevision))) {
+      return Number(options.expectedRevision);
+    }
+    return Number(state?.saveRevision) > 0 ? Number(state.saveRevision) : null;
+  },
+
+  _checkLocalConflict(data, slot, expectedRev) {
+    const existingRev = Number(data?.[`slot_${slot}`]?.saveRevision) || 0;
+    if (expectedRev !== null && existingRev > expectedRev) {
+      emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+      const err = new Error(`Save conflict: stored revision ${existingRev} is newer than expected base ${expectedRev}`);
+      err.code = 'SAVE_CONFLICT';
+      err.existingRevision = existingRev;
+      err.expectedRevision = expectedRev;
+      throw err;
+    }
+    return existingRev;
+  },
+
+  _writeLocalCompact(username, slot, data, packed) {
+    let localWritten = false;
+    let localTruncated = packed.history.length > 300;
     data[`slot_${slot}`] = compactStateForLocal(packed);
     try {
       this.set(username, data);
+      localWritten = true;
     } catch (err) {
-      // Retry with a leaner localStorage copy if browser quota is full (full state still lands in IndexedDB v8)
       data[`slot_${slot}`] = compactStateForLocal(packed, true);
+      localTruncated = true;
       try {
         this.set(username, data);
+        localWritten = true;
       } catch {
         if (err?.name !== 'QuotaExceededError') throw err;
       }
     }
+    return { localWritten, localTruncated };
+  },
+
+  _prepareWrite(username, slot, state, options = {}) {
+    const data = this._readLocalBucket(username);
+    const expectedRev = this._resolveExpectedRev(state, options);
+    const existingRev = this._checkLocalConflict(data, slot, expectedRev);
+    const packed = this._pack(state);
+    const slotKey = `${username || 'default'}:${slot}`;
+    const baseRev = expectedRev !== null
+      ? Math.max(existingRev, expectedRev)
+      : Math.max(revisionBySlot.get(slotKey) || 0, existingRev, Number(packed.saveRevision) || 0);
+    packed.saveRevision = baseRev + 1;
+    return { data, expectedRev, packed, slotKey };
+  },
+
+  _saveLocal(username, slot, state, options = {}) {
+    const { data, expectedRev, packed } = this._prepareWrite(username, slot, state, options);
+    recordTabRevision(username, slot, packed.saveRevision);
+    const { localWritten, localTruncated } = this._writeLocalCompact(username, slot, data, packed);
+    return Object.assign(packed, { _localWritten: localWritten, _localTruncated: localTruncated, _expectedRev: expectedRev });
+  },
+
+  save(username, slot, state, options = {}) {
+    let saved;
+    try {
+      saved = this._saveLocal(username, slot, state, options);
+    } catch (err) {
+      if (err?.code === 'SAVE_CONFLICT') {
+        emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+        return null;
+      }
+      throw err;
+    }
+    const { _localWritten: localWritten, _localTruncated: localTruncated, _expectedRev: expectedRev, ...packed } = saved;
+    const id = `${username || 'default'}:${slot}`;
+    if (!hasIndexedDb()) {
+      putSaveRecord(id, packed, { expectedRevision: expectedRev }).catch((err) => {
+        if (err?.code === 'SAVE_CONFLICT') emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+      });
+      if (!localWritten) {
+        emitPersistStatus('degraded', 'Neither IndexedDB nor local storage accepted the save; changes are in memory only.');
+      } else if (localTruncated) {
+        emitPersistStatus('compact_only', 'Recent pages saved locally; IndexedDB unavailable for full chronicle.');
+      } else {
+        emitPersistStatus('saved', 'Saved locally (IndexedDB unavailable).');
+      }
+      return packed;
+    }
+    if (localTruncated) emitPersistStatus('compact_only', 'Mirroring full chronicle to IndexedDB…');
+    putSaveRecord(id, packed, { expectedRevision: expectedRev })
+      .then(() => {
+        broadcastSave(username, slot, packed.saveRevision);
+        emitPersistStatus('saved', '');
+      })
+      .catch((err) => {
+        if (err?.code === 'SAVE_CONFLICT') emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+        else emitPersistStatus('degraded', localTruncated ? 'Recent pages saved locally; full history mirror failed.' : 'Local backup active; IndexedDB unavailable.');
+      });
+    if (slot === 'auto') requestPersistentStorage().catch(() => {});
     return packed;
   },
 
-  save(username, slot, state) {
-    const packed = this._saveLocal(username, slot, state);
-    const isTruncated = packed.history.length > 300;
-    if (isTruncated) emitPersistStatus('compact_only', 'Mirroring full chronicle to IndexedDB…');
-    // Asynchronous mirror to IndexedDB v8 with full history & patch metadata
-    broadcastSave(username, slot, packed.saveRevision);
-    putSaveRecord(`${username || 'default'}:${slot}`, packed)
-      .then(() => emitPersistStatus('saved', ''))
-      .catch(() => emitPersistStatus('degraded', isTruncated ? 'Recent pages saved locally; full history mirror failed.' : 'Local backup active; IndexedDB unavailable.'));
-    if (slot === 'auto') requestPersistentStorage().catch(() => {});
-  },
-
-  async saveAsync(username, slot, state) {
-    const packed = this._saveLocal(username, slot, state);
+  async saveAsync(username, slot, state, options = {}) {
+    const { data, expectedRev, packed } = this._prepareWrite(username, slot, state, options);
     try {
-      await putSaveRecord(`${username || 'default'}:${slot}`, packed);
-      // The in-memory adapter used without IndexedDB will not survive a reload.
-      if (typeof window !== 'undefined' && !await openArcaneDb()) throw new Error('Persistent storage is unavailable');
-    } catch (error) {
-      // A compact copy alone isn't sufficient when the player is leaving a long game.
-      const copy = this.load(username, slot);
-      if (copy?.savedAt !== packed.savedAt || copy.history?.length !== packed.history.length) throw error;
+      await putSaveRecord(`${username || 'default'}:${slot}`, packed, { expectedRevision: expectedRev });
+    } catch (err) {
+      if (err?.code === 'SAVE_CONFLICT') emitPersistStatus('conflict', 'Another tab saved a newer revision of this adventure.');
+      throw err;
     }
+    recordTabRevision(username, slot, packed.saveRevision);
+    const { localWritten } = this._writeLocalCompact(username, slot, data, packed);
+    if (typeof window !== 'undefined' && !await openArcaneDb()) {
+      const copy = this.load(username, slot);
+      if (!localWritten || copy?.savedAt !== packed.savedAt || copy.history?.length !== packed.history.length) {
+        emitPersistStatus('degraded', 'Persistent storage is unavailable.');
+        throw new Error('Persistent storage is unavailable');
+      }
+    }
+    broadcastSave(username, slot, packed.saveRevision);
+    emitPersistStatus('saved', '');
     if (slot === 'auto') requestPersistentStorage().catch(() => {});
+    return packed;
   },
 
   // Keep the home screen independent of the compact copy used when storage is tight.
@@ -390,17 +467,25 @@ export const Store = {
     return data?.[`slot_${slot}`] || null;
   },
 
+  _deleteLocal(username, slot) {
+    try {
+      const raw = localStorage.getItem(this.key(username));
+      const data = raw ? JSON.parse(raw) : null;
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        delete data[`slot_${slot}`];
+        this.set(username, data);
+      }
+    } catch { /* Never wipe corrupt localStorage buckets on delete */ }
+    revisionBySlot.delete(`${username || 'default'}:${slot}`);
+  },
+
   delete(username, slot) {
-    const data = this.get(username);
-    delete data[`slot_${slot}`];
-    this.set(username, data);
+    this._deleteLocal(username, slot);
     deleteSaveRecord(`${username || 'default'}:${slot}`).catch(() => {});
   },
 
   async deleteAsync(username, slot) {
-    const data = this.get(username);
-    delete data[`slot_${slot}`];
-    this.set(username, data);
+    this._deleteLocal(username, slot);
     await deleteSaveRecord(`${username || 'default'}:${slot}`).catch(() => {});
   },
 

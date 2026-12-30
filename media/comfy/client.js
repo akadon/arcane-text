@@ -35,6 +35,13 @@ function serviceError(err) {
 
 async function readError(res) {
   const body = await res.json().catch(() => null);
+  if (body?.node_errors && typeof body.node_errors === 'object') {
+    const first = Object.values(body.node_errors)[0];
+    if (first) {
+      const detail = first?.errors?.[0]?.message || first?.errors?.[0]?.details || 'validation error';
+      return `ComfyUI ${first.class_type || 'Node'}: ${detail}`;
+    }
+  }
   if (body?.error?.message) return body.error.message;
   if (body?.error) return String(body.error);
   return `ComfyUI returned HTTP ${res.status}.`;
@@ -72,14 +79,55 @@ export async function getEngineHealthSnapshot(aiConfig = getConfig()) {
   return { ...result, ...await status };
 }
 
+export async function cancelComfyPrompt(promptId) {
+  if (!promptId) return;
+  try {
+    const qRes = await fetch(`${COMFY_BASE}/queue`, { signal: AbortSignal.timeout(3000) });
+    if (!qRes.ok) return;
+    const qData = await qRes.json().catch(() => ({}));
+    const pending = Array.isArray(qData.queue_pending) ? qData.queue_pending : [];
+    const running = Array.isArray(qData.queue_running) ? qData.queue_running : [];
+    if (pending.some(entry => entry?.[1] === promptId)) {
+      await fetch(`${COMFY_BASE}/queue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delete: [promptId] }),
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => {});
+    } else if (running.some(entry => entry?.[1] === promptId)) {
+      await fetch(`${COMFY_BASE}/interrupt`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
+
 function openComfyProgressSocket(clientId, promptIdRef, onProgress) {
   if (typeof window === 'undefined' || typeof WebSocket === 'undefined' || typeof onProgress !== 'function') {
     return null;
   }
+  let activePreviewUrl = null;
+  const revokePreview = () => {
+    if (activePreviewUrl) {
+      try { URL.revokeObjectURL(activePreviewUrl); } catch { /* ignore */ }
+      activePreviewUrl = null;
+    }
+  };
   try {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${window.location.host}${COMFY_BASE}/ws?clientId=${encodeURIComponent(clientId)}`);
+    ws.binaryType = 'blob';
     ws.onmessage = (event) => {
+      if (typeof Blob !== 'undefined' && event.data instanceof Blob && event.data.size > 8) {
+        try {
+          revokePreview();
+          const imgBlob = event.data.slice(8);
+          activePreviewUrl = URL.createObjectURL(imgBlob);
+          onProgress({ previewUrl: activePreviewUrl, pass: 'Live Preview' });
+        } catch { /* ignore preview decode error */ }
+        return;
+      }
       if (typeof event.data !== 'string') return;
       try {
         const msg = JSON.parse(event.data);
@@ -97,7 +145,8 @@ function openComfyProgressSocket(clientId, promptIdRef, onProgress) {
         }
       } catch { /* ignore binary preview frames */ }
     };
-    return ws;
+    ws.addEventListener('close', revokePreview);
+    return { ws, revokePreview };
   } catch {
     return null;
   }
@@ -116,10 +165,11 @@ export async function requestComfyImage(prompt, options = {}) {
   );
   const clientId = globalThis.crypto?.randomUUID?.() || `arcane_${Date.now()}`;
   const promptIdRef = { current: '' };
-  const ws = openComfyProgressSocket(clientId, promptIdRef, options.onProgress);
+  const wsHandle = openComfyProgressSocket(clientId, promptIdRef, options.onProgress);
 
   const cleanupWs = () => {
-    try { ws?.close(); } catch { /* ignore */ }
+    try { wsHandle?.revokePreview?.(); } catch { /* ignore */ }
+    try { wsHandle?.ws?.close(); } catch { /* ignore */ }
   };
 
   const submit = async (workflow) => {
@@ -182,20 +232,26 @@ export async function requestComfyImage(prompt, options = {}) {
   try {
     while (Date.now() - startedAt < GENERATION_TIMEOUT_MS) {
       if (options.signal?.aborted) {
+        cancelComfyPrompt(queued.prompt_id);
         return { ok: false, aborted: true, error: 'Render canceled.' };
       }
       await sleep(POLL_INTERVAL_MS);
       if (options.signal?.aborted) {
+        cancelComfyPrompt(queued.prompt_id);
         return { ok: false, aborted: true, error: 'Render canceled.' };
       }
       let history;
       try {
+        const histSignal = options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(10000)])
+          : AbortSignal.timeout(10000);
         const res = await fetch(`${COMFY_BASE}/history/${queued.prompt_id}`, {
-          signal: AbortSignal.timeout(10000),
+          signal: histSignal,
         });
         if (!res.ok) continue;
         history = await res.json();
       } catch {
+        if (options.signal?.aborted) return { ok: false, aborted: true, error: 'Render canceled.' };
         continue;
       }
 
@@ -222,7 +278,10 @@ export async function requestComfyImage(prompt, options = {}) {
       });
       const url = `${COMFY_BASE}/view?${params.toString()}`;
       try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
+        const viewSignal = options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(60000)])
+          : AbortSignal.timeout(60000);
+        const res = await fetch(url, { signal: viewSignal });
         if (!res.ok) {
           if (!keepWarm) await freeComfyModels();
           return { ok: false, error: `Generated image could not be loaded (HTTP ${res.status}).`, retryAfter: 10 };

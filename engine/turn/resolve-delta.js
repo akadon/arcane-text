@@ -215,10 +215,24 @@ function resolveDelta({ nextState, events, draft, options, updates, cleanProse }
         case 'LOOT':
           resolveLootDelta(ctx, u);
           break;
-        case 'NPC_MEMORY':
-          ctx.nextState = applyEvent(ctx.nextState, events, 'NPC_MEMORY', { name: u.name, text: u.knowledge || '', knowledge: u.knowledge, location: ctx.nextState.currentLocation });
-          if (u.relationship) ctx.nextState = applyEvent(ctx.nextState, events, 'UPDATE_NPC_RELATIONSHIP', { name: u.name, delta: u.relationship });
+        case 'NPC_MEMORY': {
+          const knowledge = typeof u.knowledge === 'string' ? u.knowledge.trim() : '';
+          if (knowledge) {
+            ctx.nextState = applyEvent(ctx.nextState, events, 'NPC_MEMORY', {
+              name: u.name,
+              text: knowledge,
+              knowledge,
+              location: ctx.nextState.currentLocation,
+            });
+          }
+          if (u.relationship) {
+            ctx.nextState = applyEvent(ctx.nextState, events, 'UPDATE_NPC_RELATIONSHIP', {
+              name: u.name,
+              delta: u.relationship,
+            });
+          }
           break;
+        }
         case 'PLAYER_CHOICE':
           ctx.nextState = applyEvent(ctx.nextState, events, 'RECORD_CHOICE', { choice: u.choice, consequence: u.consequence });
           break;

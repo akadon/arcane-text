@@ -109,14 +109,15 @@ function useRenderQueue({
         height: profile.height,
         ...(profile.useDuoMasks && rawDuo ? { duoSubjects: rawDuo } : {}),
         onProgress: (prog) => {
-          setArtStatus({
+          setArtStatus(prev => ({
             active: true,
             kind: jobLabel,
-            pass: prog.pass || 'Rendering',
-            step: prog.step || 0,
-            max: prog.max || 1,
-            pct: prog.pct || 0,
-          });
+            pass: prog.pass || prev?.pass || 'Rendering',
+            step: prog.step ?? prev?.step ?? 0,
+            max: prog.max ?? prev?.max ?? 1,
+            pct: prog.pct ?? prev?.pct ?? 0,
+            previewUrl: prog.previewUrl || prev?.previewUrl || null,
+          }));
         },
       };
       if (job.kind === 'portrait' && profile.useImg2Img && rawBaseHash && isLocalImageProvider()) {

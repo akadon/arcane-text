@@ -1,5 +1,30 @@
 import { armorClassWithEquipment, curseFromItem } from '../equipment.js';
 
+function findBindingCurse(state, item) {
+  if (!item) return null;
+  const fromState = (state.curses || []).find(c => c.itemId === item.id && !c.removed && c.effect?.kind === 'binding');
+  if (fromState) return fromState;
+  if (item.curse && !item.curse.removed && item.curse.effect?.kind === 'binding') return item.curse;
+  return null;
+}
+
+function revealBindingOnSlot(state, slot, item, bindingCurse) {
+  const hasStateCurse = (state.curses || []).some(c => c.itemId === item.id && !c.removed && c.effect?.kind === 'binding');
+  const alreadyRevealed = hasStateCurse
+    ? Boolean((state.curses || []).find(c => c.itemId === item.id && !c.removed && c.effect?.kind === 'binding')?.revealed)
+    : Boolean(item.curse?.revealed);
+  if (alreadyRevealed && hasStateCurse) return state;
+  const revealedItem = item.curse ? { ...item, curse: { ...item.curse, revealed: true } } : item;
+  const curses = hasStateCurse
+    ? (state.curses || []).map(c => (c.itemId === item.id && !c.removed && c.effect?.kind === 'binding' ? { ...c, revealed: true } : c))
+    : [...(state.curses || []), curseFromItem({ ...revealedItem, curse: { ...bindingCurse, revealed: true } })];
+  return {
+    ...state,
+    curses,
+    equipment: { ...state.equipment, [slot]: revealedItem },
+  };
+}
+
 function gearReducer(state, action) {
   switch (action.type) {
     case 'ADD_ITEM': {
@@ -37,20 +62,31 @@ function gearReducer(state, action) {
 
     case 'REMOVE_ITEM': {
       const itemId = action.payload;
+      const equippedEntry = Object.entries(state.equipment || {}).find(([, item]) => item?.id === itemId);
+      if (equippedEntry) {
+        const [eqSlot, eqItem] = equippedEntry;
+        const bound = findBindingCurse(state, eqItem);
+        if (bound) return revealBindingOnSlot(state, eqSlot, eqItem, bound);
+      }
+      const removedItem = state.inventory.find(i => i.id === itemId) || equippedEntry?.[1] || null;
+      const nextEquipment = Object.fromEntries(
+        Object.entries(state.equipment || {}).filter(([, item]) => item?.id !== itemId)
+      );
+      const nextAttuned = (state.attunedItems || []).filter(id => id !== itemId);
+      const nextCurses = (state.curses || [])
+        .map(c => {
+          if (c.itemId !== itemId) return c;
+          if (c.effect?.kind === 'binding') return null;
+          return { ...c, itemId: null, originItemName: removedItem?.name || c.originItemName || 'lost item', itemRemoved: true };
+        })
+        .filter(Boolean);
       return {
         ...state,
         inventory: state.inventory.filter(i => i.id !== itemId),
-        equipment: Object.fromEntries(
-          Object.entries(state.equipment).filter(([, item]) => item?.id !== itemId)
-        ),
-        attunedItems: (state.attunedItems || []).filter(id => id !== itemId),
-        armorClass: armorClassWithEquipment(
-          state,
-          Object.fromEntries(Object.entries(state.equipment || {}).filter(([, item]) => item?.id !== itemId)),
-          state.curses,
-          (state.attunedItems || []).filter(id => id !== itemId),
-          state.buffs,
-        ),
+        equipment: nextEquipment,
+        attunedItems: nextAttuned,
+        curses: nextCurses,
+        armorClass: armorClassWithEquipment(state, nextEquipment, nextCurses, nextAttuned, state.buffs),
       };
     }
 
@@ -58,11 +94,15 @@ function gearReducer(state, action) {
       const { slot, itemId } = action.payload;
       const item = state.inventory.find(i => i.id === itemId);
       if (!item) return state;
+      const oldEquipped = state.equipment[slot];
+      const oldBinding = findBindingCurse(state, oldEquipped);
+      if (oldBinding) {
+        return revealBindingOnSlot(state, slot, oldEquipped, oldBinding);
+      }
       // Cursed gear binds to the wearer the moment it is equipped.
       const equippedItem = item.curse && !item.curse.removed && !item.requiresAttunement
         ? { ...item, curse: { ...item.curse, revealed: true } }
         : item;
-      const oldEquipped = state.equipment[slot];
       const newInv = state.inventory.filter(i => i.id !== itemId);
       if (oldEquipped) newInv.push(oldEquipped);
       const equipment = { ...state.equipment, [slot]: equippedItem };
@@ -82,8 +122,8 @@ function gearReducer(state, action) {
       const slot = action.payload;
       const item = state.equipment[slot];
       if (!item) return state;
-      const bound = state.curses.some(c => c.itemId === item.id && !c.removed && c.effect?.kind === 'binding');
-      if (bound) return state;
+      const bound = findBindingCurse(state, item);
+      if (bound) return revealBindingOnSlot(state, slot, item, bound);
       const newEquip = { ...state.equipment };
       delete newEquip[slot];
       return {

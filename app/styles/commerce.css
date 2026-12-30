@@ -42,7 +42,7 @@
 .shop-keeper-name { font-weight: 600; color: var(--text); }
 .shop-keeper-desc { color: var(--text2); font-style: italic; }
 .shop-regional-note {
-  font-size: 10px; color: var(--warn); font-weight: 600;
+  font-size: 11px; color: var(--warn); font-weight: 600;
   padding: 1px 6px; background: rgba(158,118,44,0.1);
   border-radius: 3px;
 }
@@ -55,7 +55,7 @@
 }
 .shop-gold-label { color: var(--text2); }
 .shop-gold-value { font-weight: 700; color: var(--gold); font-family: var(--mono-font); }
-.shop-cha-note { font-size: 10px; color: var(--text2); margin-left: auto; }
+.shop-cha-note { font-size: 11px; color: var(--text2); margin-left: auto; }
 
 /* Tabs */
 .shop-tabs {
@@ -110,8 +110,8 @@
 .shop-item-details {
   display: flex; flex-direction: column; gap: 1px;
 }
-.shop-item-stat { font-size: 10px; color: var(--accent2); font-family: var(--mono-font); }
-.shop-item-props { font-size: 9px; color: var(--text2); }
+.shop-item-stat { font-size: 11px; color: var(--accent2); font-family: var(--mono-font); }
+.shop-item-props { font-size: 11px; color: var(--text2); }
 .shop-item-footer {
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   margin-top: 2px;
@@ -121,7 +121,7 @@
 }
 .shop-item-price.cant-afford { color: var(--danger); }
 .price-original {
-  font-size: 9px; color: var(--text2); text-decoration: line-through; margin-right: 4px;
+  font-size: 11px; color: var(--text2); text-decoration: line-through; margin-right: 4px;
 }
 .shop-item-actions { display: flex; gap: 2px; }
 .shop-item-extended {
@@ -154,7 +154,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .shop-sell-type {
-  font-size: 10px; color: var(--text2); text-transform: capitalize;
+  font-size: 11px; color: var(--text2); text-transform: capitalize;
   padding: 1px 5px; background: var(--bg); border-radius: 3px;
 }
 .shop-sell-actions {
@@ -180,7 +180,7 @@
   border-radius: var(--radius); margin-top: 8px;
 }
 .shop-log-label {
-  display: block; font-size: 9px; color: var(--text2);
+  display: block; font-size: 11px; color: var(--text2);
   text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;
   margin-bottom: 6px;
 }

@@ -1,6 +1,7 @@
 // Shared pure helpers for Specialist Multi-Agent modules and multi-voice TTS.
 
 import { filterVisibleSecrets } from '../../engine/memory/chronicle-memory.js';
+import { isCalmAction } from '../../engine/core/director.js';
 
 export const KOKORO_VOICE_MAP = {
   warm_female: 'af_sarah',
@@ -40,4 +41,43 @@ export function getLastNarration(history, maxLen = 520) {
 export function combineSignals(signal, timeoutMs) {
   const timeout = AbortSignal.timeout(Math.max(500, timeoutMs));
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+export function formatCausalEvent(ev) {
+  if (!ev || typeof ev !== 'object') return '';
+  if (ev.summary || ev.text || ev.description) {
+    return String(ev.summary || ev.text || ev.description).trim();
+  }
+  const parts = [ev.subject, ev.verb && String(ev.verb).replace(/_/g, ' '), ev.object].filter(Boolean);
+  return parts.join(' ').trim();
+}
+
+export function formatVisibleFact(fact) {
+  if (typeof fact === 'string') return fact.trim();
+  if (fact && typeof fact === 'object') return String(fact.text || fact.fact || fact.summary || '').trim();
+  return '';
+}
+
+export function computeTurnChangeMask(state = {}, command = '', turnPayload = {}) {
+  const cmdLower = String(command || '').toLowerCase();
+  const proseLower = String(turnPayload?.prose || '').toLowerCase();
+  const combined = `${cmdLower} ${proseLower}`;
+  const calm = isCalmAction(command);
+  const combatActive = Boolean(state?.combat?.active || state?.sceneType === 'combat');
+  const locationChanged = Boolean(turnPayload?.locationChanged);
+  const formChanged = Boolean(turnPayload?.formChanged);
+  const clockClimax = Boolean(turnPayload?.clockClimax);
+  const hasKnownNpc = (state?.codex?.npcs || []).some(n => n?.name && combined.includes(n.name.toLowerCase()))
+    || Object.values(state?.npcMemory || {}).some(m => m?.location && m.location === state?.currentLocation);
+  const hasNpc = Boolean(hasKnownNpc || (state?.companions || []).length > 0);
+  const tier = combatActive
+    ? 'combat'
+    : (locationChanged || formChanged || clockClimax || (state?.deathSaves?.failures || 0) >= 3)
+      ? 'pivotal'
+      : calm
+        ? 'quiet'
+        : hasNpc
+          ? 'social'
+          : 'quiet';
+  return { tier, calm, hasNpc, locationChanged, formChanged, combatActive, clockClimax };
 }

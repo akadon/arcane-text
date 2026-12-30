@@ -64,12 +64,18 @@ export default function Inventory() {
 
   const handleEquip = (item) => {
     if (!item.slot || item.slot === 'none') return;
-    if (item.equipped || getEquippedForSlot(item.slot)?.id === item.id) {
+    const occupant = getEquippedForSlot(item.slot);
+    if (item.equipped || occupant?.id === item.id) {
       if (!canUnequipItem(state, item)) {
         dispatch('ADD_SYSTEM', { text: `${item.name} refuses to come off. A curse must be broken first.` });
         return;
       }
       dispatch('UNEQUIP_ITEM', item.slot);
+      return;
+    }
+    if (occupant && occupant.id !== item.id && !canUnequipItem(state, occupant)) {
+      dispatch('EQUIP_ITEM', { slot: item.slot, itemId: item.id });
+      dispatch('ADD_SYSTEM', { text: `${occupant.name} refuses to release your grip. A binding curse must be broken before swapping it.` });
       return;
     }
     dispatch('EQUIP_ITEM', { slot: item.slot, itemId: item.id });

@@ -82,7 +82,7 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
 
   for (const route of rankRoutesForTask(AGENT_ROUTES, { preferJson: true })) {
     if (signal?.aborted) return { ok: false, source: 'aborted', agentId, data: null };
-    if (route.provider && (skippedProviders.has(route.provider) || isProviderCoolingDown(route.provider))) continue;
+    if (route.provider && (skippedProviders.has(route.provider) || isProviderCoolingDown(route.provider, 'agent'))) continue;
 
     const timeout = AbortSignal.timeout(Math.max(800, timeoutMs));
     const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -110,7 +110,7 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
         const code = errPayload?.error || '';
         lastError = code || `http_${res.status}`;
         if (res.status === 429 || code === 'rate_limit_exceeded') {
-          markProviderCooldown(route.provider, 12000);
+          markProviderCooldown(route.provider, 12000, 'agent');
           if (route.provider) skippedProviders.add(route.provider);
           continue;
         }
@@ -169,9 +169,9 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
       }
 
       const durationMs = Date.now() - startedAt;
-      if (!data) {
+      if (!data || !checked.ok) {
         recordModelOutcome({ model: route.model, provider: route.provider, ok: false, jsonValid: false, durationMs });
-        lastError = 'invalid_json';
+        lastError = !data ? 'invalid_json' : 'contract_invalid';
         continue;
       }
       breakerOpenUntil = 0;

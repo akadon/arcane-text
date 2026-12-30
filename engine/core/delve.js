@@ -66,7 +66,9 @@ export function resolveDelve(draft) {
     });
   };
   if (landing) {
-    if (cmd === extract.command || cmd === 'extract') return finish(false);
+    if (cmd === extract.command || cmd === 'extract' || (step === 12 && (cmd === home.command || cmd.includes('aurelia')))) {
+      return finish(false);
+    }
     if (step < 12 && cmd === onwards.command) return describe(step + 1, shards, rope);
     return describe(step, shards, rope, cmd === inspect.command
       ? 'Three gold pieces for each shard, the runes promise. The portal only opens once.\n\n' : '');

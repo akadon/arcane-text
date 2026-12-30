@@ -26,7 +26,10 @@ export function buildStructuredRecap(state = {}) {
   const clues = (state.pinnedClues || []).slice(0, 2).map(c => c.text.slice(0, 70));
   if (clues.length > 0) parts.push(`Pinned clues: ${clues.join(' | ')}.`);
 
-  const refusals = Object.values(state.npcRefusals || {}).slice(-3).map(r => `${r.npc} refused ${r.topic}${r.requiredLeverage ? ` (needs ${r.requiredLeverage})` : ''}`);
+  const refusals = Object.values(state.npcRefusals || {})
+    .filter(r => r?.npc && isNpcVisible(state, r.npc))
+    .slice(-3)
+    .map(r => `${r.npc} refused ${r.topic}${r.requiredLeverage ? ` (needs ${r.requiredLeverage})` : ''}`);
   if (refusals.length > 0) parts.push(`Refusals: ${refusals.join('; ')}.`);
 
   const knownNpcs = Object.entries(state.npcMemory || {})

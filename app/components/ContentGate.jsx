@@ -6,10 +6,13 @@ export default function ContentGate({ onAccept }) {
   return (
     <div className="content-gate" role="dialog" aria-modal="true" aria-label="Adult content notice">
       <div className="content-gate-card">
-        <span className="content-gate-badge">18+</span>
-        <h2>Before you enter</h2>
+        <div className="content-gate-head">
+          <span className="content-gate-badge">18+ · MATURE CHRONICLE</span>
+          <span className="content-gate-sigil" aria-hidden="true">✦</span>
+        </div>
+        <h2>Before you cross the Rift</h2>
         <p>
-          Arcane Text is a fantasy RPG for adults. It contains <strong>explicit consensual sexual content</strong>, graphic violence,
+          Arcane Text is a fantasy &amp; magitek RPG for adults. It contains <strong>explicit consensual sexual content</strong>, graphic violence,
           profanity, and other mature themes. All characters are adults.
         </p>
         <p className="content-gate-small">

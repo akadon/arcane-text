@@ -1,27 +1,28 @@
 import { getComfySettings } from './render-settings.js';
-import { findSpeciesEntry, inferSpeciesTexture } from './portraits.js';
+import { findSpeciesEntry, inferSpeciesTexture } from './species-tags.js';
 
 export function proseToBooruTags(prose = '', location = '', weather = '', formOrRace = '', extra = {}) {
+  const locLower = String(location || '').toLowerCase();
   const src = `${prose || ''} ${location || ''} ${weather || ''}`.toLowerCase();
   const formLower = String(formOrRace || '').toLowerCase();
-  const wetSurfaceTag = /drakkin|dragon|wyvern|scalie|siren|shark|aquatic/.test(formLower)
+  const wetSurfaceTag = /\b(?:drakkin|dragon|wyvern|scalie|siren|shark|aquatic)\b/.test(formLower)
     ? 'wet scales'
-    : /aven|griffin|avian|bird|raven|owl/.test(formLower)
+    : /\b(?:aven|griffin|avian|bird|raven|owl)\b/.test(formLower)
       ? 'wet feathers'
-      : /kitsune|fox|wolf|felinid|lynx|panther|cat|tiger|lion|stagkin|furry|anthro/.test(formLower)
+      : /\b(?:kitsune|fox|wolf|felinid|lynx|panther|cat|tiger|lion|stagkin|furry|anthro)\b/.test(formLower)
         ? 'wet fur'
         : 'glistening rain';
   const tags = [];
 
   // Lighting & Atmosphere (prose first, then world clock timeOfDay fallback)
   let hasTimeLighting = false;
-  if (/night|midnight|moon|starlight/.test(src)) {
+  if (/\b(?:night|midnight|moon|starlight)\b/.test(src)) {
     tags.push('night', 'moonlight', 'dramatic shadows');
     hasTimeLighting = true;
-  } else if (/dusk|evening|sunset|twilight/.test(src)) {
+  } else if (/\b(?:dusk|evening|sunset|twilight)\b/.test(src)) {
     tags.push('twilight', 'warm lantern glow');
     hasTimeLighting = true;
-  } else if (/morning|dawn/.test(src)) {
+  } else if (/\b(?:morning|dawn)\b/.test(src)) {
     tags.push('morning light', 'sunbeams');
     hasTimeLighting = true;
   }
@@ -32,21 +33,34 @@ export function proseToBooruTags(prose = '', location = '', weather = '', formOr
     else if (tod === 'morning' || tod === 'dawn') tags.push('morning light', 'sunbeams');
     else if (tod === 'afternoon') tags.push('warm afternoon sunlight');
   }
-  if (/rain|storm|downpour/.test(src)) tags.push('rain', wetSurfaceTag, 'glistening');
-  else if (/fog|mist/.test(src)) tags.push('mist', 'foggy atmosphere');
-  else if (/snow|frost|winter/.test(src)) tags.push('snowfall', 'frost');
+  if (/\b(?:rain|storm|downpour)\b/.test(src)) tags.push('rain', wetSurfaceTag, 'glistening');
+  else if (/\b(?:fog|mist)\b/.test(src)) tags.push('mist', 'foggy atmosphere');
+  else if (/\b(?:snow|frost|winter)\b/.test(src)) tags.push('snowfall', 'frost');
 
-  // Location / Biome props
-  if (/helios|arcology|synth|neon|conduit|clinic/.test(src)) tags.push('scifi cyberpunk city', 'neon glow', 'chrome magitek');
-  else if (/bathhouse|hot spring|pool|steam|tub|soak/.test(src)) tags.push('hot springs', 'bathhouse', 'rising steam', wetSurfaceTag);
-  else if (/tavern|inn|hearth|ale|mug|table/.test(src)) tags.push('fantasy tavern', 'wooden beams', 'hearth firelight');
-  else if (/shrine|temple|altar/.test(src)) tags.push('mossy stone shrine', 'floating lantern light', 'ancient carvings');
-  else if (/bridge|river|canal/.test(src)) tags.push('arched stone bridge', 'misty river');
-  else if (/warehouse|berth|crate|cargo/.test(src)) tags.push('timber warehouse', 'coiled ropes', 'damp cobblestones');
-  else if (/forest|timberline|woods|tree|moss/.test(src)) tags.push('ancient forest', 'mossy clearing', 'glowing runes');
-  else if (/crypt|dungeon|vault|stone|catacomb/.test(src)) tags.push('stone dungeon', 'torchlight', 'ancient ruins');
-  else if (/port|vespera|dock|ship|harbor|sea/.test(src)) tags.push('wooden docks', 'harbor lanterns', 'dark ocean');
-  else if (/aurelia|plaza|guild|market|cobblestone/.test(src)) tags.push('fantasy medieval guild city', 'cobblestone plaza', 'banners');
+  // Location / Biome props (Helios-9 location override -> specific venue in prose -> general location -> prose fallback)
+  const pickVenueTags = (text) => {
+    if (/\b(?:bathhouse|hot spring|pool|steam|tub|soak)\b/.test(text)) return ['hot springs', 'bathhouse', 'rising steam', wetSurfaceTag];
+    if (/\b(?:tavern|inn|hearth|ale|mug|table)\b/.test(text)) return ['fantasy tavern', 'wooden beams', 'hearth firelight'];
+    if (/\b(?:shrine|temple|altar)\b/.test(text)) return ['mossy stone shrine', 'floating lantern light', 'ancient carvings'];
+    if (/\b(?:bridge|river|canal)\b/.test(text)) return ['arched stone bridge', 'misty river'];
+    if (/\b(?:warehouse|berth|crate|cargo)\b/.test(text)) return ['timber warehouse', 'coiled ropes', 'damp cobblestones'];
+    return null;
+  };
+  const pickBiomeTags = (text) => {
+    if (/\b(?:helios|arcology|synth|neon|conduit|clinic)\b/.test(text)) return ['scifi cyberpunk city', 'neon glow', 'chrome magitek'];
+    const venue = pickVenueTags(text);
+    if (venue) return venue;
+    if (/\b(?:forest|timberline|woods|tree|moss)\b/.test(text)) return ['ancient forest', 'mossy clearing', 'glowing runes'];
+    if (/\b(?:crypt|dungeon|vault|stone|catacomb)\b/.test(text)) return ['stone dungeon', 'torchlight', 'ancient ruins'];
+    if (/\b(?:port|vespera|dock|ship|harbor|sea)\b/.test(text)) return ['wooden docks', 'harbor lanterns', 'dark ocean'];
+    if (/\b(?:aurelia|plaza|guild|market|cobblestone)\b/.test(text)) return ['fantasy medieval guild city', 'cobblestone plaza', 'banners'];
+    return null;
+  };
+  const biomeTags = (/\b(?:helios|arcology)\b/.test(locLower) ? ['scifi cyberpunk city', 'neon glow', 'chrome magitek'] : null)
+    || pickVenueTags(src)
+    || pickBiomeTags(locLower)
+    || pickBiomeTags(src);
+  if (biomeTags) tags.push(...biomeTags);
 
   // Concise expression & body-language cues (max 2 tags so CLIP stays focused)
   const isFurryLike = /kitsune|fox|wolf|felinid|lynx|panther|cat|tiger|lion|stagkin|furry|anthro|feral|beastfolk/.test(formLower);

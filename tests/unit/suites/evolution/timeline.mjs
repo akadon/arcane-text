@@ -334,8 +334,8 @@ test('ComfyUI Nova Furry XL enforces Clip Skip -2, zero-bleed duo conditioning, 
       rightNeg: 'fox, orange fur',
     },
   });
-  assert.equal(duoWf[15]?.class_type, 'ConditioningSetArea');
-  assert.equal(duoWf[17]?.class_type, 'ConditioningSetArea');
+  assert.equal(duoWf[15]?.class_type, 'ConditioningSetAreaPercentage');
+  assert.equal(duoWf[17]?.class_type, 'ConditioningSetAreaPercentage');
   assert.equal(duoWf[18]?.class_type, 'ConditioningCombine');
   assert.deepEqual(duoWf[8]?.inputs?.positive, ['19', 0]);
   assert.deepEqual(duoWf[8]?.inputs?.negative, ['25', 0]);

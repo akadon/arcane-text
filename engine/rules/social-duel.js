@@ -71,9 +71,9 @@ export const VERSU_PRACTICES = {
     label: 'Vanguard Guild Hearing',
     roles: ['Chair', 'Petitioner', 'Witness'],
     affordances: [
-      { id: 'cite_charter', label: 'Cite Vanguard Charter', move: 'press_point', req: null },
-      { id: 'call_witness', label: 'Call Character Witness', move: 'rebuttal', req: null },
-      { id: 'expose_ledger', label: 'Expose Sealed Ledger', move: 'feint', req: 'has_evidence' },
+      { id: 'cite_charter', label: 'Cite Vanguard Charter', move: 'press_point', req: null, command: 'I cite the Vanguard Guild Charter to press my claim formally.' },
+      { id: 'call_witness', label: 'Call Character Witness', move: 'rebuttal', req: null, command: 'I call a character witness to counter the accusation.' },
+      { id: 'expose_ledger', label: 'Expose Sealed Ledger', move: 'feint', req: 'has_evidence', command: 'I lay the sealed Berth 4 ledger on the table to expose the contradiction.' },
     ],
   },
   BlackMarketAuction: {
@@ -81,9 +81,9 @@ export const VERSU_PRACTICES = {
     label: 'Vespera Shadow Auction',
     roles: ['Auctioneer', 'Bidder', 'Rival'],
     affordances: [
-      { id: 'bluff_bid', label: 'Bluff Deep Pockets', move: 'feint', req: null },
-      { id: 'read_tells', label: 'Read Rival Tells', move: 'probe', req: null },
-      { id: 'bribe_broker', label: 'Offer Side Favor', move: 'instill', req: null },
+      { id: 'bluff_bid', label: 'Bluff Deep Pockets', move: 'feint', req: null, command: 'I raise my paddle calmly, bluffing deeper coin than the room expects.' },
+      { id: 'read_tells', label: 'Read Rival Tells', move: 'probe', req: null, command: 'I study the rival bidder for tells and hesitation.' },
+      { id: 'bribe_broker', label: 'Offer Side Favor', move: 'instill', req: null, command: 'I lean toward the broker and offer a quiet side favor.' },
     ],
   },
   FeyBargainCourt: {
@@ -91,9 +91,9 @@ export const VERSU_PRACTICES = {
     label: 'Moonthorn Fey Bargain',
     roles: ['Sovereign', 'Supplicant', 'Herald'],
     affordances: [
-      { id: 'bind_wording', label: 'Bind Exact Wording', move: 'rebuttal', req: null },
-      { id: 'flatter_vanity', label: 'Flatter Ancient Pride', move: 'instill', req: null },
-      { id: 'trade_secret', label: 'Offer a True Secret', move: 'press_point', req: null },
+      { id: 'bind_wording', label: 'Bind Exact Wording', move: 'rebuttal', req: null, command: 'I pin the bargain to its exact literal wording before agreeing.' },
+      { id: 'flatter_vanity', label: 'Flatter Ancient Pride', move: 'instill', req: null, command: 'I praise the court with careful ceremony to soften their stance.' },
+      { id: 'trade_secret', label: 'Offer a True Secret', move: 'press_point', req: null, command: 'I offer one true secret as weight on the scales.' },
     ],
   },
   TavernCourtship: {
@@ -101,9 +101,9 @@ export const VERSU_PRACTICES = {
     label: 'Hearthside Courtship & Temptation',
     roles: ['Host', 'Partner'],
     affordances: [
-      { id: 'tease_closely', label: 'Tease & Lean In', move: 'instill', req: null },
-      { id: 'read_mood', label: 'Read Ear & Tail Tells', move: 'probe', req: null },
-      { id: 'offer_vow', label: 'Offer Sincere Promise', move: 'press_point', req: null },
+      { id: 'tease_closely', label: 'Tease & Lean In', move: 'instill', req: null, command: 'I lean closer with a playful tease to test their composure.' },
+      { id: 'read_mood', label: 'Read Ear & Tail Tells', move: 'probe', req: null, command: 'I watch their expression and subtle body tells closely.' },
+      { id: 'offer_vow', label: 'Offer Sincere Promise', move: 'press_point', req: null, command: 'I drop the games and offer a sincere, grounded promise.' },
     ],
   },
   DirectorateAudit: {
@@ -111,9 +111,9 @@ export const VERSU_PRACTICES = {
     label: 'Helios-9 Directorate Audit',
     roles: ['Auditor', 'Subject', 'Handler'],
     affordances: [
-      { id: 'cite_protocol', label: 'Cite Transit Protocol', move: 'rebuttal', req: null },
-      { id: 'spoof_clearance', label: 'Spoof Clearance ID', move: 'feint', req: null },
-      { id: 'appeal_quota', label: 'Appeal to Efficiency Quota', move: 'press_point', req: null },
+      { id: 'cite_protocol', label: 'Cite Transit Protocol', move: 'rebuttal', req: null, command: 'I cite Helios-9 Transit Protocol to challenge the auditor.' },
+      { id: 'spoof_clearance', label: 'Spoof Clearance ID', move: 'feint', req: null, command: 'I flash a convincing transit clearance code to throw off the audit.' },
+      { id: 'appeal_quota', label: 'Appeal to Efficiency Quota', move: 'press_point', req: null, command: 'I appeal to the Directorate efficiency quota to close the review.' },
     ],
   },
   CaravanParley: {
@@ -121,9 +121,9 @@ export const VERSU_PRACTICES = {
     label: 'Roadside Caravan Parley',
     roles: ['CaravanMaster', 'Outrider', 'Traveler'],
     affordances: [
-      { id: 'offer_escort', label: 'Offer Armed Escort', move: 'press_point', req: null },
-      { id: 'haggle_tariff', label: 'Counter Toll Rate', move: 'rebuttal', req: null },
-      { id: 'gauge_cargo', label: 'Gauge Hidden Cargo', move: 'probe', req: null },
+      { id: 'offer_escort', label: 'Offer Armed Escort', move: 'press_point', req: null, command: 'I offer to watch the flanks in exchange for fair passage.' },
+      { id: 'haggle_tariff', label: 'Counter Toll Rate', move: 'rebuttal', req: null, command: 'I counter the road tariff with a firmer trade rate.' },
+      { id: 'gauge_cargo', label: 'Gauge Hidden Cargo', move: 'probe', req: null, command: 'I eye the wagon axles and tarps to gauge what they are really hauling.' },
     ],
   },
 };

@@ -116,7 +116,7 @@
   display: flex; flex-direction: column; align-items: center; min-width: 80px;
 }
 .day-nav-label { font-size: var(--font-sm); font-weight: 600; color: var(--gold); }
-.day-nav-entry-count { font-size: 10px; color: var(--text2); }
+.day-nav-entry-count { font-size: 11px; color: var(--text2); }
 .day-nav-today {
   background: var(--bg3); border: 1px solid var(--gold); border-radius: 4px;
   color: var(--gold); cursor: pointer; padding: 3px 10px; font-size: 11px;

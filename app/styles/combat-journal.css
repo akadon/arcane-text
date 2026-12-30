@@ -29,13 +29,13 @@
 .combat-combatant.defeated { opacity: 0.4; }
 .combatant-name { font-weight: 600; color: var(--text); font-size: var(--font-sm); min-width: 70px; }
 .combatant-type {
-  font-size: 9px; color: var(--text2); text-transform: uppercase;
+  font-size: 11px; color: var(--text2); text-transform: uppercase;
   padding: 1px 4px; background: var(--bg); border-radius: 3px;
 }
 .combatant-hp-bar { flex: 1; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
 .combatant-hp-fill { height: 100%; transition: width 0.3s ease; border-radius: 3px; }
 .combatant-hp-text {
-  font-family: var(--mono-font); font-size: 10px; color: var(--text2);
+  font-family: var(--mono-font); font-size: 11px; color: var(--text2);
   min-width: 50px; text-align: right;
 }
 .combat-log { margin-bottom: 10px; }
@@ -50,7 +50,7 @@
 @media (max-width: 480px) {
   .combat-overlay { bottom: 80px; right: 4px; left: 4px; max-width: none; width: auto; }
   .combatant-name { min-width: 50px; font-size: 11px; }
-  .combatant-hp-text { min-width: 40px; font-size: 9px; }
+  .combatant-hp-text { min-width: 40px; font-size: 11px; }
 }
 
 /* === Context Viewer (AI Workspace) === */

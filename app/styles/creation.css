@@ -91,7 +91,7 @@
 }
 .stat-preview-item:last-child { border-right: none; }
 .stat-preview-name {
-  font-size: 10px; color: var(--text2); font-weight: 700;
+  font-size: 11px; color: var(--text2); font-weight: 700;
   letter-spacing: 0.5px;
 }
 .stat-preview-val {
@@ -120,7 +120,7 @@
 .race-bonus {
   display: inline-block; margin-top: 2px; padding: 1px 6px;
   background: rgba(158,118,44,0.12); color: var(--gold);
-  border-radius: 3px; font-size: 10px; font-weight: 600; letter-spacing: 0.3px;
+  border-radius: 3px; font-size: 11px; font-weight: 600; letter-spacing: 0.3px;
 }
 .custom-race-input { margin-top: 4px; }
 
@@ -144,7 +144,7 @@
   font-size: 11px; color: var(--accent2); font-weight: 600; font-family: var(--mono-font);
 }
 .class-items {
-  font-size: 10px; color: var(--purple);
+  font-size: 11px; color: var(--purple);
 }
 
 /* Background grid */
@@ -166,7 +166,7 @@
   font-size: 11px; color: var(--accent2); font-weight: 600; font-family: var(--mono-font);
 }
 .bg-items {
-  font-size: 10px; color: var(--purple);
+  font-size: 11px; color: var(--purple);
 }
 
 /* Story card desc full */
@@ -194,7 +194,7 @@
 .stepper-item.active::after { background: var(--gold); }
 .stepper-item.done::after { background: var(--accent2); }
 .stepper-label {
-  font-size: 9px; color: var(--text2); text-transform: uppercase;
+  font-size: 11px; color: var(--text2); text-transform: uppercase;
   letter-spacing: 0.5px; margin-left: 6px; white-space: nowrap;
 }
 .stepper-item.active .stepper-label { color: var(--gold); }
@@ -214,7 +214,7 @@
 
 /* Race stat detail */
 .race-stat-detail {
-  font-size: 10px; color: var(--purple); font-family: var(--mono-font); font-weight: 600;
+  font-size: 11px; color: var(--purple); font-family: var(--mono-font); font-weight: 600;
 }
 
 /* --- Stats Step (Point-Buy, BG3-style) --- */
@@ -249,7 +249,7 @@
   font-family: var(--mono-font);
 }
 .stat-row-label {
-  font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.3px;
+  font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.3px;
 }
 
 .stat-row-center { display: flex; align-items: center; }
@@ -275,7 +275,7 @@
   display: flex; gap: 4px; flex-wrap: wrap; min-width: 70px;
 }
 .stat-chip {
-  font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px;
+  font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 3px;
   letter-spacing: 0.3px; white-space: nowrap;
 }
 .chip-race { background: rgba(158,118,44,0.15); color: var(--gold); }

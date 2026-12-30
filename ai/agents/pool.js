@@ -2,19 +2,29 @@
 
 const providerCooldowns = new Map();
 
-export function markProviderCooldown(provider, durationMs = 12000) {
-  if (!provider || durationMs <= 0) return;
-  providerCooldowns.set(provider, Date.now() + durationMs);
+function cooldownKey(provider, lane = 'shared') {
+  return `${lane}:${provider}`;
 }
 
-export function isProviderCoolingDown(provider) {
-  if (!provider) return false;
-  const until = providerCooldowns.get(provider) || 0;
+export function markProviderCooldown(provider, durationMs = 12000, lane = 'shared') {
+  if (!provider || durationMs <= 0) return;
+  providerCooldowns.set(cooldownKey(provider, lane), Date.now() + durationMs);
+}
+
+function isKeyCooling(key) {
+  const until = providerCooldowns.get(key) || 0;
   if (until <= Date.now()) {
-    if (until > 0) providerCooldowns.delete(provider);
+    if (until > 0) providerCooldowns.delete(key);
     return false;
   }
   return true;
+}
+
+export function isProviderCoolingDown(provider, lane = 'shared') {
+  if (!provider) return false;
+  if (isKeyCooling(cooldownKey(provider, 'shared'))) return true;
+  if (lane !== 'shared' && isKeyCooling(cooldownKey(provider, lane))) return true;
+  return false;
 }
 
 export function resetProviderCooldowns() {

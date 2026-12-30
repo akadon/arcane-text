@@ -67,14 +67,14 @@ export default function ContextViewer({ onClose }) {
 
   const handleSaveMemory = () => {
     if (editingMemory) {
-      const knowledge = memoryText.split('\n').filter(k => k.trim());
-      dispatch('NPC_MEMORY', { name: editingMemory, text: 'Player-edited memory', knowledge: knowledge.join('; ') });
+      const knowledge = memoryText.split('\n').map(k => k.trim()).filter(Boolean);
+      dispatch('NPC_MEMORY', { name: editingMemory, correction: true, knowledge });
     }
     setEditingMemory(null);
   };
 
   const handleDeleteMemory = (name) => {
-    dispatch('NPC_MEMORY', { name, text: '', knowledge: '' });
+    dispatch('NPC_MEMORY', { name, clearKnowledge: true });
   };
 
   return (

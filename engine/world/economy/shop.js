@@ -119,36 +119,73 @@ export function searchItems(query) {
     }));
 }
 
+let purchaseSeq = 0;
+
+function averageDiceExpr(expr) {
+  if (typeof expr === 'number') return expr;
+  const s = String(expr || '').trim().toLowerCase();
+  const m = s.match(/(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?/);
+  if (!m) return parseInt(s.match(/\d+/)?.[0] || '0', 10);
+  const count = Math.max(1, parseInt(m[1] || '1', 10));
+  const sides = Math.max(2, parseInt(m[2], 10));
+  const mod = m[4] ? (m[3] === '-' ? -parseInt(m[4], 10) : parseInt(m[4], 10)) : 0;
+  return Math.max(1, Math.round(count * ((sides + 1) / 2) + mod));
+}
+
+function inferMagicSlot(key) {
+  if (/ring/i.test(key)) return 'ring';
+  if (/cloak|cape|mantle/i.test(key)) return 'cloak';
+  if (/amulet|necklace|pendant|periapt|brooch/i.test(key)) return 'neck';
+  if (/boots|greaves/i.test(key)) return 'feet';
+  if (/gloves|gauntlets|bracers/i.test(key)) return 'hands';
+  if (/helm|hat|circlet|crown|hood|goggles|visor/i.test(key)) return 'head';
+  if (/sword|blade|dagger|axe|mace|bow|staff|wand|rod|spear|blaster|rifle/i.test(key)) return 'mainhand';
+  if (/shield|buckler/i.test(key)) return 'offhand';
+  if (/armor|mail|plate|robe|vest|coat/i.test(key)) return 'chest';
+  return 'none';
+}
+
 export function buildPurchasedItem(item = {}) {
+  purchaseSeq += 1;
   const key = String(item.key || item.name || 'item').toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const armorType = /plate|chain.?mail|ring.?mail|splint/i.test(key) ? 'heavy'
     : /hide|chain.?shirt|scale|breastplate|half.?plate|nano/i.test(key) ? 'medium'
     : /padded|leather|studded/i.test(key) ? 'light'
     : 'none';
+  const cat = item.category || item.type || '';
+  const magicSlot = cat === 'magic' ? inferMagicSlot(key) : 'none';
+  const slot = item.slot || (cat === 'weapon' ? 'mainhand'
+    : cat === 'armor' && (item.ac || 0) > 2 ? 'chest'
+    : key === 'shield' ? 'offhand'
+    : magicSlot);
+  const type = cat === 'weapon' || magicSlot === 'mainhand' ? 'weapon'
+    : cat === 'armor' || magicSlot === 'chest' ? 'armor'
+    : cat === 'potion' ? 'consumable'
+    : cat === 'magic' && slot !== 'none' ? 'accessory'
+    : cat === 'magic' ? 'consumable'
+    : (item.type || 'misc');
+  const healExpr = item.healing || (cat === 'potion' ? item.effect : '');
+  const avgHeal = healExpr ? averageDiceExpr(healExpr) : (item.stats?.healing || 0);
+  const avgDmg = item.damage ? averageDiceExpr(item.damage) : (item.stats?.damage || 0);
   return {
-    id: `${key}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `${key}_${Date.now().toString(36)}_${purchaseSeq}`,
     key,
     name: item.name || 'Purchased Item',
-    type: item.category === 'weapon' ? 'weapon'
-      : item.category === 'armor' ? 'armor'
-      : item.category === 'potion' || item.category === 'magic' ? 'consumable'
-      : (item.type || 'misc'),
-    slot: item.slot || (item.category === 'weapon' ? 'mainhand'
-      : item.category === 'armor' && (item.ac || 0) > 2 ? 'chest'
-      : key === 'shield' ? 'offhand'
-      : 'none'),
+    type,
+    slot,
     description: item.description || `${item.name || 'Purchased Item'} — ${item.damage || item.healing || item.ac ? `Stats: ${[item.damage ? `DMG ${item.damage}` : '', item.ac ? `AC ${item.ac}` : '', item.healing ? `Heal ${item.healing}` : ''].filter(Boolean).join(', ')}` : 'A purchased item.'}`,
     rarity: item.rarity || 'common',
     identified: true,
     value: item.regionalPrice || item.basePrice || item.value || 0,
     damageDie: item.damage || null,
     damageType: item.type || null,
-    armorType: item.category === 'armor' ? armorType : undefined,
-    shield: key === 'shield',
+    healingDice: item.healing || null,
+    armorType: type === 'armor' ? armorType : undefined,
+    shield: key === 'shield' || slot === 'offhand',
     stats: {
-      damage: item.damage ? parseInt(item.damage.match(/\d+/)?.[0] || 0, 10) : (item.stats?.damage || 0),
+      damage: avgDmg,
       armor: item.ac || item.stats?.armor || 0,
-      healing: item.healing ? parseInt(item.healing.match(/\d+/)?.[0] || 0, 10) : (item.stats?.healing || 0),
+      healing: avgHeal,
     },
   };
 }

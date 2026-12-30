@@ -69,8 +69,8 @@ function SaveSettings({
               restored.gameStarted = true;
               restored.undoStack = [];
               dispatch('RESTORE_STATE', restored);
-              window.dispatchEvent(new CustomEvent('arcane-state-restored', { detail: { day: restored.day || 1 } }));
-              Store.save(restored.username, 'auto', restored);
+              window.dispatchEvent(new CustomEvent('arcane-state-restored', { detail: { day: restored.day || 1, saveRevision: restored.saveRevision || 0 } }));
+              Store.save(restored.username, 'auto', restored, { force: true });
               dispatch('SET_TOAST', `Imported bundle (${mediaCount} media assets)`);
             } catch (err) {
               dispatch('SET_TOAST', `Import failed: ${err?.message || 'invalid zip'}`);

@@ -5,13 +5,19 @@ import { applyAnatomyMutation, createAnatomyGraph } from '../../../engine/world/
 import { characterPortraitSignature, getComfySettings, randomSpeciesCoat, setComfySettings } from '../../../media/prompts/media';
 import { useMediaSrc } from '../../hooks/useMediaSrc';
 
-function MorphTimelineCard({ entry }) {
+function MorphTimelineCard({ entry, selected, onSelect }) {
   const resolvedUrl = useMediaSrc(entry);
   return (
-    <div className="morph-timeline-card" title={`${entry.form} · Turn ${entry.turn}`}>
+    <button
+      type="button"
+      className={`morph-timeline-card ${selected ? 'active' : ''}`}
+      onClick={() => onSelect?.(entry)}
+      title={`${entry.form} · Turn ${entry.turn || 0}`}
+    >
       {resolvedUrl ? <img src={resolvedUrl} alt={entry.form} /> : <div className="morph-timeline-placeholder">✦</div>}
       <span>{entry.form}</span>
-    </div>
+      <small>T{entry.turn || 0}</small>
+    </button>
   );
 }
 
@@ -21,7 +27,9 @@ export function PortraitModal({ onClose, onRepaint }) {
   const char = state.character || {};
   const [identityDraft, setIdentityDraft] = useState(() => char.portraitIdentity || '');
   const [matureVisuals, setMatureVisuals] = useState(() => Boolean(getComfySettings().matureVisuals));
+  const [previewEntry, setPreviewEntry] = useState(null);
   const rawPortrait = useMediaSrc(state.characterPortrait);
+  const previewSrc = useMediaSrc(previewEntry);
   const portraitFormMismatch = Boolean(
     rawPortrait
     && state.characterPortrait?.promptSignature !== characterPortraitSignature(char, state.bodyAnatomy)
@@ -127,7 +135,15 @@ export function PortraitModal({ onClose, onRepaint }) {
           </div>
         </div>
         <div className="portrait-modal-body">
-          {portrait ? (
+          {previewEntry && previewSrc ? (
+            <div className="portrait-preview-wrap">
+              <img src={previewSrc} alt={`${previewEntry.form} (Turn ${previewEntry.turn || 0})`} className="portrait-modal-img" />
+              <div className="portrait-preview-bar">
+                <span>Chronicle of Form · {previewEntry.form} (Turn {previewEntry.turn || 0})</span>
+                <button type="button" className="btn-tiny" onClick={() => setPreviewEntry(null)}>Back to Current</button>
+              </div>
+            </div>
+          ) : portrait ? (
             <img src={portrait} alt={`${char.name || 'Adventurer'} portrait`} className="portrait-modal-img" />
           ) : (
             <div className="portrait-modal-empty">Portrait is still being painted…</div>
@@ -215,10 +231,15 @@ export function PortraitModal({ onClose, onRepaint }) {
             )}
             {timeline.length > 0 && (
               <div className="morph-timeline morph-timeline-section">
-                <span className="morph-timeline-label">Morph Timeline ({timeline.length})</span>
+                <span className="morph-timeline-label">Chronicle of Form ({timeline.length})</span>
                 <div className="morph-timeline-strip">
                   {timeline.map(entry => (
-                    <MorphTimelineCard key={entry.id} entry={entry} />
+                    <MorphTimelineCard
+                      key={entry.id}
+                      entry={entry}
+                      selected={previewEntry?.id === entry.id}
+                      onSelect={e => setPreviewEntry(prev => (prev?.id === e.id ? null : e))}
+                    />
                   ))}
                 </div>
               </div>

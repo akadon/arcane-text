@@ -14,8 +14,12 @@ export function normalizeSpellName(name) {
 
 export function getSpell(name) {
   const key = normalizeSpellName(name);
+  if (!key || key.length < 2) return null;
   if (SPELLS[key]) return SPELLS[key];
-  const found = Object.keys(SPELLS).find(k => k.includes(key) || key.includes(k));
+  if (key.length < 3) return null;
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRe = new RegExp(`\\b${escaped}\\b`, 'i');
+  const found = Object.keys(SPELLS).find(k => wordRe.test(k) || k.startsWith(key));
   return found ? SPELLS[found] : null;
 }
 
@@ -38,8 +42,8 @@ export function spellSaveDC(character, className, proficiencyBonus = 2) {
 
 export function knownSpell(state, spellName) {
   const key = normalizeSpellName(spellName);
-  return (state?.knownSpells || []).find(s => normalizeSpellName(s.name) === key
-    || normalizeSpellName(s.name).includes(key) || key.includes(normalizeSpellName(s.name)));
+  if (!key || key.length < 2) return undefined;
+  return (state?.knownSpells || []).find(s => normalizeSpellName(s.name) === key);
 }
 
 export function availableSlots(state, level) {
@@ -121,14 +125,18 @@ export function castSpell({ spellName, state, character, className, level = 1, p
       ? `Critical! Potential damage: ${result.damage} ${result.damageType}.`
       : `Damage on a hit: ${result.damage} ${result.damageType}.`);
   } else if (data.save) {
-    const damageRoll = rollExpression(baseDice);
-    const extra = upcastBonus ? upcastBonus.total : 0;
-    result.damage = damageRoll.total + extra;
-    result.damageType = data.damageType || 'force';
     result.saveDC = saveDC;
     result.save = data.save;
-    result.messages.push(`${data.save.toUpperCase()} save DC ${saveDC}; ${data.half ? 'half damage on a success' : 'no damage on a success'}.`);
-    result.messages.push(`Damage: ${result.damage} ${result.damageType}.`);
+    if (baseDice) {
+      const damageRoll = rollExpression(baseDice);
+      const extra = upcastBonus ? upcastBonus.total : 0;
+      result.damage = damageRoll.total + extra;
+      result.damageType = data.damageType || 'force';
+      result.messages.push(`${data.save.toUpperCase()} save DC ${saveDC}; ${data.half ? 'half damage on a success' : 'no damage on a success'}.`);
+      result.messages.push(`Damage: ${result.damage} ${result.damageType}.`);
+    } else {
+      result.messages.push(`${data.save.toUpperCase()} save DC ${saveDC} to resist the effect.`);
+    }
   } else if (data.heal) {
     const healRoll = rollExpression(baseDice);
     result.healing = healRoll.total + (data.addMod ? mod : 0) + (upcastBonus ? upcastBonus.total : 0);

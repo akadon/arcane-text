@@ -3,11 +3,18 @@ import { createCombatEnemy } from '../rules/tactical-open';
 import { pickCreativeThreat, pickQbnStorylet } from './story-deck';
 
 const HOSTILE_ACTION_RE = /\b(attack|fight|strike|slash|stab|ambush|raid|break into|steal|pickpocket|confront|challenge|duel|charge|kill|shoot|cast\b.*\bat)\b/i;
+const NEGATED_HOSTILITY_RE = /\b(?:do not|don't|never|won't|would not|refuse to|not going to)\s+(?:attack|fight|strike|slash|stab|ambush|raid|steal|pickpocket|confront|challenge|duel|charge|kill|shoot)\b/i;
+const INQUIRY_ABOUT_DANGER_RE = /\b(?:ask|inquire|question|wonder|listen|hear|read|talk|chat|speak)\b[^.!?]{0,44}\b(?:about|of)\b/i;
+const FOLLOWUP_HOSTILE_RE = /\b(?:then|and)\s+(?:i\s+)?(?:attack|fight|strike|slash|stab|ambush|raid|steal|pickpocket|confront|challenge|duel|charge|kill|shoot)\b/i;
 const CALM_ACTION_RE = /\b(wake|woke|waking|get up|got up|rise|stretch|yawn|sleep|nap|rest|camp|relax|chill|sit|lie down|eat|drink|breakfast|lunch|dinner|supper|tea|coffee|ale|bath|bathe|wash|soak|groom|read|journal|write|talk|chat|speak|greet|ask|listen|browse|shop|buy|sell|cook|brew|wait|stay|pause|look around|look out|take in|breathe|pet|cuddle|snuggle|hug|kiss|smile|wave|nod|dress|get dressed)\b/i;
 
 export function isCalmAction(action = '') {
   const text = String(action || '').trim();
-  if (!text || HOSTILE_ACTION_RE.test(text)) return false;
+  if (!text) return false;
+  if (FOLLOWUP_HOSTILE_RE.test(text)) return false;
+  if (NEGATED_HOSTILITY_RE.test(text)) return true;
+  if (INQUIRY_ABOUT_DANGER_RE.test(text)) return true;
+  if (HOSTILE_ACTION_RE.test(text)) return false;
   return CALM_ACTION_RE.test(text);
 }
 

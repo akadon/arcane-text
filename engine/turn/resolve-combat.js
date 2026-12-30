@@ -6,7 +6,7 @@ import { createSeededRng } from '../rules/prng';
 import { evaluateTransformationDefense, applyFormAndAnatomyEvents } from './transformation.js';
 import { describeCheck } from '../rules/dice-engine';
 import { findTransformationStage } from '../world/transformations';
-import { evaluateEnemyMorale, getEnemyNextIntent } from '../rules/tactical-open';
+import { evaluateEnemyMorale } from '../rules/tactical-open';
 import { settleCombatVictoryDraft } from './rewards.js';
 import { tickZoneChemistry, inferChemistryTagFromCommand, applyZoneChemistry } from '../rules/zone-chemistry';
 
@@ -95,14 +95,7 @@ export function resolveEnemyDamageDelta(ctx, u) {
     nextState = settleCombatVictoryDraft(nextState, events);
     unlockedAchievements.push('first_blood');
   } else {
-    const nextRound = (combat.round || 1) + 1;
-    const nextTarget = enemies.find(e => !e.defeated && e.hp > 0) || target;
-    nextState = applyEvent(nextState, events, 'UPDATE_COMBAT', {
-      enemies,
-      round: nextRound,
-      escalation: Math.min(6, (combat.escalation ?? 0) + 1),
-      nextIntent: getEnemyNextIntent(nextTarget, nextRound, combat.threatTrait),
-    });
+    nextState = applyEvent(nextState, events, 'UPDATE_COMBAT', { enemies });
   }
   ctx.nextState = nextState;
 }
