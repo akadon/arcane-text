@@ -9,8 +9,8 @@ import { interruptComfy, isComfyReachable } from '../../media/comfy/comfyui';
 import { heroIsFeral } from '../../engine/world/hero-continuity.js';
 import { findTransformationStage } from '../../engine/world/transformations';
 import { buildDynamicWorldMapPrompt } from '../../media/prompts/composition.js';
-import { scoreSceneVisualDelta } from '../../media/prompts/scene.js';
 import { getVisualContinuity } from '../../ai/agents/registry.js';
+import { evaluateAutoSceneTrigger, deriveAutoVisualDirection, shouldAutoPaintWorldMap } from '../../media/prompts/auto-media-director.js';
 
 export function useImageOrchestrator({ state, dispatch, stateRef, turnGenerationRef, saveGenerationRef }) {
   const queueRef = useRef([]);
@@ -20,9 +20,11 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
   const activeCheckpointRef = useRef('');
   const activeAbortRef = useRef(null);
   const processFnRef = useRef(null);
+  const lastSceneMetaRef = useRef(null);
+  const lastMapChartedRef = useRef(0);
   const [artStatus, setArtStatus] = useState(null);
 
-  const portraitSignature = characterPortraitSignature(state.character || {}, state.bodyAnatomy || null);
+  const portraitSignature = characterPortraitSignature(state.character || {}, state.bodyAnatomy || null, state.lingeringInjuries || []);
 
   const { scheduleNext } = useRenderQueue({
     dispatch, stateRef, turnGenerationRef, saveGenerationRef, queueRef,
@@ -54,6 +56,8 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
 
   const resetForLoad = useCallback(() => {
     portraitSigRef.current = '';
+    lastSceneMetaRef.current = null;
+    lastMapChartedRef.current = 0;
     queueRef.current = [];
     if (timerRef.current) clearTimeout(timerRef.current);
     if (activeAbortRef.current) { activeAbortRef.current.abort(); activeAbortRef.current = null; }
@@ -78,22 +82,17 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
   const autoIllustrate = useCallback((prose, baseState, generation = 0, formOverride = '', milestoneMeta = {}) => {
     const settings = getImageSettings();
     if (!settings.autoIllustrate || !prose?.trim()) return;
-    if (settings.sceneCadence === 'manual' && !milestoneMeta.force) return;
-    const isOpening = (baseState.turn || 0) <= 1;
-    const isMilestone = Boolean(milestoneMeta.locationChanged || milestoneMeta.clockClimax || milestoneMeta.formChanged);
-    const delta = scoreSceneVisualDelta({
-      isOpening,
-      locationChanged: Boolean(milestoneMeta.locationChanged),
-      formChanged: Boolean(milestoneMeta.formChanged),
-      clockClimax: Boolean(milestoneMeta.clockClimax),
-      combatActive: Boolean(baseState.combat?.active),
-      specialEncounter: Boolean(baseState.activeChase?.active || baseState.activeHeist?.active || baseState.activeSiege?.active),
-      injuryGained: Boolean((baseState.lingeringInjuries || []).length > 0),
+    if (baseState.guidedMode && !milestoneMeta.force) return;
+    const prevMeta = lastSceneMetaRef.current;
+    const trigger = evaluateAutoSceneTrigger({
       prose,
-      imageChanged: milestoneMeta.imageChanged,
+      previousProse: prevMeta?.prose || '',
+      state: baseState,
+      previousMeta: prevMeta,
+      cadence: settings.sceneCadence || 'dynamic',
+      milestoneMeta,
     });
-    if (milestoneMeta.imageChanged === false && !milestoneMeta.force && !isOpening && !isMilestone) return;
-    if (settings.sceneCadence === 'milestones' && !milestoneMeta.force && !delta.shouldPaint) return;
+    if (!trigger.shouldPaint) return;
     const style = IMAGE_STYLES.find(s => s.id === settings.style) || IMAGE_STYLES[0];
     const aspect = IMAGE_ASPECTS.find(a => a.id === settings.aspect) || IMAGE_ASPECTS[0];
     const formOrRace = formOverride || baseState.character?.form || baseState.character?.race;
@@ -103,6 +102,22 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       ? buildDuoSubjectConditioning({ ...(baseState.character || {}), form: formOverride || baseState.character?.form }, activeCompanion, style.prompt)
       : null;
     const visLock = getVisualContinuity();
+    const autoDir = deriveAutoVisualDirection({
+      prose,
+      state: baseState,
+      lastShot: prevMeta?.shot || '',
+      artMeta: milestoneMeta,
+    });
+    lastSceneMetaRef.current = {
+      turn: baseState.turn || 0,
+      prose: String(prose || '').slice(0, 600),
+      location: baseState.currentLocation || '',
+      weather: baseState.weather || '',
+      timeOfDay: baseState.timeOfDay || '',
+      npcCount: Object.keys(baseState.npcMemory || {}).length,
+      injuryCount: (baseState.lingeringInjuries || []).length,
+      shot: autoDir.cameraShot,
+    };
     const sceneMode = heroIsFeral(baseState.character) ? 'feral' : milestoneMeta.imageMode;
     const prompt = generateSceneImagePrompt(
       prose,
@@ -111,7 +126,7 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
       baseState.weather,
       style.prompt,
       formOrRace,
-      milestoneMeta.imageTags || '',
+      autoDir.imageTags || milestoneMeta.imageTags || '',
       baseState.character?.portraitIdentity || '',
       baseState.companions || [],
       {
@@ -128,9 +143,9 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
         activeSiege: baseState.activeSiege,
         intensityPhase: baseState.intensityDirector?.phase || '',
         lingeringInjuries: baseState.lingeringInjuries || [],
-        cameraShot: milestoneMeta.cameraShot || '',
-        expression: milestoneMeta.expression || '',
-        lighting: milestoneMeta.lighting || '',
+        cameraShot: autoDir.cameraShot || '',
+        expression: autoDir.expression || '',
+        lighting: autoDir.lighting || '',
         zoneChemistry: baseState.zoneChemistry,
         imageMode: sceneMode || '',
       },
@@ -333,6 +348,28 @@ export function useImageOrchestrator({ state, dispatch, stateRef, turnGeneration
     dispatch('SET_TOAST', 'Queued scene illustration…');
     setTimeout(() => dispatch('SET_TOAST', null), 2200);
   }, [dispatch, enqueueImage, stateRef]);
+
+  useEffect(() => {
+    if (!shouldAutoPaintWorldMap(state, lastMapChartedRef.current)) return;
+    if (!getImageSettings().autoIllustrate) return;
+    const charted = Object.values(state.worldGraph?.nodes || {}).filter(n => n?.status === 'charted').length;
+    lastMapChartedRef.current = charted;
+    let cancelled = false;
+    isComfyReachable().then((online) => {
+      if (cancelled || !online) return;
+      const seed = Math.abs(((state.rngSeed || 1337) * 1664525 + charted * 31) % 1_000_000_000);
+      enqueueImage({
+        kind: 'world_map',
+        background: true,
+        prompt: buildDynamicWorldMapPrompt(state.worldGraph),
+        baseState: state,
+        saveGeneration: saveGenerationRef.current,
+        intent: { kind: 'world_map' },
+        options: { worldMap: true, width: 1216, height: 832, seed },
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [state, enqueueImage, saveGenerationRef]);
 
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current);

@@ -69,6 +69,7 @@ export function applyComfyPreset(presetId = 'balanced') {
     cfg: p.cfg,
     pagScale: p.pagScale,
     cfgZeroStar: Boolean(p.cfgZeroStar),
+    fastDistilled: Boolean(p.fastDistilled),
     upscaleModel: p.upscaleModel !== undefined ? p.upscaleModel : null,
     hiresFix: p.hiresFix,
     hiresMode: p.hiresMode,

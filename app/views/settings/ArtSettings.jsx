@@ -16,7 +16,7 @@ function ArtSettings({
         <div className="settings-section">
           <span className="settings-label">Scene Art Cadence</span>
           <div className="settings-row">
-            {[{ id: 'milestones', label: 'Milestones' }, { id: 'every_turn', label: 'Every Turn' }, { id: 'manual', label: 'Manual' }].map(m => (
+            {[{ id: 'dynamic', label: 'Story Auto' }, { id: 'every_turn', label: 'Every Turn' }, { id: 'milestones', label: 'Milestones' }, { id: 'manual', label: 'Manual' }].map(m => (
               <button
                 key={m.id}
                 className={`settings-opt ${sceneCadence === m.id ? 'active' : ''}`}

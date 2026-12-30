@@ -24,6 +24,21 @@ export const COMFY_SCHEDULERS = [
 ];
 
 export const COMFY_QUALITY_PRESETS = {
+  turbo: {
+    id: 'turbo',
+    label: 'DMD2 Turbo (~2s)',
+    sampler: 'lcm',
+    scheduler: 'simple',
+    steps: 4,
+    cfg: 1.0,
+    pagScale: 0,
+    fastDistilled: true,
+    hiresFix: false,
+    hiresMode: 'pixel',
+    hiresScale: 1.25,
+    hiresDenoise: 0.44,
+    desc: '4-step DMD2 LCM distillation for near-instant automatic every-turn illustrations.',
+  },
   fast: {
     id: 'fast',
     label: 'Fast (~4–6s)',

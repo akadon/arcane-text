@@ -30,14 +30,14 @@ export function getImageSettings() {
   try {
     const stored = JSON.parse(localStorage.getItem(IMAGE_SETTINGS_KEY) || '{}');
     return {
-      // Automatic by default: art appears without the player writing prompts.
+      // Automatic by default: story-reactive art appears continuously without manual prompts.
       autoIllustrate: localStorage.getItem(AUTO_IMAGE_KEY) !== '0',
-      sceneCadence: ['milestones', 'every_turn', 'manual'].includes(stored.sceneCadence) ? stored.sceneCadence : 'milestones',
+      sceneCadence: ['dynamic', 'every_turn', 'milestones', 'manual'].includes(stored.sceneCadence) ? stored.sceneCadence : 'dynamic',
       style: IMAGE_STYLES.some(s => s.id === stored.style) ? stored.style : 'painterly',
       aspect: IMAGE_ASPECTS.some(a => a.id === stored.aspect) ? stored.aspect : 'landscape',
     };
   } catch {
-    return { autoIllustrate: true, sceneCadence: 'milestones', style: 'painterly', aspect: 'landscape' };
+    return { autoIllustrate: true, sceneCadence: 'dynamic', style: 'painterly', aspect: 'landscape' };
   }
 }
 
@@ -49,7 +49,7 @@ export function setImageSettings(patch) {
   localStorage.setItem(IMAGE_SETTINGS_KEY, JSON.stringify({
     style: next.style,
     aspect: next.aspect,
-    sceneCadence: next.sceneCadence || 'milestones',
+    sceneCadence: next.sceneCadence || 'dynamic',
   }));
   return next;
 }

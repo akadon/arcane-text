@@ -83,8 +83,10 @@ function useRenderQueue({
         return null;
       }
       const { duoSubjects: rawDuo, baseMediaHash: rawBaseHash, ...restJobOpts } = job.options || {};
+      const comfyCfg = getComfySettings();
       let finalOpts = {
         ...restJobOpts,
+        ...(comfyCfg.fastDistilled ? { fastDistilled: true } : {}),
         ...(profile.feralMode ? { extraNegativePrompt: ['anthro, humanoid, biped, standing upright, human hands, clothing, armor', restJobOpts.extraNegativePrompt].filter(Boolean).join(', ') } : {}),
         checkpoint: profile.checkpoint,
         loraName: profile.loraName,
@@ -189,7 +191,9 @@ function useRenderQueue({
             elapsedMs: result.elapsedMs || null,
             createdAt: new Date().toISOString(),
           });
-          dispatch('SET_TOAST', `Character portrait updated${secLabel}`);
+          if (!job.background) {
+            dispatch('SET_TOAST', `Character portrait updated${secLabel}`);
+          }
         } else if (job.kind === 'world_map') {
           dispatch('SET_WORLD_MAP_ART', {
             url: displayUrl,
@@ -202,7 +206,9 @@ function useRenderQueue({
             elapsedMs: result.elapsedMs || null,
             createdAt: new Date().toISOString(),
           });
-          dispatch('SET_TOAST', `Painted realm map ready${secLabel}`);
+          if (!job.background) {
+            dispatch('SET_TOAST', `Painted realm map ready${secLabel}`);
+          }
         } else {
           const entry = {
             id: `image_${Date.now().toString(36)}`,
@@ -234,9 +240,11 @@ function useRenderQueue({
           } catch (err) {
             console.warn('[image] gallery save failed:', err?.message || err);
           }
-          dispatch('SET_TOAST', `Scene illustration painted${secLabel}`);
+          if (!job.background) {
+            dispatch('SET_TOAST', `Scene illustration painted${secLabel}`);
+          }
         }
-        setTimeout(() => dispatch('SET_TOAST', null), 2400);
+        if (!job.background) setTimeout(() => dispatch('SET_TOAST', null), 2400);
         queueRef.current = queueRef.current.filter(item => item.id !== job.id);
         scheduleNext((getImageCooldown() + 1) * 1000);
       } else if (result.retryAfter && (job.attempts || 0) < 2) {

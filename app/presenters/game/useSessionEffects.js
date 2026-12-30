@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { setAmbient, resolveAutoAmbient } from '../../../media/audio/ambient';
+import { setAmbient, resolveAutoAmbient, playCharacterLeitmotif } from '../../../media/audio/ambient';
+import { speakWithLocalOrBrowserTts } from '../../../media/audio/tts-local.js';
 import { Store, subscribeSaveSync } from '../../../media/saves/storage';
 import { checkHoliday } from '../../../engine/world/systems';
 
@@ -12,14 +13,15 @@ function useSessionEffects({
   useEffect(() => {
     const mode = state.ambientSound || 'none';
     if (mode === 'auto') {
-      setAmbient(resolveAutoAmbient(state.locationEnvironment || 'town', state.weather || 'clear'));
+      const env = state.combat?.active ? 'battlefield' : (state.locationEnvironment || 'town');
+      setAmbient(resolveAutoAmbient(env, state.weather || 'clear'));
     } else {
       setAmbient(mode);
     }
-  }, [state.ambientSound, state.locationEnvironment, state.weather]);
+  }, [state.ambientSound, state.combat?.active, state.locationEnvironment, state.weather]);
 
   useEffect(() => {
-    const valid = new Set(['rain', 'forest', 'campfire', 'dungeon', 'tavern', 'scifi', 'harbor']);
+    const valid = new Set(['rain', 'forest', 'campfire', 'dungeon', 'tavern', 'scifi', 'harbor', 'coast', 'cave', 'desert', 'swamp', 'arctic', 'city', 'market', 'battlefield', 'temple']);
     const onHint = (e) => {
       if (stateRef.current?.ambientSound !== 'auto') return;
       const track = String(e.detail?.track || '').toLowerCase();
@@ -28,6 +30,26 @@ function useSessionEffects({
     window.addEventListener('arcane-ambient-hint', onHint);
     return () => window.removeEventListener('arcane-ambient-hint', onHint);
   }, [stateRef]);
+
+  const lastAudioTurnRef = useRef(-1);
+  useEffect(() => {
+    if (state.loading || state.screen !== 'game') return;
+    const lastNarr = [...(state.history || [])].reverse().find(e => e?.type === 'narration' && e.text);
+    if (!lastNarr) return;
+    const turnKey = Number(lastNarr.turn ?? state.turn ?? 0);
+    if (turnKey === lastAudioTurnRef.current) return;
+    lastAudioTurnRef.current = turnKey;
+    if (state.ambientSound === 'auto') {
+      const lower = String(lastNarr.text).toLowerCase();
+      const spokenNpc = Object.entries(state.npcMemory || {}).find(([name]) => name && lower.includes(name.toLowerCase()));
+      if (spokenNpc) {
+        playCharacterLeitmotif(spokenNpc[0], { betrayed: (spokenNpc[1]?.relationship || 0) <= -3 });
+      }
+    }
+    if (state.voiceMode?.handsFree) {
+      speakWithLocalOrBrowserTts(lastNarr.text, { speechPlan: lastNarr.speechPlan || null });
+    }
+  }, [state.loading, state.screen, state.history, state.turn, state.ambientSound, state.npcMemory, state.voiceMode?.handsFree]);
 
   const lastSavedRevRef = useRef(Number(state.saveRevision) || 0);
   const skipNextSaveRevRef = useRef(0);
