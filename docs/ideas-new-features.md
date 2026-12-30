@@ -1,7 +1,7 @@
-# Arcane Text — New Features Brainstorm
+# Arcane Text — New Features Catalog & Implementation Status
 
-> Status: **ideas only, nothing implemented.** This is a companion to [ideas.md](./ideas.md), which covers wiring and polish. Everything here is *new* gameplay, systems, or experiences.
-> Each idea lists: **what it is**, **why it's fun**, and **what existing system it builds on** (so it stays grounded in the deterministic engine).
+> **Status (Updated 2026-12-30):** Core top picks and living-world systems are now **[IMPLEMENTED]** and live in `v3.0.0` (verified in Playwright E2E). Remaining stretch concepts are marked **[BACKLOG]**.
+> Companion to [ideas.md](./ideas.md).
 
 ---
 
@@ -202,17 +202,21 @@ A curated index of cartridges (just a JSON list of URLs, no server) with validat
 
 ---
 
-## Top 10 picks (fun ÷ effort, given what already exists)
+## Top 10 picks — Implementation Status
 
-| # | Idea | Why it's the best value |
-| --- | --- | --- |
-| 1 | **B1 Generational legacy** | Turns death into content; legends/Nemesis/legacyWorld already exist |
-| 2 | **D3 Heists** | Flashbacks + affordances + clocks already built; very fun format |
-| 3 | **A6 One-shot generator** | Big onboarding win; reuses dungeon gen + pacing director |
-| 4 | **G2 Endings & epilogues** | Gives campaigns closure; pure state → prose |
-| 5 | **B2 Mutating rumor mill** | Witness network + Datalog make it nearly free; feels alive |
-| 6 | **C3 Unreliable journal** | Unique; showcases bi-temporal memory |
-| 7 | **D2 Chase scenes** | Fixes the weakest current beat (Clean Flee) |
-| 8 | **F1 Comic-page recap** | Shareable, uses existing ComfyUI identity work |
-| 9 | **A7 Daily seed challenge** | Replay hash makes it trustworthy; builds habit |
-| 10 | **H2 Time-loop campaign** | Signature mode no competitor has |
+| # | Idea | Status | Live Implementation |
+| --- | --- | --- | --- |
+| 1 | **B1 Generational legacy** | **[IMPLEMENTED]** | `advanceGenerationLegacy` (`campaign-modes.js`), `AdventureHubModal.jsx`, `/legacy` |
+| 2 | **D3 Heists** | **[IMPLEMENTED]** | `createHeistPlan` / `stepHeistExecution` (`encounters-special.js`), `AdventureHubModal.jsx`, `/heist` |
+| 3 | **A6 One-shot generator** | **[IMPLEMENTED]** | `generateOneShotCampaign` (`campaign-modes.js`), `SessionZeroModal.jsx`, `/oneshot` |
+| 4 | **G2 Endings & epilogues** | **[IMPLEMENTED]** | `buildCampaignEpilogue` & `computeCampaignStats` (`campaign-modes.js`), `AdventureHubModal.jsx`, `/epilogue` |
+| 5 | **B2 Mutating rumor mill** | **[IMPLEMENTED]** | `propagateMutatingRumor` (`living-systems.js` + `datalog-store.js`), `/rumors` |
+| 6 | **C3 Unreliable journal** | **[IMPLEMENTED]** | `composeJournalEntry` (`living-systems.js`), `UnifiedDrawer.jsx` Hero Journal tab |
+| 7 | **D2 Chase scenes** | **[IMPLEMENTED]** | `createChaseEncounter` / `stepChaseTurn` (`encounters-special.js`), `CombatStrip.jsx`, `/chase` |
+| 8 | **F1 Comic-page recap** | **[BACKLOG]** | Future multi-panel ComfyUI comic-strip exporter |
+| 9 | **A7 Daily seed challenge** | **[IMPLEMENTED]** | `buildDailySeedConfig` (`campaign-modes.js`), `SessionZeroModal.jsx`, `/daily` |
+| 10 | **H2 Time-loop campaign** | **[IMPLEMENTED]** | `triggerTimeLoopReset` (`campaign-modes.js` + `dawn.js`), `AdventureHubModal.jsx`, `/timeloop` |
+
+### Additional Implemented Systems from Sections A–H
+- **[IMPLEMENTED]:** `A3` Play-by-Post signed packets (`/pbp`), `B3` NPC Daily Schedules (`/schedule`), `B5` Settlements & `B7` Black Market (`living-systems.js`), `C1` Bonds & `C5` Phobias (`features.js`), `D1` Siege/Mass Battle (`/siege`), `E4` Language Garbling & `E5` Deterministic Logic Puzzles (`/puzzle`), `F2` Character Leitmotifs (`ambient.js`), `F3` Hands-Free Voice Mode (`/voice`), `G3` Roleplay Badges & `G6` Campaign Stats (`campaign-modes.js`), `H3` Narrator Persona, `H5` Inverted Dungeon, `H6` Procedural Religions, `H7` Letters to the Future (`/future`).
+- **[BACKLOG]:** `A1/A2` WebRTC Duet Co-op, `A4` Twitch Spectator Polls, `A5` Director's Chair, `E1` Hex-Crawl Overland, `F4` AnimateDiff Animated Portraits, `F7` Physical/AR Dice Input, `H1` Cross-Campaign Multiverse Ghosts, `H4` Body-Swap Possession.

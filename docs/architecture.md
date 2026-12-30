@@ -59,11 +59,11 @@ Every `npm run lint` executes ESLint across three environment-scoped blocks foll
 
 ```mermaid
 flowchart TD
-    APP["app/ (123 files) — React 19 UI, Presenters, Hooks, 10-Slice Reducers, 25 CSS Sheets"]
-    AI["ai/ (39 files) — 50-Agent Council v3, Model Harness, KV Prompt Compiler, GM Mode"]
-    MEDIA["media/ (30 files) — Acyclic ComfyUI Workflows, Prompts, Kokoro/WebAudio, IndexedDB v8"]
-    ENGINE["engine/ (120 files) — Pure Deterministic RPG Engine, Rules, Extraction, Memory, World"]
-    GATEWAY["gateway/ (2 files) — Local Node HTTP Proxy & Windows DPAPI Vault"]
+    APP["app/ (135 files) — React 19 UI, Presenters, Hooks, 11-Slice Reducers, 25 CSS Sheets"]
+    AI["ai/ (45 files) — Fine-Tuned 4-Batch Council (50 Contracts), Local NLI, KV Prompt Compiler, GM Mode"]
+    MEDIA["media/ (37 files) — Acyclic Auto-Media Director, Prompt Tuner, ComfyUI/DMD2, HRTF Audio, IndexedDB v9"]
+    ENGINE["engine/ (155 files) — Pure Deterministic RPG Engine, Rules, Living World, Modes, Extraction, Memory"]
+    GATEWAY["gateway/ (3 files) — Local Node HTTP Proxy, Semantic Router, GLiNER2.5 Bridge & DPAPI Vault"]
     COMFY["Local ComfyUI Server (127.0.0.1:8188 via Vite /comfy HTTP+WS Proxy)"]
     UPSTREAM["Hosted Text APIs (Command Code / OpenUncensored via /api/text/*)"]
     SW["public/sw.js — Offline PWA Service Worker (arcane-text-v6)"]
@@ -94,14 +94,15 @@ flowchart TD
 
 | Directory | Files | Subdirectories | Primary Responsibility |
 | --- | ---: | --- | --- |
-| `app/` | 123 | `components/`, `views/`, `presenters/`, `hooks/`, `state/`, `styles/` | React 19 UI shell, Entry Interface, Living Atlas 2.0, presenters, hooks, 10-slice reducers, 25 CSS sheets. |
-| `engine/` | 120 | `core/`, `turn/`, `extraction/`, `memory/`, `rules/`, `world/`, `catalog/` | Pure deterministic game engine, transactional turns, 5-stage extraction, RAG/Evidence Graph, 5e rules, living world simulation. |
-| `ai/` | 39 | `agents/`, `harness/`, `narrator/`, `routing/`, `gm/` | 50-agent specialist council, typed contracts, KV-cache prompt compiler, SSE streaming, anti-slop guard, Gamemaster Mode. |
-| `media/` | 30 | `comfy/`, `prompts/`, `audio/`, `saves/` | Nova Furry XL ComfyUI workflows, posture-tiered prompts, Kokoro TTS, 13-biome Web Audio, CAS IndexedDB v8 & exports. |
-| `gateway/` | 2 | — | Local Node proxy (`text-gateway.mjs`) + Windows DPAPI vault (`credentials.mjs`). |
-| `tests/` | 34 | `unit/`, `evals/`, `gateway/`, `e2e/` | Static DAG/line-cap checker, unit suites, adversarial evals, deterministic replay, gateway tests, Playwright E2E. |
-| `tools/` | 8 | — | `dev-server.mjs`, `configure-text.mjs`, `bench-local.mjs`, `mock-llm.mjs`, `download-models.py`, ComfyUI & Qwen PowerShell launchers. |
-| `public/` | 5 | — | `manifest.json`, `sw.js` (`arcane-text-v5`), `favicon.svg`, `icons.svg`, `crossing.svg`. |
+| `app/` | 135 | `components/`, `views/`, `presenters/`, `hooks/`, `state/`, `styles/` | React 19 UI shell, Entry Interface, Session Zero, World Hub, Living Atlas 2.0, presenters, hooks, 11-slice reducers (`features.js`), 25 CSS sheets. |
+| `engine/` | 155 | `core/`, `turn/`, `extraction/`, `memory/`, `rules/`, `world/`, `catalog/` | Pure deterministic game engine, transactional turns, ConText/FrameNet SRL, RAG/PPR/Datalog/Evidence Graph, 5e/PF2e/Mythras/Cairn/Helios-9 rules, living world & campaign modes. |
+| `ai/` | 45 | `agents/`, `harness/`, `narrator/`, `routing/`, `gm/` | Fine-tuned 4-batch shared-prefix council, local NLI canon gate, local control vectors, typed contracts, KV-cache prompt compiler, SSE streaming, anti-slop guard, Gamemaster Mode. |
+| `media/` | 37 | `comfy/`, `prompts/`, `audio/`, `saves/` | Hands-free Story Auto media director, CLIP-75 prompt tuner, Nova Furry XL + DMD2 Turbo workflows, CLIP IP-Adapter Plus, Kokoro/Orpheus/Qwen3-TTS, 16-biome HRTF audio + leitmotifs, CAS IndexedDB v9 & exports. |
+| `gateway/` | 3 | — | Local Node proxy (`text-gateway.mjs`), semantic router bridge (`semantic-router.mjs`) & Windows DPAPI vault (`credentials.mjs`). |
+| `tests/` | 37 | `unit/`, `evals/`, `gateway/`, `e2e/` | Static DAG/line-cap checker, unit suites, adversarial evals, 4-persona playtest bots, deterministic replay, gateway tests, Playwright E2E. |
+| `tools/` | 9 | — | `dev-server.mjs`, `configure-text.mjs`, `gliner-sidecar.py`, `bench-local.mjs`, `mock-llm.mjs`, `download-models.py`, ComfyUI & Qwen PowerShell launchers. |
+| `public/` | 5 | — | `manifest.json`, `sw.js` (`arcane-text-v6`), `favicon.svg`, `icons.svg`, `crossing.svg`. |
+| `docs/` | 3 | — | `architecture.md`, `ideas.md`, `ideas-new-features.md`. |
 
 ---
 
@@ -471,15 +472,9 @@ flowchart TD
   - `'degraded'`: IndexedDB unavailable/failed AND localStorage rejected the write (e.g., `QuotaExceededError`) — **never** reports `'saved'`.
   - `'conflict'`: Stale tab rejected by CAS `expectedRevision` guard.
 
-### 9.2 Save Version `0 -> 8` Idempotent Migration (`media/saves/schema.js`, `restore.js`)
+### 9.2 Native `SAVE_VERSION = 9` Idempotent Normalizer (`media/saves/schema.js`, `cas-guard.js`, `restore.js`)
 
-| Version | Added State Domains |
-| --- | --- |
-| `v0 -> v1` | `sceneType`, `act`, `difficulty`, `narrativeVerbosity`, `tutorialSeen`, `puzzleNodes`, `flags`. |
-| `v1 -> v2` | `companions`, `reputation`, `timeOfDay`, `day`, `weather`, `craftingMaterials`, `ambientSound`. |
-| `v2 -> v3` | `resources`, `conditions`, `deathSaves`, `progressTracks`, `achievements`, `oracleHistory`, `undoStack`, `factions`, `calendar`. |
-| `v3 -> v4` | `npcMemory`, `spellSlots`, `knownSpells`, `readyAction`, `downtimeActivities`, `moraleState`, `loreFragments`, `activeTraps`, `legacyWorld`, `campaignArc`, `playerChoices`, `establishedRules`, `npcVoices`, `socialCombat`, `actionChoices`, `sceneIllustrations`, `characterPortrait`, `curses`, `attunedItems`, `diceHistory`, `buffs`, 5e sheet fields. |
-| `v4 -> v8` | `worldGraph`, `worldClocks`, `rngSeed`, `chaosFactor`, `adaptationFactor`, `fate`, `strain`, `fallout`, `restsSinceLong`, `guildRank`, `guildPoints`, `shards`, `safehouse`, `simAdventurers`, `grudgeRegistry`, `causalEvents`, `patchTimeline`, `timelineBranches`, `activeBranchId`, `vows`, `whiteChecks`, `portraitHistory`, `zoneStates`, `worldExchangeRate`, `unlockedSystems`, `credits`, `epiphanies`, `visibilityTags`, `slopStats`, `corruption`, `worldMapArt`, `socialDuel`, `dramaTokens`, `dramaticTraits`, `zoneChemistry`, `bodyAnatomy`, `worldOffers`, `pinnedClues`, `npcRefusals`, `claimedRewards`, `roleMode`, `guidedMode`, `combatStyle`, `saveRevision`. |
+Legacy `v0 -> v7` migration ladders were retired in `v3.0.0` in favor of a single clean, idempotent `v9` normalizer (`migrate()` + `defaults()`) paired with extracted `media/saves/cas-guard.js` (`checkLocalConflict`, `recordTabRevision`, `arcane-save-revision` tab sync). Every save cleanly normalizes all core, evolution, v3.0 (`npcPersonalities`, `memoryRadarMuted`, `gearLoad`, `biTemporalFacts`, `delveTorch`), and live Volume 2 / campaign-mode domains (`attitude`, `ironmanLocked`, `intensityDirector`, `sessionZero`, `reactor`, `staminaDeck`, `activeChase`, `activeHeist`, `activeSiege`, `activePuzzle`, `lingeringInjuries`, `mysteryBoard`, `worldLegends`, `religions`, `nemeses`, `heroHooks`, `bonds`, `phobias`, `letters`, `futureLetters`, `rumors`, `settlements`, `npcSchedules`, `journalEntries`, `campaignMode`, `timeLoop`, `generation`, `legacyLineage`, `activeCartridges`, `datalog`, `sceneAffordances`, `epilogue`, `narratorPersona`, `voiceMode`, `readingPrefs`, `rlvrScores`).
 
 ### 9.3 Media Deduplication, Studio Exports & PWA (`media/saves/`, `public/sw.js`)
 
@@ -495,22 +490,24 @@ flowchart TD
 
 ## 10. Verification Matrix, Test Suites & Developer Tooling (`tests/`, `tools/`)
 
-### 10.1 Automated Verification Suites (12/12 Gates)
+### 10.1 Automated Verification Suites (14/14 Gates)
 
 | Gate | Command | Test Files & Coverage | Verified Result |
 | --- | --- | --- | --- |
-| **Lint & Architecture** | `npm run lint` | `eslint.config.js` + `tests/check-architecture.mjs` (359 files, `<= 500` lines, layer DAG, 0 cycles in `media/` & reducers) | **0 errors, 0 warnings** |
-| **Module Loader** | `npm run verify:modules` | `tests/unit/verify-modules.mjs` (Vite SSR ESM load of every file in `app/`, `engine/`, `ai/`, `media/`) | **284/284 passed** |
-| **Core Engine** | `npm run verify` | `tests/unit/verify-core.mjs` -> `suites/core/` (`rules`, `simulation`, `campaign`, `campaign-files`, `integration`: Ron→Cinder, CCv3, Nova Furry XL, GM mode, calm pacing) | **60/60 passed** |
+| **Lint & Architecture** | `npm run lint` | `eslint.config.js` + `tests/check-architecture.mjs` (`425` files, `<= 500` lines, layer DAG, 0 cycles in `media/` & reducers) | **0 errors, 0 warnings** |
+| **Module Loader** | `npm run verify:modules` | `tests/unit/verify-modules.mjs` (Vite SSR ESM load of every file in `app/`, `engine/`, `ai/`, `media/`) | **100% passed** |
+| **Core Engine** | `npm run verify` | `tests/unit/verify-core.mjs` -> `suites/core/` (`rules`, `simulation`, `campaign`, `campaign-files`, `integration`) | **60/60 passed** |
 | **Boost Suite** | `npm run verify:boost` | `tests/unit/verify-boost.mjs` -> `suites/boost/` (`contracts`, `rules`: frozen prefix stability, typed contracts, 5e modifiers) | **19/19 passed** |
-| **Deep Evolution** | `npm run verify:deep` | `tests/unit/verify-evolution.mjs` -> `suites/evolution/` (`choices`, `persistence`, `timeline`, `art`, `turns`, `adventure`, `integrity`, `races`, `agents`, `agents-wave6`, `wave2`, `wave3`, `wave4`: 50-agent council, CAS stale-tab conflicts, degraded quota status, Dock Clerk consent, non-destructive NPC memory, offers/pins, binding transfer validation) | **87/87 passed** |
+| **Deep Evolution** | `npm run verify:deep` | `tests/unit/verify-evolution.mjs` -> `suites/evolution/` (all waves + `combat-v3.mjs` + `vol2.mjs`: 50-agent & 4-batch council, 4-zone combat, 8 masteries, CAS conflicts, bi-temporal PPR, all 6 Volume 2 frontiers) | **97/97 passed** |
 | **Gateway Security** | `npm run test:model` | `tests/gateway/model-tests.mjs` (loopback enforcement, auth stripping, streaming abort, specialist endpoints, error taxonomy) | **Passed** |
-| **Extraction Eval** | `npm run eval:extraction` | `tests/evals/eval-extraction.mjs` (40 adversarial negation, quote-masking, Helios-9 & malformed JSON cases) | **40/40 passed** |
+| **Extraction Eval** | `npm run eval:extraction` | `tests/evals/eval-extraction.mjs` (adversarial negation, quote-masking, reasoning-first schemas, Refusal-in-JSON, ConText/FrameNet SRL, coref-lite, Datalog, local NLI) | **85/85 passed** |
 | **Harness Eval** | `npm run eval:harness` | `tests/evals/eval-harness.mjs` (30 capability routing, contract & telemetry cases) | **30/30 passed** |
 | **Writer Eval** | `npm run eval:writer` | `tests/evals/eval-writer.mjs` (12 storytelling invariants: calm pacing, refusal, death continuity, witness bounds) | **12/12 passed** |
+| **Router Eval** | `npm run eval:router` | `tests/evals/eval-router.mjs` (50 Three-Lane Intent Router, OOC isolation, IC dialogue escalation, 3-layer NPC personality & multi-step batching cases) | **50/50 passed** |
+| **Playtest Bots** | `npm run eval:bots` | `tests/evals/playtest-bots.mjs` (4 adversarial headless personas + Dendryscope skein heatmap) | **4/4 passed** |
 | **Campaign Replay** | `npm run replay` | `tests/evals/replay-campaign.mjs` (deterministic 7-turn campaign replay, `seed=4242`) | **Passed (`cd8d8e67`)** |
-| **Production Build** | `npm run build` | `vite build` (`297` modules, Rollup manual chunking) | **Passed** |
-| **Live Browser E2E** | `npm run test:ui` | `tests/e2e/ui-smoke.py` + `ui_campaign.py` (desktop + mobile `390×844` / `320×740`, save/reload, death continuity, social duel, read-only `/info`) + `ui-guided.py` (offline Dock Clerk flow, zero stray network calls) | **Passed** |
+| **Production Build** | `npm run build` | `vite build` (`355` modules, Rollup manual chunking) | **Passed** |
+| **Live Browser E2E** | `npm run test:ui` | `tests/e2e/ui-smoke.py` + `ui_campaign.py` (desktop + mobile `390×844` / `320×740`) + `ui-guided.py` (offline Dock Clerk flow, zero stray network calls) | **Passed** |
 
 ### 10.2 Developer & Operations Scripts (`tools/`)
 
