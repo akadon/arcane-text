@@ -21,7 +21,10 @@ export default function SettingsDrawer({ onClose, onSave, onExport, onHome, leav
   const [ambientVolume, setAmbientVolumeState] = useState(0.5);
   const [comfyOnline, setComfyOnline] = useState(null);
   const [readWidth, setReadWidth] = useState(() => {
-    try { return localStorage.getItem('at_read_width') || '65'; } catch { return '65'; }
+    try {
+      const stored = localStorage.getItem('at_read_width');
+      return !stored || stored === '65' ? 'full' : stored;
+    } catch { return 'full'; }
   });
   const [readFont, setReadFont] = useState(() => {
     try { return localStorage.getItem('at_read_font') || 'serif'; } catch { return 'serif'; }

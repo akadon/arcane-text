@@ -11,12 +11,13 @@ const SettingsDrawer = lazy(() => import('./components/SettingsDrawer.jsx'));
 
 function readReadingPrefs() {
   try {
+    const stored = localStorage.getItem('at_read_width');
     return {
-      width: localStorage.getItem('at_read_width') || '65',
+      width: !stored || stored === '65' ? 'full' : stored,
       fontFace: localStorage.getItem('at_read_font') || 'serif',
     };
   } catch {
-    return { width: '65', fontFace: 'serif' };
+    return { width: 'full', fontFace: 'serif' };
   }
 }
 

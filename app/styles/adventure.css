@@ -147,7 +147,7 @@ button:focus-visible, .app :is(input,summary,[tabindex]):focus-visible {
 .app .map-zoom-btn { min-height: 30px; }
 @media (min-width: 761px) {
   .app .book-layout .mmo-map-pane, .app .focus-layout .mmo-sidebar { display: none; }
-  .app .focus-layout { grid-template-columns: minmax(0,1fr); max-width: 965px; }
+  .app .focus-layout { grid-template-columns: minmax(0,1fr); max-width: 1440px; }
   .app .mmo-grid .mmo-chat-pane { grid-column: auto; grid-row: auto; }
   .app .mmo-sidebar { grid-row: auto; }
 }

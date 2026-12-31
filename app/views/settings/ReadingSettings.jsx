@@ -24,7 +24,7 @@ function ReadingSettings({
       </label>
       <span className="settings-label" style={{ marginTop: 8 }}>Reading Width &amp; Typeface (WCAG 2.2)</span>
       <div className="settings-row">
-        {[{ id: '56', label: '56ch' }, { id: '65', label: '65ch' }, { id: '74', label: '74ch' }].map(w => (
+        {[{ id: '74', label: '74ch' }, { id: '96', label: '96ch' }, { id: 'full', label: 'Full' }].map(w => (
           <button
             key={w.id}
             className={`settings-opt ${readWidth === w.id ? 'active' : ''}`}
