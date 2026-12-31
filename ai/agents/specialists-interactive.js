@@ -45,22 +45,23 @@ export async function runLoreOracleAgent(state, { question = '', subject = {}, m
   return res;
 }
 
-export async function runShopkeeperAgent(state, { shop, playerMessage = '', selectedItem = null } = {}, opts = {}) {
+export async function runShopkeeperAgent(state, { shop, playerMessage = '', selectedItem = null, repLabel = 'Neutral', repScore = 0 } = {}, opts = {}) {
   const keeper = shop?.shopkeeper || { name: 'Merchant', personality: 'practical' };
   const fallback = () => ({
     reply: `${keeper.name} considers your words. "Fair coin gets fair trade."`,
     haggleBonusMod: 0,
+    repDelta: 0,
     rumorHint: '',
   });
 
   const messages = [
     {
       role: 'system',
-      content: `You are ${keeper.name}, a ${keeper.personality} shopkeeper running ${shop?.typeName || 'a shop'} in ${state.currentLocation || 'town'}. Answer in character in 1-2 short sentences. Return ONLY JSON: {"reply":"","haggleBonusMod":0,"rumorHint":""}. haggleBonusMod is an integer -2..3 based on politeness and pitch.`,
+      content: `You are ${keeper.name}, a ${keeper.personality} shopkeeper running ${shop?.typeName || 'a shop'} in ${state.currentLocation || 'town'}. Speak plainly and directly in character (1-2 short sentences, no riddles). React to the customer's tone and local standing (${repLabel}, ${repScore}). Return ONLY JSON: {"reply":"","haggleBonusMod":0,"repDelta":0,"rumorHint":""}. haggleBonusMod is -3..3; repDelta is -2..2 (-1/-2 if rude or insulting, +1/+2 if genuinely polite or generous).`,
     },
     {
       role: 'user',
-      content: `Hero: ${state.character?.name || 'Customer'} (${state.character?.race || 'Human'}, ${state.character?.form || 'baseline'})\nItem discussed: ${selectedItem?.name || 'general wares'}\nCustomer says: ${playerMessage}`,
+      content: `Hero: ${state.character?.name || 'Customer'} (${state.character?.race || 'Human'}, ${state.character?.form || 'baseline'}) | Standing: ${repLabel} (${repScore})\nItem discussed: ${selectedItem?.name || 'general wares'}\nCustomer says: ${playerMessage}`,
     },
   ];
   const res = await runSpecialistAgent('shopkeeper_agent', messages, {
@@ -69,7 +70,8 @@ export async function runShopkeeperAgent(state, { shop, playerMessage = '', sele
   if (res.ok && res.data) {
     res.data = {
       reply: String(res.data.reply || '').slice(0, 260),
-      haggleBonusMod: Math.max(-2, Math.min(3, Math.round(Number(res.data.haggleBonusMod) || 0))),
+      haggleBonusMod: Math.max(-3, Math.min(3, Math.round(Number(res.data.haggleBonusMod) || 0))),
+      repDelta: Math.max(-2, Math.min(2, Math.round(Number(res.data.repDelta) || 0))),
       rumorHint: String(res.data.rumorHint || '').slice(0, 140),
     };
   }

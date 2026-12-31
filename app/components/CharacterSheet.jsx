@@ -1,13 +1,21 @@
+import { useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import { CONDITIONS_REF } from '../../engine/world/systems';
 import { itemDisplayName } from '../../engine/world/item-generator';
 import { SKILLS, getSkillModifier } from '../../engine/rules/character-systems';
 import { getTransformationSkillBonus, getActiveTransformationBuild } from '../../engine/world/transformations';
 import { getSignatureTraits } from '../../engine/rules/social-duel';
+import { getReputationProfile } from '../../engine/world/reputation.js';
+import { getRelationshipLabel } from '../../engine/world/relationships.js';
+import { scanChatForCharacterInfo, applyCharacterAuditResult } from '../../ai/agents/sheet-audit.js';
 
 export default function CharacterSheet() {
-  const { state } = useGame();
+  const { state, dispatch } = useGame();
+  const [syncingHero, setSyncingHero] = useState(false);
+  const [editingBio, setEditingBio] = useState(false);
+  const [bioDraft, setBioDraft] = useState(state.character?.description || '');
   const c = state.character;
+  const rep = getReputationProfile(state, state.currentLocation);
   const xpForNext = state.level * 100;
   const xpPct = Math.min(100, (state.xp / xpForNext) * 100);
   const hpPct = Math.max(0, (c.hp / c.maxHp) * 100);
@@ -35,8 +43,54 @@ export default function CharacterSheet() {
     return mod >= 0 ? `+${mod}` : `${mod}`;
   };
 
+  const handleSyncCharacter = async () => {
+    if (syncingHero || state.loading) return;
+    setSyncingHero(true);
+    try {
+      const res = await scanChatForCharacterInfo(state);
+      const changed = applyCharacterAuditResult(state, res, dispatch);
+      if (res.description && res.description !== c.description) setBioDraft(res.description);
+      const msg = changed > 0
+        ? `👤 Character Sync: ${res.summary || `Updated ${changed} detail(s).`}`
+        : (res.summary || '👤 Character info matches recent story.');
+      if (changed > 0) dispatch('ADD_SYSTEM', { text: msg });
+      dispatch('SET_TOAST', msg);
+      setTimeout(() => dispatch('SET_TOAST', null), 3400);
+    } catch {
+      dispatch('SET_TOAST', '👤 Could not sync character info right now.');
+      setTimeout(() => dispatch('SET_TOAST', null), 2600);
+    } finally {
+      setSyncingHero(false);
+    }
+  };
+
+  const handleSaveBio = (e) => {
+    e.preventDefault();
+    dispatch('UPDATE_CHARACTER', { description: bioDraft.trim() });
+    setEditingBio(false);
+  };
+
   return (
     <div className="char-sheet">
+      <div className="sheet-sync-bar">
+        <button
+          type="button"
+          className="sheet-sync-btn"
+          disabled={syncingHero || state.loading}
+          onClick={handleSyncCharacter}
+          title="Scan recent chronicle turns with AI for appearance, form, condition, or reputation updates"
+        >
+          {syncingHero ? 'Scanning…' : '✨ Sync Character'}
+        </button>
+        <button
+          type="button"
+          className="btn-tiny"
+          onClick={() => { setBioDraft(c.description || ''); setEditingBio(v => !v); }}
+        >
+          {editingBio ? 'Cancel' : '✎ Edit Bio'}
+        </button>
+      </div>
+
       <div className="char-header">
         <div className="char-name">{c.name}</div>
         <div className="char-subtitle">
@@ -46,6 +100,24 @@ export default function CharacterSheet() {
         {c.background && (
           <div className="char-background">{c.background}</div>
         )}
+        {editingBio ? (
+          <form className="char-bio-form" onSubmit={handleSaveBio}>
+            <textarea
+              className="setup-input"
+              rows={3}
+              value={bioDraft}
+              onChange={e => setBioDraft(e.target.value)}
+              placeholder="Appearance, outfit, notable traits, backstory..."
+              maxLength={400}
+            />
+            <button type="submit" className="btn-tiny">Save Bio</button>
+          </form>
+        ) : (c.description || c.formDescription) ? (
+          <div className="char-bio-card">
+            {c.description && <p>{c.description}</p>}
+            {c.formDescription && <small>Form: {c.formDescription}</small>}
+          </div>
+        ) : null}
       </div>
 
       <div className="char-stat-block">
@@ -68,12 +140,9 @@ export default function CharacterSheet() {
 
       {/* Resources (#2) */}
       <div className="resources-mini">
-        <div className="resource-item" title="Rations"><span>🍖</span><span>{res.rations || 0}</span></div>
-        <div className="resource-item" title="Torches"><span>🔥</span><span>{res.torches || 0}</span></div>
-        <div className="resource-item" title="Ammo"><span>🏹</span><span>{res.ammo || 0}</span></div>
-        <div className="resource-item" title="Gold"><span>💰</span><span>{res.gold || 0}</span></div>
-        <div className="resource-item" title="Helios Credits"><span>⚡</span><span>{state.credits || 0} cr</span></div>
-        <div className="resource-item" title="Components"><span>🧪</span><span>{res.components || 0}</span></div>
+        <div className="resource-item" title="Gold"><span>🪙</span><span>{res.gold || 0} gp</span></div>
+        {(state.credits || 0) > 0 && <div className="resource-item" title="Helios Credits"><span>💠</span><span>{state.credits} cr</span></div>}
+        {(res.components || 0) > 0 && <div className="resource-item" title="Components"><span>🧪</span><span>{res.components}</span></div>}
       </div>
 
       <div className="char-status-chips" title="4-Track Strain, Corruption & Forge Shards">
@@ -334,20 +403,27 @@ export default function CharacterSheet() {
         </div>
       )}
 
-      {/* NPC Relationships (#1) */}
-      {Object.keys(state.npcMemory || {}).length > 0 && (
-        <div className="char-npcs-section">
-          <span className="char-section-label">Relationships</span>
-          {Object.entries(state.npcMemory || {}).slice(0, 5).map(([name, mem]) => (
+      {/* Reputation & NPC Standings */}
+      <div className="char-npcs-section rep-summary-card">
+        <span className="char-section-label">Reputation · {rep.location}</span>
+        <div className="npc-rel-item">
+          <span className="npc-rel-name">{rep.icon} {rep.label}</span>
+          <span className={`npc-rel-val ${rep.score > 0 ? 'positive' : rep.score < 0 ? 'negative' : ''}`}>
+            {rep.score >= 0 ? '+' : ''}{rep.score}/10 · Prices {rep.priceDeltaPct > 0 ? `+${rep.priceDeltaPct}%` : `${rep.priceDeltaPct}%`}
+          </span>
+        </div>
+        {Object.entries(state.npcMemory || {}).slice(0, 8).map(([name, mem]) => {
+          const relMeta = getRelationshipLabel(mem.relationship || 0);
+          return (
             <div key={name} className="npc-rel-item">
               <span className="npc-rel-name">{name}</span>
               <span className={`npc-rel-val ${mem.relationship > 0 ? 'positive' : mem.relationship < 0 ? 'negative' : ''}`}>
-                {mem.relationship > 0 ? '+' : ''}{mem.relationship}
+                {relMeta.label} ({mem.relationship > 0 ? '+' : ''}{mem.relationship || 0})
               </span>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </div>
 
       {/* Achievements (#26) */}
       {achievements.length > 0 && (

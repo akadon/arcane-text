@@ -5,7 +5,9 @@ import { characterPortraitSignature } from '../../media/prompts/media';
 import { useMediaSrc } from '../hooks/useMediaSrc';
 import { Store } from '../../media/saves/storage';
 import { translateRealmContext } from '../../engine/world/realm-lens.js';
+import { getReputationProfile } from '../../engine/world/reputation.js';
 import { scanChatForMissedGold } from '../../ai/agents/gold-audit.js';
+import { scanChatForQuests } from '../../ai/agents/sheet-audit.js';
 import HoverInfoCard from './HoverInfoCard.jsx';
 
 export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = null, onRetryArt = null }) {
@@ -13,6 +15,7 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const [persistStatus, setPersistStatus] = useState(() => Store.lastPersistStatus || { state: 'idle' });
   const [agentActivity, setAgentActivity] = useState(null);
   const [scanningGold, setScanningGold] = useState(false);
+  const [scanningQuests, setScanningQuests] = useState(false);
   const [hoverInfo, setHoverInfo] = useState(null);
   useEffect(() => {
     const onStatus = (e) => setPersistStatus(e.detail || { state: 'idle' });
@@ -47,6 +50,7 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
   const form = String(character.form || '').trim();
   const transformedForm = form && !/^(human|original|normal|true|mortal)$/i.test(form) ? form : '';
   const activeQuests = (state.quests?.active || []).filter(Boolean);
+  const rep = getReputationProfile(state, location);
   const realm = translateRealmContext(state);
   const showCredits = realm.realmId === 'scifi' || (state.credits || 0) > 0;
 
@@ -83,6 +87,39 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
       setTimeout(() => dispatch('SET_TOAST', null), 2600);
     } finally {
       setScanningGold(false);
+    }
+  };
+
+  const handleQuestSync = async () => {
+    if (scanningQuests || state.loading) return;
+    setScanningQuests(true);
+    try {
+      const res = await scanChatForQuests(state);
+      dispatch('SET_FLAG', { key: 'quests_scanned_turn', value: res.latestTurn });
+      let changed = 0;
+      for (const q of (res.added || [])) {
+        dispatch('ADD_QUEST', { title: q.title, description: q.description, objectives: q.objectives, status: 'active' });
+        changed += 1;
+      }
+      for (const title of (res.completed || [])) {
+        dispatch('ADD_QUEST', { title, status: 'completed' });
+        changed += 1;
+      }
+      for (const title of (res.failed || [])) {
+        dispatch('ADD_QUEST', { title, status: 'failed' });
+        changed += 1;
+      }
+      const msg = changed > 0
+        ? `📜 Quest Sync: ${res.summary || `Updated ${changed} quest(s).`}`
+        : (res.summary || '📜 Quests are already up to date.');
+      if (changed > 0) dispatch('ADD_SYSTEM', { text: msg });
+      dispatch('SET_TOAST', msg);
+      setTimeout(() => dispatch('SET_TOAST', null), 3200);
+    } catch {
+      dispatch('SET_TOAST', '📜 Could not sync quests right now.');
+      setTimeout(() => dispatch('SET_TOAST', null), 2600);
+    } finally {
+      setScanningQuests(false);
     }
   };
 
@@ -228,6 +265,25 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         >
           <em aria-hidden="true">🪙</em> {scanningGold ? 'Scanning…' : 'Gold'} <b>{resources.gold || 0}</b>
         </button>
+        <button
+          type="button"
+          className={`mmo-rep-btn tone-${rep.tone}`}
+          onClick={() => openPanel('hero')}
+          onMouseEnter={(e) => setHoverInfo({
+            rect: e.currentTarget.getBoundingClientRect(),
+            title: `${rep.icon} Reputation · ${rep.label}`,
+            badge: `${rep.score >= 0 ? '+' : ''}${rep.score}/10`,
+            body: `Standing in ${rep.location}. Shop prices: ${rep.priceDeltaPct > 0 ? `+${rep.priceDeltaPct}% surcharge` : rep.priceDeltaPct < 0 ? `${rep.priceDeltaPct}% discount` : 'standard'}.`,
+            footer: rep.dislikedNpcs.length > 0
+              ? `Friction with: ${rep.dislikedNpcs.slice(0, 2).map(n => n.name).join(', ')}`
+              : rep.likedNpcs.length > 0
+                ? `Friends: ${rep.likedNpcs.slice(0, 2).map(n => n.name).join(', ')}`
+                : 'Being kind lowers prices; rudeness can raise prices or trigger pranks & payback.',
+          })}
+          onMouseLeave={() => setHoverInfo(null)}
+        >
+          <em aria-hidden="true">{rep.icon}</em> {rep.label}
+        </button>
         {showCredits && <span title="Helios-9 Credits"><em aria-hidden="true">💠</em> Credits <b>{state.credits || 0}</b></span>}
       </div>
 
@@ -253,7 +309,18 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         <div className="mmo-quests-card" aria-label="Active quests">
           <div className="mmo-quests-head">
             <span>📜 Active Quests</span>
-            <b>{activeQuests.length}</b>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-tiny"
+                disabled={scanningQuests || state.loading}
+                onClick={handleQuestSync}
+                title="Scan recent chat with AI for accepted or completed quests"
+              >
+                {scanningQuests ? '…' : '↻'}
+              </button>
+              <b>{activeQuests.length}</b>
+            </div>
           </div>
           {activeQuests.slice(0, 4).map((q, idx) => {
             const nextObj = Array.isArray(q.objectives)

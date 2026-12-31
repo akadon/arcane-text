@@ -42,21 +42,23 @@ export function getChaPricePct(chaModifier = 0) {
 }
 
 // --- Price Calculations ---
-export function getBuyPrice(itemKey, shop, chaModifier = 0) {
+export function getBuyPrice(itemKey, shop, chaModifier = 0, repBuyMult = 1.0) {
   const priceData = ITEM_PRICES[itemKey];
   if (!priceData) return null;
   const basePrice = priceData.gp;
   const chaDiscount = getChaDiscount(chaModifier);
   const regionalMult = shop?.regionalMultiplier || 1.0;
-  const adjusted = basePrice * (1 - chaDiscount) * regionalMult;
+  const repMult = Number.isFinite(Number(repBuyMult)) && Number(repBuyMult) > 0 ? Number(repBuyMult) : 1.0;
+  const adjusted = basePrice * (1 - chaDiscount) * regionalMult * repMult;
   return Math.max(0.01, Math.round(adjusted * 100) / 100);
 }
 
-export function getSellPrice(itemKey) {
+export function getSellPrice(itemKey, repSellMult = 1.0) {
   const priceData = ITEM_PRICES[itemKey];
   if (!priceData) return null;
-  // Sell at 50% of base price
-  return Math.max(0.01, Math.round(priceData.gp * 0.5 * 100) / 100);
+  const repMult = Number.isFinite(Number(repSellMult)) && Number(repSellMult) > 0 ? Number(repSellMult) : 1.0;
+  // Sell at 50% of base price scaled by local reputation
+  return Math.max(0.01, Math.round(priceData.gp * 0.5 * repMult * 100) / 100);
 }
 
 export function hagglePrice(currentPrice, persuasionMod, random = Math.random) {

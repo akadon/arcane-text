@@ -8,12 +8,13 @@ import { isCalmAction } from '../core/director';
 export function resolveQuestUpdateDelta(ctx, u) {
   let { nextState } = ctx;
   const { events, acceptsWork, scriptedScene, unlockedAchievements } = ctx;
-  const isActive = Boolean(nextState.quests?.active?.some(q => q.title === u.title));
+  const isActive = Boolean(nextState.quests?.active?.some(q => String(q.title || '').toLowerCase() === String(u.title || '').toLowerCase()));
   if ((!u.status || u.status === 'active') && !acceptsWork && !isActive) return;
-  if (u.status === 'completed' && !scriptedScene && !isActive) return;
+  if ((u.status === 'completed' || u.status === 'failed') && !scriptedScene && !isActive) return;
   nextState = applyEvent(nextState, events, 'ADD_QUEST', {
     title: u.title,
     status: u.status,
+    ...(u.detail || u.description ? { description: u.detail || u.description } : {}),
     objectives: u.detail ? [{ text: u.detail, done: u.status === 'completed' }] : [],
   });
   if (u.title && (nextState.worldOffers || []).some(o => String(o.title || '').toLowerCase() === String(u.title).toLowerCase())) {

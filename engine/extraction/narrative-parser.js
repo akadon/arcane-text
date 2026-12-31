@@ -118,6 +118,40 @@ function generateItemFromText(cleanName) {
   };
 }
 
+export function isMysteryItemName(name = '') {
+  return /\b(?:unidentified|unknown|mysterious|strange|cursed|arcane\s+relic|sealed\s+artifact|enigmatic)\b/i.test(String(name || ''));
+}
+
+const DIRECT_HANDOFF_PATTERNS = [
+  /(?:hands|gives|presses|slides|passes|slips|tosses)\s+(?:you|across\s+to\s+you|into\s+your\s+(?:hand|palm))\s+(?:a|an|the)\s+(.+?)(?:\.|,|;|$)/i,
+  /(?:you\s+)?(?:pocket|tuck\s+away|stash|receive|take)\s+(?:the|a|an)\s+(.+?)(?:\.|,|;|$)/i,
+];
+
+export function detectDirectHandoffItems(text, existingItems = []) {
+  const found = [];
+  const existingNames = new Set(existingItems.filter(i => i?.identified !== false).map(i => i.name?.toLowerCase()).filter(Boolean));
+  const masked = maskNonNarration(text);
+  for (const pattern of DIRECT_HANDOFF_PATTERNS) {
+    const match = masked.match(pattern);
+    if (!match?.[1]) continue;
+    const rawItem = match[1].trim();
+    if (!rawItem || isNonItemPhrase(rawItem)) continue;
+    const clean = cleanItemName(rawItem);
+    const cleanLower = clean.toLowerCase();
+    const referencesOwned = [...existingNames].some(n => n.length > 3 && cleanLower.includes(n));
+    if (clean && clean.length >= 3 && !isNonItemPhrase(clean) && !existingNames.has(cleanLower) && !referencesOwned) {
+      found.push({ name: clean, raw: rawItem, item: generateItemFromText(clean) });
+    }
+  }
+  const seen = new Set();
+  return found.filter(f => {
+    const key = f.name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * Detect items mentioned as acquired in narrative text.
  * Returns array of item names the player appears to have found/received.

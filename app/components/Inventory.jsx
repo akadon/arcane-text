@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { runItemAppraiserAgent } from '../../ai/agents/index';
+import { scanChatForInventory } from '../../ai/agents/sheet-audit.js';
+import { isMysteryItemName } from '../../engine/extraction/narrative-parser.js';
 import { gearSnapshot, MAX_REVIEW_ITEMS } from '../../engine/rules/gear-review';
 import { useGame } from '../state/GameContext.jsx';
 import { getCraftableRecipes } from '../../engine/world/systems';
@@ -24,6 +26,10 @@ export default function Inventory() {
   const [expanded, setExpanded] = useState(null);
   const [appraisals, setAppraisals] = useState({});
   const [appraisingId, setAppraisingId] = useState(null);
+  const [syncingPack, setSyncingPack] = useState(false);
+  const [addingItem, setAddingItem] = useState(false);
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemType, setNewItemType] = useState('misc');
 
   const tabs = ['All', 'Weapon', 'Armor', 'Consumable', 'Quest', 'Unknown'];
   const inventory = state.inventory || [];
@@ -168,14 +174,108 @@ export default function Inventory() {
     dispatch('ADD_SYSTEM', { text: `Forged ${res.updatedItem.name} (${res.affix.bonus})!` });
   };
 
+  const handleSyncPack = async () => {
+    if (syncingPack || state.loading) return;
+    setSyncingPack(true);
+    try {
+      const res = await scanChatForInventory(state);
+      dispatch('SET_FLAG', { key: 'inventory_scanned_turn', value: res.latestTurn });
+      let changed = 0;
+      for (const item of (res.added || [])) {
+        const slug = item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+        dispatch('ADD_ITEM', {
+          id: `sync_${slug}_${Date.now().toString(36)}_${changed}`,
+          name: item.name,
+          type: item.type || 'misc',
+          rarity: item.rarity || 'common',
+          description: item.description || 'Acquired during your journey.',
+          identified: !isMysteryItemName(item.name),
+        });
+        changed += 1;
+      }
+      for (const remName of (res.removed || [])) {
+        const target = inventory.find(i => i?.name && i.name.toLowerCase() === remName.toLowerCase());
+        if (target?.id) {
+          dispatch('REMOVE_ITEM', target.id);
+          changed += 1;
+        }
+      }
+      const msg = changed > 0
+        ? `🎒 Pack Sync: ${res.summary || `Updated ${changed} item(s).`}`
+        : (res.summary || '🎒 Pack matches recent story — no missed items.');
+      if (changed > 0) dispatch('ADD_SYSTEM', { text: msg });
+      dispatch('SET_TOAST', msg);
+      setTimeout(() => dispatch('SET_TOAST', null), 3400);
+    } catch {
+      dispatch('SET_TOAST', '🎒 Could not scan chat for items right now.');
+      setTimeout(() => dispatch('SET_TOAST', null), 2600);
+    } finally {
+      setSyncingPack(false);
+    }
+  };
+
+  const handleManualAdd = (e) => {
+    e.preventDefault();
+    const clean = newItemName.trim();
+    if (!clean) return;
+    const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    dispatch('ADD_ITEM', {
+      id: `manual_${slug}_${Date.now().toString(36)}`,
+      name: clean,
+      type: newItemType,
+      rarity: 'common',
+      description: 'Noted in your pack.',
+      identified: true,
+    });
+    setNewItemName('');
+    setAddingItem(false);
+  };
+
   return (
     <div className="inventory-panel">
+      <div className="sheet-sync-bar">
+        <button
+          type="button"
+          className="sheet-sync-btn"
+          disabled={syncingPack || state.loading}
+          onClick={handleSyncPack}
+          title="Scan recent chronicle turns with AI for items received, bought, or lost"
+        >
+          {syncingPack ? 'Scanning…' : '✨ Sync Pack'}
+        </button>
+        <button
+          type="button"
+          className="btn-tiny"
+          onClick={() => setAddingItem(v => !v)}
+        >
+          {addingItem ? 'Cancel' : '+ Add Item'}
+        </button>
+      </div>
+
+      {addingItem && (
+        <form className="sheet-inline-form" onSubmit={handleManualAdd}>
+          <input
+            type="text"
+            className="setup-input"
+            value={newItemName}
+            onChange={e => setNewItemName(e.target.value)}
+            placeholder="Item name (e.g. Brass Key)"
+            maxLength={60}
+          />
+          <select className="setup-input" value={newItemType} onChange={e => setNewItemType(e.target.value)}>
+            <option value="misc">Misc</option>
+            <option value="quest">Quest</option>
+            <option value="weapon">Weapon</option>
+            <option value="armor">Armor</option>
+            <option value="consumable">Consumable</option>
+          </select>
+          <button type="submit" className="btn-tiny">Add</button>
+        </form>
+      )}
+
       <div className="inv-resources">
-        <div className="inv-res-item" title="Rations"><span>🍖</span><span>{resources.rations || 0}</span></div>
-        <div className="inv-res-item" title="Torches"><span>🔥</span><span>{resources.torches || 0}</span></div>
-        <div className="inv-res-item" title="Ammo"><span>🏹</span><span>{resources.ammo || 0}</span></div>
-        <div className="inv-res-item" title="Gold"><span>💰</span><span>{resources.gold || 0}</span></div>
-        <div className="inv-res-item" title="Helios Credits"><span>⚡</span><span>{state.credits || 0} cr</span></div>
+        <div className="inv-res-item" title="Gold"><span>🪙</span><span>{resources.gold || 0} gp</span></div>
+        {(state.credits || 0) > 0 && <div className="inv-res-item" title="Helios Credits"><span>💠</span><span>{state.credits} cr</span></div>}
         <div className="inv-res-item" title="Attuned items"><span>🔮</span><span>{attunedCount}/3</span></div>
       </div>
 

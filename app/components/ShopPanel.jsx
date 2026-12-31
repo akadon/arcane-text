@@ -14,6 +14,7 @@ import {
 } from '../../engine/world/economy';
 import { getCrossRealmTradeBonus, getZoneMarketMultiplier } from '../../engine/world/salvage-forge';
 import { computeMarketSnapshot } from '../../engine/world/economy/market-sim';
+import { getReputationProfile } from '../../engine/world/reputation.js';
 import { itemDisplayName } from '../../engine/world/item-generator';
 import { createSeededRng } from '../../engine/rules/prng';
 
@@ -30,6 +31,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   const inventory = state.inventory || [];
   const chaMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2);
   const chaPriceDeltaPct = getChaPricePct(chaMod);
+  const rep = getReputationProfile(state, state.currentLocation);
   const market = computeMarketSnapshot(state, state.currentLocation);
 
   const addLog = useCallback((msg) => {
@@ -54,7 +56,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
   const handleBuy = useCallback((item) => {
     const price = item.haggleDone && item.hagglePrice != null
       ? item.hagglePrice
-      : getBuyPrice(item.key, shop, chaMod);
+      : getBuyPrice(item.key, shop, chaMod, rep.buyMult);
     if (price === null) return;
     if (!canAfford(gold, price)) {
       addLog(`Not enough gold to buy ${item.name} (need ${formatPrice(price)}).`);
@@ -66,7 +68,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     dispatch('ADD_ITEM', inventoryItem);
     addLog(`Bought ${item.name} for ${formatPrice(cost)}.`);
     setSelectedItem(null);
-  }, [shop, gold, chaMod, dispatch, addLog]);
+  }, [shop, gold, chaMod, rep.buyMult, dispatch, addLog]);
 
   const handleSell = useCallback((item) => {
     if (item.identified === false) {
@@ -74,18 +76,18 @@ export default function ShopPanel({ onClose, initialShop = null }) {
       return;
     }
     const itemKey = item.key || item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const priced = getSellPrice(itemKey);
-    const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5);
+    const priced = getSellPrice(itemKey, rep.sellMult);
+    const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5 * rep.sellMult);
     const basePrice = Math.max(1, Math.floor(priced ?? fallback));
     const realmBonus = getCrossRealmTradeBonus(item, state.currentLocation, state.locationEnvironment);
     const price = Math.max(1, Math.floor(basePrice * realmBonus));
     dispatch('REMOVE_ITEM', item.id);
     dispatch('ADJUST_RESOURCE', { resource: 'gold', delta: price });
     addLog(`Sold ${item.name} for ${formatPrice(price)}${realmBonus > 1 ? ` (+${Math.round((realmBonus - 1) * 100)}% Dual-Realm demand)` : ''}.`);
-  }, [dispatch, addLog, state.currentLocation, state.locationEnvironment]);
+  }, [dispatch, addLog, rep.sellMult, state.currentLocation, state.locationEnvironment]);
 
   const handleHaggle = useCallback((item) => {
-    const currentPrice = getBuyPrice(item.key, shop, chaMod);
+    const currentPrice = getBuyPrice(item.key, shop, chaMod, rep.buyMult);
     const persuasionMod = Math.floor(((state.character.stats?.cha || 10) - 10) / 2)
       + ((state.skillProficiencies || []).includes('persuasion') ? (state.proficiencyBonus || 2) : 0)
       + shopBonusMod;
@@ -103,7 +105,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
     } else {
       addLog(result.message);
     }
-  }, [shop, chaMod, state.character.stats?.cha, state.skillProficiencies, state.proficiencyBonus, state.rngSeed, state.turn, transactionLog.length, shopBonusMod, addLog]);
+  }, [shop, chaMod, rep.buyMult, state.character.stats?.cha, state.skillProficiencies, state.proficiencyBonus, state.rngSeed, state.turn, transactionLog.length, shopBonusMod, addLog]);
 
   const handleCloseShop = () => {
     setShop(null);
@@ -196,11 +198,17 @@ export default function ShopPanel({ onClose, initialShop = null }) {
               const msg = shopPitch.trim();
               if (!msg || shopBusy) return;
               setShopBusy(true);
-              const res = await runShopkeeperAgent(state, { shop, playerMessage: msg, selectedItem });
+              const res = await runShopkeeperAgent(state, { shop, playerMessage: msg, selectedItem, repLabel: rep.label, repScore: rep.score });
               if (res?.data?.reply) {
                 addLog(`${shop.shopkeeper.name}: "${res.data.reply}"`);
                 if (res.data.haggleBonusMod) {
                   setShopBonusMod(res.data.haggleBonusMod);
+                }
+                if (res.data.repDelta) {
+                  dispatch('SET_REPUTATION', { faction: state.currentLocation || 'Aurelia Crossing', delta: res.data.repDelta });
+                  addLog(res.data.repDelta < 0
+                    ? `⚠ ${shop.shopkeeper.name} remembers your tone (Reputation ${res.data.repDelta}).`
+                    : `✦ ${shop.shopkeeper.name} appreciates your courtesy (Reputation +${res.data.repDelta}).`);
                 }
               }
               setShopPitch('');
@@ -227,7 +235,10 @@ export default function ShopPanel({ onClose, initialShop = null }) {
         <div className="shop-gold-bar">
           <span className="shop-gold-label">Your Gold:</span>
           <span className="shop-gold-value">💰 {gold} gp</span>
-          <span className="shop-cha-note">CHA: {chaMod >= 0 ? '+' : ''}{chaMod} ({chaPriceDeltaPct > 0 ? `+${chaPriceDeltaPct}%` : chaPriceDeltaPct < 0 ? `${chaPriceDeltaPct}%` : '0%'} price)</span>
+          <span className="shop-cha-note">CHA: {chaMod >= 0 ? '+' : ''}{chaMod} ({chaPriceDeltaPct > 0 ? `+${chaPriceDeltaPct}%` : chaPriceDeltaPct < 0 ? `${chaPriceDeltaPct}%` : '0%'})</span>
+          <span className="shop-cha-note" title={`Local standing in ${rep.location} (${rep.score >= 0 ? '+' : ''}${rep.score}/10)`}>
+            {rep.icon} {rep.label} ({rep.priceDeltaPct > 0 ? `+${rep.priceDeltaPct}%` : `${rep.priceDeltaPct}%`})
+          </span>
         </div>
 
         {/* Tabs */}
@@ -251,7 +262,7 @@ export default function ShopPanel({ onClose, initialShop = null }) {
           {activeTab === 'buy' && (
             <div className="shop-item-grid">
               {shop.items.map(item => {
-                const basePrice = getBuyPrice(item.key, shop, chaMod);
+                const basePrice = getBuyPrice(item.key, shop, chaMod, rep.buyMult);
                 const displayPrice = (selectedItem?.key === item.key && selectedItem?.haggleDone)
                   ? selectedItem.hagglePrice
                   : basePrice;
@@ -326,8 +337,8 @@ export default function ShopPanel({ onClose, initialShop = null }) {
               {inventory.map(item => {
                 const unidentified = item.identified === false;
                 const itemKey = item.key || item.name?.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-                const priced = getSellPrice(itemKey);
-                const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5);
+                const priced = getSellPrice(itemKey, rep.sellMult);
+                const fallback = Math.floor((item.value || item.stats?.value || (item.stats?.damage > 5 ? 10 : item.stats?.armor > 3 ? 15 : 5)) * 0.5 * rep.sellMult);
                 const baseSell = Math.max(1, Math.floor(priced ?? fallback));
                 const realmBonus = getCrossRealmTradeBonus(item, state.currentLocation, state.locationEnvironment);
                 const sellPrice = Math.max(1, Math.floor(baseSell * realmBonus));

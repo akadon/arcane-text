@@ -1,6 +1,6 @@
 import { parseStateBlock, stripNarrativeArtifacts } from '../../ai/index';
 import {
-  isPlaceFragment, detectAcquiredItems, detectUsedItems, detectNpcMentions, detectLocationChange,
+  isPlaceFragment, detectAcquiredItems, detectDirectHandoffItems, isMysteryItemName, detectUsedItems, detectNpcMentions, detectLocationChange,
   detectAcquiredGold, detectCharacterForm,
 } from '../extraction/narrative-parser';
 import { reconcileTurnExtraction } from '../extraction/reconciler.js';
@@ -22,6 +22,7 @@ import { applyFormAndAnatomyEvents } from './transformation.js';
 import { followIdentity } from '../world/hero-continuity.js';
 import { snapshotHeroIdentity } from '../world/society/witness-identity.js';
 import { detectFavorChange } from '../world/relationships';
+import { detectSocialTone } from '../world/reputation.js';
 import { buildStructuredRecap } from './recap.js';
 
 function detectSceneType(text, cmd) {
@@ -143,10 +144,16 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
   // Narrative prose fallback scanning (items, NPCs, locations, deduplicated non-quoted gold, strict form detection)
   // Scripted scenes declare their rewards. A clue in the prose is not an inventory item.
   const scripted = Boolean(nextState.guidedMode);
-  const acquired = scripted || smallTalk ? [] : detectAcquiredItems(cleanProse, nextState.inventory, declaredItems);
+  const acquired = scripted
+    ? []
+    : smallTalk
+      ? detectDirectHandoffItems(cleanProse, nextState.inventory)
+      : detectAcquiredItems(cleanProse, nextState.inventory, declaredItems);
   for (const found of acquired) {
-    nextState = applyEvent(nextState, events, 'ADD_ITEM', { ...found.item, identified: false });
-    nextState = applyEvent(nextState, events, 'ADD_SYSTEM', { text: `Acquired: ${lootLabel({ ...found.item, identified: false })}` });
+    const identified = !isMysteryItemName(found.name);
+    const itemToAdd = { ...found.item, identified };
+    nextState = applyEvent(nextState, events, 'ADD_ITEM', itemToAdd);
+    nextState = applyEvent(nextState, events, 'ADD_SYSTEM', { text: `Acquired: ${lootLabel(itemToAdd)}` });
   }
   const used = scripted ? [] : detectUsedItems(cleanProse, nextState.inventory);
   for (const itemName of used) {
@@ -215,10 +222,13 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
     }
   }
 
-  // NPC memory, voices, witness-scoped hero identity & favor tracking for present NPCs
+  // NPC memory, voices, witness-scoped hero identity & favor/reputation tracking for present NPCs
   const heroIdentityNow = snapshotHeroIdentity(nextState.character);
+  const presentNpcs = [];
+  const favorShiftedNpcs = new Set();
   for (const npc of (nextState.codex?.npcs || [])) {
     if (npc.name && cleanProse.toLowerCase().includes(npc.name.toLowerCase())) {
+      presentNpcs.push(npc.name);
       const existingMem = nextState.npcMemory?.[npc.name];
       if (!existingMem) {
         nextState = applyEvent(nextState, events, 'NPC_MEMORY', {
@@ -245,8 +255,39 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
         });
       }
       const favorDelta = detectFavorChange(draft.command, npc.name);
-      if (favorDelta !== 0) nextState = applyEvent(nextState, events, 'UPDATE_NPC_RELATIONSHIP', { name: npc.name, delta: favorDelta });
+      if (favorDelta !== 0) {
+        favorShiftedNpcs.add(npc.name);
+        nextState = applyEvent(nextState, events, 'UPDATE_NPC_RELATIONSHIP', { name: npc.name, delta: favorDelta });
+      }
       if (favorDelta < 0) nextState = applyEvent(nextState, events, 'RECORD_GRUDGE', { name: npc.name, delta: favorDelta, scar: draft.command.slice(0, 48) });
+    }
+  }
+
+  // Living Reputation & social tone consequences (even when player uses pronouns instead of naming the NPC)
+  if (!draft.skipStateUpdates && !options.isOpening && !scripted) {
+    const socialTone = detectSocialTone(draft.command, cleanProse);
+    if (socialTone.delta !== 0) {
+      const loc = nextState.currentLocation || 'Aurelia Crossing';
+      const repDelta = Math.max(-2, Math.min(2, socialTone.delta));
+      nextState = applyEvent(nextState, events, 'SET_REPUTATION', { faction: loc, delta: repDelta });
+      for (const npcName of presentNpcs.slice(0, 2)) {
+        if (favorShiftedNpcs.has(npcName)) continue;
+        nextState = applyEvent(nextState, events, 'UPDATE_NPC_RELATIONSHIP', { name: npcName, delta: socialTone.delta });
+        if (socialTone.delta < 0) {
+          nextState = applyEvent(nextState, events, 'RECORD_GRUDGE', {
+            name: npcName,
+            delta: socialTone.delta,
+            scar: socialTone.reason || draft.command.slice(0, 48),
+          });
+        }
+      }
+      if (Math.abs(socialTone.delta) >= 2) {
+        nextState = applyEvent(nextState, events, 'ADD_SYSTEM', {
+          text: socialTone.delta < 0
+            ? `⚠ Reputation fell in ${loc} (${socialTone.reason || 'rude conduct'}).`
+            : `✦ Reputation rose in ${loc} (${socialTone.reason || 'goodwill'}).`,
+        });
+      }
     }
   }
 

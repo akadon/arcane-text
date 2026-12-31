@@ -17,6 +17,7 @@ import { getLocationAtmosphere } from '../../engine/world/ecology/ecology.js';
 import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 import { translateRealmContext } from '../../engine/world/realm-lens.js';
 import { evaluateNarrativeCallings } from '../../engine/world/callings.js';
+import { buildReputationPromptBlock } from '../../engine/world/reputation.js';
 
 const CLASS_DISCOVERY_LENS = {
   Mage: 'Arcane wards, ley-line drift, rune geometry, and unstable spell residue.',
@@ -185,6 +186,8 @@ Never break character or mention being an AI. Never speak for, act for, or narra
 - Build danger through a visible cause, warning, risky decision and consequence on separate turns. No surprise deliveries, instant curses or spontaneous changes. Respect established anatomy. A transformation needs prior exposure and a trigger. Show the hero noticing, checking the unfamiliar sensation, a practical consequence and a chance to respond before the next change.
 - Earned outcomes: Success grants concrete leverage; failure introduces genuine friction, setbacks, or world-clock pressure rather than hand-waving or dead ends.
 - Autonomous NPCs: NPCs are independent people with their own routines, loyalties, and goals that can conflict with the player. They are NOT omniscient; they speak and act ONLY on facts they personally witnessed, heard locally, or would reasonably know. They are allowed to disagree, correct the player's mistakes, or push back naturally rather than acting as agreeable assistants, while staying grounded (friendly when treated well, cautious with strangers, never randomly hostile or predatory).
+- Plainspoken dialogue (no riddle-spam): Most NPCs speak plainly, clearly, and directly like ordinary people. Do NOT make everyone talk in cryptic riddles, prophecies, or vague metaphors. Only a rare explicitly eccentric/mystical character, or a specific guarded remark an NPC deliberately refuses to elaborate on, should sound cryptic.
+- Social memory & consequences: Remember how the player treats people. Rudeness, insults, threats, or cheating prompt NPCs to withhold info, raise prices, refuse favors, pull petty pranks (watered drinks, bad directions, embarrassing gossip), or seek proportionate payback. Kindness and reliability earn discounts, favors, and honest tips.
 - Class Discovery Lens (${character?.class || 'Adventurer'}): ${CLASS_DISCOVERY_LENS[character?.class] || 'Notice grounded physical details, leverage, and tactical openings.'}
 - Track the player's body form cleanly. When a lasting physical change occurs, set "characterForm" and "characterAppearance" in the delta; never expose unrevealed curses or unidentified items (refer to them only as "unidentified item").
 - Authoritative dice: A [DICE CHECK] block in the user message is final—narrate its exact outcome without rerolling.
@@ -210,7 +213,7 @@ Write crisp narrative prose first (NO square-bracket [TAGS] in prose), then end 
   "imageChanged": true
 }
 \`\`\`
-Optional delta keys (emit ONLY when triggered by the scene): "location", "weather" (clear|rain|storm|fog|snow|overcast), "timeOfDay" (morning|afternoon|evening|night), "dayBreak": true, "characterForm", "characterAppearance", "imageNegTags", "npcs": [{"name","description"}], "rumors": [{"name","summary"}], "quests": [{"title","status":"active|completed|failed","detail"}], "items": ["unidentified item"], "loot": {"rarity","item","gold"}, "enemyDamage", "playerDamage", "corruptionDelta", "threatStage": true, "combatEnd": true, "xp". Set "imageChanged": false on static dialogue turns when location and visual pose have not changed.`,
+Optional delta keys (emit ONLY when triggered by the scene): "location", "weather" (clear|rain|storm|fog|snow|overcast), "timeOfDay" (morning|afternoon|evening|night), "dayBreak": true, "characterForm", "characterAppearance", "imageNegTags", "npcs": [{"name","description"}], "npcMemory": [{"name","relationship":-2,"knowledge":"short note"}], "reputation": [{"faction":"place","delta":-2}], "rumors": [{"name","summary"}], "quests": [{"title","status":"active|completed|failed","detail"}], "items": ["concrete item name"], "loot": {"rarity","item","gold"}, "enemyDamage", "playerDamage", "corruptionDelta", "threatStage": true, "combatEnd": true, "xp". Use "unidentified item" ONLY for genuinely mysterious or arcane relics. Set "imageChanged": false on static dialogue turns when location and visual pose have not changed.`,
   ].join('\n\n');
 }
 
@@ -368,6 +371,9 @@ ${refusals.length ? `- Standing NPC Refusals (do NOT yield without new leverage)
 ${voiceLines.length ? `- NPC Voices (preserve speech cadence): ${voiceLines.join(' | ')}.` : ''}
 ${canonRules.length ? `- Established World Canon: ${canonRules.join(' | ')}.` : ''}
 ${grudges.length ? `- Rival Grudges: ${grudges.join(' | ')}.` : ''}`);
+
+  const repBlock = buildReputationPromptBlock(state);
+  if (repBlock) sections.push(repBlock);
 
   sections.push(`[WORLD STATE]
 ${worldState || 'Beginning of the journey.'}${arcLine ? `\n${arcLine}` : ''}

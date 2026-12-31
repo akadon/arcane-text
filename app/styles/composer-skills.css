@@ -259,3 +259,73 @@
 .mmo-gold-btn:hover:not(:disabled) { background: rgba(232, 192, 118, 0.24); }
 .mmo-gold-btn:disabled { opacity: 0.6; cursor: wait; }
 .mmo-gold-btn em { font-style: normal; }
+
+/* Reputation pill & AI sheet sync controls */
+.mmo-rep-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text1);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.mmo-rep-btn:hover { border-color: var(--border-gold); }
+.mmo-rep-btn.tone-good { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.35); }
+.mmo-rep-btn.tone-bad { color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); }
+.mmo-rep-btn.tone-hostile { color: #f87171; border-color: rgba(248, 113, 113, 0.45); }
+.mmo-rep-btn em { font-style: normal; }
+
+.sheet-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.sheet-sync-hint { font-size: 11px; color: var(--text3); }
+.sheet-sync-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-gold);
+  background: var(--illuminated);
+  color: var(--gold-bright);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sheet-sync-btn:hover:not(:disabled) { background: rgba(232, 192, 118, 0.24); }
+.sheet-sync-btn:disabled { opacity: 0.6; cursor: wait; }
+
+.sheet-inline-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.sheet-inline-form input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; }
+.sheet-inline-form select { width: 96px; padding: 5px 6px; font-size: 12px; }
+
+.char-bio-card {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text2);
+  line-height: 1.45;
+}
+.char-bio-card p { margin: 0 0 4px; }
+.char-bio-card p:last-child { margin-bottom: 0; }
+.char-bio-card small { color: var(--gold); }
+.char-bio-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.char-bio-form textarea { font-size: 12px; padding: 6px 8px; resize: vertical; }
+
+.quest-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quest-card-actions { display: inline-flex; gap: 4px; margin-left: auto; }

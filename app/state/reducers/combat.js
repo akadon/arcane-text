@@ -45,9 +45,26 @@ export function combatReducer(state, action) {
       if (!quest.title) return state;
       const titleKey = (title) => String(title || '').trim().toLowerCase();
       const key = titleKey(quest.title);
+      const mergeObjectives = (prev = [], next = []) => {
+        const merged = Array.isArray(prev) ? prev.map(o => ({ ...o })) : [];
+        for (const obj of (Array.isArray(next) ? next : [])) {
+          const text = String(obj?.text || '').trim();
+          if (!text) continue;
+          const idx = merged.findIndex(m => String(m.text || '').trim().toLowerCase() === text.toLowerCase());
+          if (idx >= 0) merged[idx] = { ...merged[idx], done: Boolean(merged[idx].done || obj.done) };
+          else merged.push({ text, done: Boolean(obj.done) });
+        }
+        return merged;
+      };
       const existing = [...state.quests.active, ...state.quests.completed, ...state.quests.failed]
         .find(q => titleKey(q.title) === key);
       if (existing) {
+        const mergedQuest = {
+          ...existing,
+          ...quest,
+          description: quest.description || existing.description || '',
+          objectives: mergeObjectives(existing.objectives, quest.objectives),
+        };
         if (quest.status === 'completed' && state.quests.active.find(q => titleKey(q.title) === key)) {
           const importance = existing.importance || quest.importance;
           return {
@@ -55,7 +72,7 @@ export function combatReducer(state, action) {
             quests: {
               ...state.quests,
               active: state.quests.active.filter(q => titleKey(q.title) !== key),
-              completed: [...state.quests.completed, { ...existing, ...quest, importance }],
+              completed: [...state.quests.completed, { ...mergedQuest, importance }],
             },
           };
         }
@@ -65,7 +82,7 @@ export function combatReducer(state, action) {
             quests: {
               ...state.quests,
               active: state.quests.active.filter(q => titleKey(q.title) !== key),
-              failed: [...state.quests.failed, { ...existing, ...quest }],
+              failed: [...state.quests.failed, mergedQuest],
             },
           };
         }
@@ -74,7 +91,7 @@ export function combatReducer(state, action) {
           quests: {
             ...state.quests,
             active: state.quests.active.map(q =>
-              titleKey(q.title) === key ? { ...q, ...quest } : q
+              titleKey(q.title) === key ? mergedQuest : q
             ),
           },
         };
@@ -86,6 +103,20 @@ export function combatReducer(state, action) {
         return { ...state, quests: { ...state.quests, failed: [...state.quests.failed, quest] } };
       }
       return { ...state, quests: { ...state.quests, active: [...state.quests.active, quest] } };
+    }
+
+    case 'REMOVE_QUEST': {
+      const target = String(action.payload?.title || action.payload || '').trim().toLowerCase();
+      if (!target) return state;
+      const keep = (list = []) => list.filter(q => String(q.title || '').trim().toLowerCase() !== target);
+      return {
+        ...state,
+        quests: {
+          active: keep(state.quests?.active),
+          completed: keep(state.quests?.completed),
+          failed: keep(state.quests?.failed),
+        },
+      };
     }
 
     // --- Progress Tracks (#16) ---
