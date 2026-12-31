@@ -22,7 +22,8 @@ import { applyFormAndAnatomyEvents } from './transformation.js';
 import { followIdentity } from '../world/hero-continuity.js';
 import { snapshotHeroIdentity } from '../world/society/witness-identity.js';
 import { detectFavorChange } from '../world/relationships';
-import { detectSocialTone } from '../world/reputation.js';
+import { detectSocialTone, getReputationProfile } from '../world/reputation.js';
+import { buildCompactStateSheet } from '../memory/vector-store.js';
 import { buildStructuredRecap } from './recap.js';
 
 function detectSceneType(text, cmd) {
@@ -335,9 +336,31 @@ export function commitTurnDraft({ draft, rawReply, options = {} } = {}) {
       ...(nextState.day !== before.day ? { fromDay: before.day || 1 } : {}),
       ...(nextState.currentLocation !== before.currentLocation ? { fromLocation: before.currentLocation } : {}),
     };
+    const repSnap = getReputationProfile(nextState, nextState.currentLocation);
+    const { recalled } = buildCompactStateSheet(nextState, draft.command || '');
+    const goldAfter = Number(nextState.resources?.gold || 0);
+    const goldBefore = Number(before.resources?.gold || 0);
+    const infoSheet = {
+      location: nextState.currentLocation || 'Aurelia Crossing',
+      hp: nextState.character?.hp ?? 0,
+      maxHp: nextState.character?.maxHp ?? 0,
+      gold: goldAfter,
+      goldDelta: goldAfter - goldBefore,
+      xp: nextState.xp || 0,
+      level: nextState.level || 1,
+      repLabel: repSnap.label,
+      repScore: repSnap.score,
+      repIcon: repSnap.icon,
+      form: nextState.character?.form || '',
+      missionAnchor: nextState.memoryBank?.missionAnchor || '',
+      activeQuests: (nextState.quests?.active || []).slice(0, 3).map(q => q.title),
+      deltas: received.slice(0, 5),
+      recalled: recalled.slice(0, 4).map(a => ({ id: a.id, turn: a.turn, text: a.text })),
+    };
     history[narrIdx] = {
       ...history[narrIdx],
       sceneMeta: reconciledMeta,
+      infoSheet,
       ...(received.length ? { received, receipts } : {}),
     };
     nextState = { ...nextState, history };

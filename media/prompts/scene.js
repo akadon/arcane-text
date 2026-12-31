@@ -101,6 +101,7 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
     npcMemory: extra?.npcMemory,
     codex: extra?.codex,
     combat: extra?.combat,
+    feralMode: fullFeral,
   });
   const hasMultipleChars = Boolean(activeDuo || moment.hasOtherCharacters);
   const sexRaw = String(extra?.sex || '').toLowerCase();
@@ -122,9 +123,22 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
   const parts = [style];
 
   if (fullFeral) {
-    parts.push(`no humans, animal focus, (feral:1.4), (quadruped:1.4), ${form}, four legs, standing on all fours`);
-    const feralCues = extractFeralColorCues(identityAnchor);
-    if (feralCues) parts.push(feralCues);
+    const cleanFeralForm = String(form || 'feral animal')
+      .replace(/\b(?:human|early|hex[- ]?change|anthro|biped|upright)\b/gi, '')
+      .replace(/[()]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim() || 'feral fox';
+    parts.push(`no humans, animal focus, (feral:1.4), (quadruped:1.4), ${cleanFeralForm}, four legs, standing on all fours`);
+    if (!cleanCustomTags) {
+      const rawCues = extractFeralColorCues(identityAnchor);
+      const cleanCues = String(rawCues || '')
+        .replace(/\b(?:striking silhouette|ornate guild sigil clasp|guild sigil|clasp|cloak|armor|tunic|warrior build|adventurer build)\b/gi, '')
+        .replace(/\.\s*/g, ', ')
+        .replace(/,\s*,+/g, ', ')
+        .replace(/^,\s*|,\s*$/g, '')
+        .trim();
+      if (cleanCues) parts.push(cleanCues);
+    }
     if (/nine|kitsune/i.test(`${form} ${extra?.formDescription || ''}`)) parts.push('nine flowing ember-tipped tails');
     if (/spirit|disembodied|ghost/i.test(`${form} ${extra?.formDescription || ''}`)) parts.push('ethereal translucent animal spirit, glowing ember aura');
   } else if (character) {
@@ -137,9 +151,9 @@ export function generateSceneImagePrompt(scene, character, location, weather, st
     parts.push(speciesTags);
   }
   if (cleanCustomTags) parts.push(cleanCustomTags);
-  if (cleanMomentTags) parts.push(cleanMomentTags);
+  if (!cleanCustomTags && cleanMomentTags) parts.push(cleanMomentTags);
   if (!fullFeral && identityAnchor) parts.push(String(identityAnchor).replace(/\s+/g, ' ').slice(0, 120));
-  if (extra?.formDescription) {
+  if (extra?.formDescription && !cleanCustomTags) {
     const rawDesc = String(extra.formDescription).replace(/\s+/g, ' ').trim().slice(0, 100);
     const descClean = fullFeral
       ? rawDesc.replace(/\b(anthro|biped|humanoid|hands?|upright|human|clothes|clothing|cloak|hooded|tunic|boots|scarf|robe|armor|mage|warrior)\w*/gi, '').replace(/\s+/g, ' ').trim()

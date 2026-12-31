@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { parseTextForReferences } from '../../presenters/reader/references.js';
 import { isTtsSupported } from '../../../media/prompts/media';
 import { getLocalTtsSettings } from '../../../media/audio/tts-local';
@@ -29,7 +29,14 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
   onTogglePin,
   onRegenerateAction,
   onEditAction,
+  origIndex = -1,
+  isLatestNarration = false,
+  onEditNarration = null,
 }) {
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [editingText, setEditingText] = useState(false);
+  const [editDraft, setEditDraft] = useState('');
+  const [resyncOnSave, setResyncOnSave] = useState(true);
   const isAiPlayer = entry.speaker === 'ai_player';
   const isGmNarration = entry.speaker === 'gm';
   const paragraphs = (entry.type === 'narration' || isAiPlayer)
@@ -123,9 +130,119 @@ const NarrativeEntryRow = memo(function NarrativeEntryRow({
             )}
           </details>
         )}
-        {paragraphs ? paragraphs.map((p, pIdx) => renderParagraph(p, pIdx)) : cleanActionText}
+        {editingText ? (
+          <form
+            className="narration-edit-box"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const next = editDraft.trim();
+              if (next && onEditNarration) {
+                onEditNarration({ index: origIndex, text: next, resync: resyncOnSave, isLatest: isLatestNarration });
+              }
+              setEditingText(false);
+            }}
+          >
+            <textarea
+              className="setup-input"
+              rows={Math.min(14, Math.max(5, editDraft.split('\n').length + 2))}
+              value={editDraft}
+              onChange={e => setEditDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') { e.preventDefault(); setEditingText(false); }
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  const next = editDraft.trim();
+                  if (next && onEditNarration) {
+                    onEditNarration({ index: origIndex, text: next, resync: resyncOnSave, isLatest: isLatestNarration });
+                  }
+                  setEditingText(false);
+                }
+              }}
+              aria-label="Edit story text"
+            />
+            <div className="narration-edit-actions">
+              <label className="narration-edit-check">
+                <input type="checkbox" checked={resyncOnSave} onChange={e => setResyncOnSave(e.target.checked)} />
+                <span>Re-sync memory &amp; 3 moves</span>
+              </label>
+              <div style={{ display: 'inline-flex', gap: 6 }}>
+                <button type="button" className="btn-tiny" onClick={() => setEditingText(false)}>Cancel</button>
+                <button type="submit" className="btn-tiny">Save Story Edit</button>
+              </div>
+            </div>
+          </form>
+        ) : (
+          paragraphs ? paragraphs.map((p, pIdx) => renderParagraph(p, pIdx)) : cleanActionText
+        )}
         {passiveAsideText && (
           <div className="narrative-passive-aside">👁 {passiveAsideText}</div>
+        )}
+        {entry.type === 'narration' && !editingText && (
+          <div className="turn-info-wrap">
+            <div className="turn-info-strip">
+              <span className="turn-info-summary">
+                📍 {entry.infoSheet?.location || entry.sceneMeta?.location || 'Realm'}
+                {entry.infoSheet && (
+                  <>
+                    {' · '}❤ {entry.infoSheet.hp}/{entry.infoSheet.maxHp}
+                    {' · '}🪙 {entry.infoSheet.gold}gp{entry.infoSheet.goldDelta ? ` (${entry.infoSheet.goldDelta > 0 ? '+' : ''}${entry.infoSheet.goldDelta})` : ''}
+                    {' · '}★ Lv{entry.infoSheet.level} ({entry.infoSheet.xp}xp)
+                    {' · '}{entry.infoSheet.repIcon || '◈'} {entry.infoSheet.repLabel || 'Neutral'}
+                  </>
+                )}
+                {entry.edited && <em className="turn-edited-tag"> · edited</em>}
+              </span>
+              <span className="turn-info-btns">
+                {entry.infoSheet && (
+                  <button
+                    type="button"
+                    className={`btn-tiny${infoOpen ? ' active' : ''}`}
+                    onClick={() => setInfoOpen(v => !v)}
+                    aria-expanded={infoOpen}
+                    title="Expand compact info sheet for this turn"
+                  >
+                    {infoOpen ? '− Info' : '+ Info'}
+                  </button>
+                )}
+                {onEditNarration && !isLoading && (
+                  <button
+                    type="button"
+                    className="btn-tiny"
+                    onClick={() => {
+                      setEditDraft(String(entry.text || ''));
+                      setResyncOnSave(isLatestNarration);
+                      setEditingText(true);
+                    }}
+                    title="Edit this story output to steer future turns"
+                  >
+                    ✎ Edit
+                  </button>
+                )}
+              </span>
+            </div>
+            {infoOpen && entry.infoSheet && (
+              <div className="turn-info-sheet">
+                {entry.infoSheet.missionAnchor && (
+                  <div><b>Mission:</b> {entry.infoSheet.missionAnchor}</div>
+                )}
+                {entry.infoSheet.form && (
+                  <div><b>Form:</b> {entry.infoSheet.form}</div>
+                )}
+                {entry.infoSheet.deltas?.length > 0 && (
+                  <div><b>Changes:</b> {entry.infoSheet.deltas.join(' · ')}</div>
+                )}
+                {entry.infoSheet.activeQuests?.length > 0 && (
+                  <div><b>Quests:</b> {entry.infoSheet.activeQuests.join('; ')}</div>
+                )}
+                {entry.infoSheet.newMemories?.length > 0 && (
+                  <div><b>Saved to Memory:</b> {entry.infoSheet.newMemories.join(' | ')}</div>
+                )}
+                {entry.infoSheet.recalled?.length > 0 && (
+                  <div><b>Vector Recall:</b> {entry.infoSheet.recalled.map(r => `[T${r.turn}] ${r.text}`).join(' | ')}</div>
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
       {entry.type === 'narration' && (isTtsSupported() || getLocalTtsSettings().enabled) && (

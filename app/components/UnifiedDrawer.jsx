@@ -8,6 +8,7 @@ import Spellbook from './Spellbook.jsx';
 import Inventory from './Inventory.jsx';
 import QuestLog from './QuestLog.jsx';
 import Codex from './Codex.jsx';
+import MemoryInspector from './MemoryInspector.jsx';
 
 const DRAWER_TABS = [
   { id: 'hero', label: 'Hero', icon: '👤' },
@@ -120,10 +121,13 @@ export default function UnifiedDrawer({ activeTab, onTabChange, onClose, onOpenR
             <div className="unified-pane">
               <div className="unified-subtabs">
                 <button className={`unified-subtab ${chronicleView === 'threads' ? 'active' : ''}`} onClick={() => setChronicleView('threads')}>Clocks &amp; Leads</button>
+                <button className={`unified-subtab ${chronicleView === 'memory' ? 'active' : ''}`} onClick={() => setChronicleView('memory')}>Memory DB</button>
                 <button className={`unified-subtab ${chronicleView === 'codex' ? 'active' : ''}`} onClick={() => setChronicleView('codex')}>World Codex</button>
                 <button className={`unified-subtab ${chronicleView === 'journal' ? 'active' : ''}`} onClick={() => setChronicleView('journal')}>Hero Journal</button>
                 <button className={`unified-subtab ${chronicleView === 'notes' ? 'active' : ''}`} onClick={() => setChronicleView('notes')}>Notes</button>
               </div>
+
+              {chronicleView === 'memory' && <MemoryInspector />}
 
               {chronicleView === 'threads' && (
                 <div className="chronicle-threads">

@@ -47,6 +47,7 @@ export const initialState = {
   puzzleNodes: {},
   companions: [],
   reputation: {},
+  memoryBank: null,
   timeOfDay: 'morning',
   day: 1,
   weather: 'clear',

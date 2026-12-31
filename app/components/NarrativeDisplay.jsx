@@ -6,6 +6,7 @@ import { StreamingPreview } from '../views/reader/StreamingPreview.jsx';
 import TooltipCodex from './TooltipCodex.jsx';
 import { VorplePopover } from './VorplePopover.jsx';
 import { listLegalAffordances } from '../../engine/core/affordance-graph.js';
+import { runMemoryScribe, applyScribeOutput } from '../../ai/agents/memory-scribe.js';
 
 export default function NarrativeDisplay({
   onRegenerateAction,
@@ -42,6 +43,27 @@ export default function NarrativeDisplay({
     toggleReaderMode, handleScroll, jumpToBottom, loadingMsg, goToDay,
     followCurrent, handleSpeak, handleTogglePin,
   } = useReader({ onViewingHistoricalChange, jumpToLatestSignal });
+
+  const lastNarrationIndex = (state.history || []).reduce((acc, e, idx) => (e?.type === 'narration' ? idx : acc), -1);
+  const handleEditNarration = async ({ index, text, resync, isLatest }) => {
+    dispatch('EDIT_NARRATION', { index, text });
+    dispatch('SET_TOAST', resync ? 'Story edited — re-syncing memory & moves…' : 'Story edited.');
+    setTimeout(() => dispatch('SET_TOAST', null), 2600);
+    if (resync && !state.guidedMode) {
+      try {
+        const scribeRes = await runMemoryScribe(state, {
+          command: '[Player edited story text]',
+          prose: text,
+          needChoices: Boolean(isLatest),
+          needImageTags: false,
+          isEdit: true,
+        });
+        if (scribeRes) {
+          applyScribeOutput(state, scribeRes, dispatch, { applyChoices: Boolean(isLatest) });
+        }
+      } catch { /* ignore */ }
+    }
+  };
 
   return (
     <div
@@ -248,6 +270,9 @@ export default function NarrativeDisplay({
                   onTogglePin={handleTogglePin}
                   onRegenerateAction={onRegenerateAction}
                   onEditAction={onEditAction}
+                  origIndex={i}
+                  isLatestNarration={entry.type === 'narration' && i === lastNarrationIndex}
+                  onEditNarration={handleEditNarration}
                 />
               );
             })}

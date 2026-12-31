@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { ACHIEVEMENTS } from '../../../engine/world/systems';
 import { describeCheck } from '../../../engine/rules/dice-engine';
 import { commitTurnDraft } from '../../../engine/core/turn-engine';
@@ -6,6 +6,8 @@ import { resolveDockClerkGuidedTurn } from '../../../engine/core/dock-clerk-adve
 import { narrateStream, stripNarrativeArtifacts } from '../../../ai/index';
 import { checkServerStatus, isAiSessionOffline, markAiSessionOffline } from '../../../ai/routing/ai-config';
 import { getAgentCouncilPrefs, runPreTurnCouncil } from '../../../ai/agents/index';
+import { runMemoryScribe, applyScribeOutput } from '../../../ai/agents/memory-scribe.js';
+import { buildCompactStateSheet } from '../../../engine/memory/vector-store.js';
 import { logTelemetry, buildTurnLogRecord } from '../../../ai/routing/telemetry-client.js';
 import { dispatchPostTurnEnrichment } from './postTurnEnrichment.js';
 
@@ -14,6 +16,7 @@ function useTurnRunner({
   setRollDetails, setTurnNotice, streamRef, activeDraftRef, turnGenerationRef,
   saveGenerationRef, inFlightRef, stateRef, images,
 }) {
+  const lastPaintedTurnRef = useRef(-1);
   const checkAchievement = useCallback((id) => {
     const ach = ACHIEVEMENTS[id];
     if (ach) {
@@ -85,8 +88,12 @@ function useTurnRunner({
         && saveGen === (saveGenerationRef?.current ?? 0)
         && branchId === (stateRef.current?.activeBranchId || 'main')
       );
+      const turnNumber = result.committedState.turn || 0;
       const paintWithMeta = (art) => {
         if (!isStillCurrent()) return;
+        // Strict 1-render-per-turn dedupe so a turn never overwrites its own good art
+        if (lastPaintedTurnRef.current === turnNumber) return;
+        lastPaintedTurnRef.current = turnNumber;
         const imageTags = art?.imageTags || result.imageTags;
         const imageMode = art?.imageMode || result.imageMode;
         const imageNegTags = art?.imageNegTags ?? result.imageNegTags;
@@ -97,9 +104,9 @@ function useTurnRunner({
         try {
           images.autoIllustrate(
             result.cleanProse,
-            result.committedState,
+            stateRef.current || result.committedState,
             generation,
-            result.committedState.character?.form || '',
+            (stateRef.current?.character?.form || result.committedState.character?.form || ''),
             {
               locationChanged: result.locationChanged,
               formChanged: result.formChanged,
@@ -116,12 +123,42 @@ function useTurnRunner({
         } catch { /* ignore */ }
       };
 
+      const hasNarratorChoices = (result.committedState.actionChoices?.length || 0) >= 3;
+      const hasNarratorImgTags = Boolean(result.imageTags && String(result.imageTags).trim().length >= 8);
+      const { recalled } = buildCompactStateSheet(result.committedState, draft.command || '');
+
+      if (hasNarratorImgTags && !getAgentCouncilPrefs().enabled) {
+        paintWithMeta(null);
+      }
+
+      // Always run the fast Post-Turn AI Memory Scribe asynchronously to keep KV state,
+      // Vector DB, 100% AI choices, and clean imageTags in sync with the main text.
+      runMemoryScribe(result.committedState, {
+        command: draft.command || '',
+        prose: result.cleanProse || '',
+        needChoices: !hasNarratorChoices,
+        needImageTags: !hasNarratorImgTags,
+      }).then((scribeRes) => {
+        if (!isStillCurrent()) return;
+        if (scribeRes) {
+          applyScribeOutput(stateRef.current || result.committedState, scribeRes, dispatch, {
+            applyChoices: !hasNarratorChoices,
+            recalled,
+          });
+          if (!hasNarratorImgTags) {
+            paintWithMeta(scribeRes.imageTags ? { imageTags: scribeRes.imageTags } : null);
+          }
+        } else if (!hasNarratorImgTags) {
+          paintWithMeta(null);
+        }
+      }).catch(() => {
+        if (isStillCurrent() && !hasNarratorImgTags) paintWithMeta(null);
+      });
+
       if (getAgentCouncilPrefs().enabled) {
         dispatchPostTurnEnrichment({
           draft, result, dispatch, setTurnNotice, stateRef, isStillCurrent, paintWithMeta,
         });
-      } else {
-        paintWithMeta(null);
       }
     }
     return result;

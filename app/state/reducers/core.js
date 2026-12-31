@@ -229,6 +229,7 @@ export function coreReducer(state, action) {
             ...(action.payload.imageTags ? { imageTags: action.payload.imageTags } : {}),
             ...(action.payload.imageMode ? { imageMode: action.payload.imageMode } : {}),
             ...(action.payload.imageNegTags ? { imageNegTags: action.payload.imageNegTags } : {}),
+            ...(action.payload.infoSheet ? { infoSheet: action.payload.infoSheet } : {}),
             ...(action.payload.speaker ? { speaker: action.payload.speaker } : {}),
           },
         ],
@@ -262,6 +263,50 @@ export function coreReducer(state, action) {
         }
       }
       return state;
+    }
+
+    case 'UPDATE_LAST_NARRATION_INFO_SHEET': {
+      const patch = action.payload || {};
+      const h = [...state.history];
+      for (let i = h.length - 1; i >= 0; i -= 1) {
+        if (h[i]?.type === 'narration') {
+          h[i] = { ...h[i], infoSheet: { ...(h[i].infoSheet || {}), ...patch } };
+          return { ...state, history: h };
+        }
+      }
+      return state;
+    }
+
+    case 'EDIT_NARRATION': {
+      const { index, text } = action.payload || {};
+      const nextText = String(text || '').trim();
+      if (!nextText) return state;
+      const h = [...state.history];
+      if (Number.isInteger(index) && index >= 0 && index < h.length && h[index]?.type === 'narration') {
+        h[index] = { ...h[index], text: nextText, edited: true };
+        return { ...state, history: h };
+      }
+      return state;
+    }
+
+    case 'APPLY_MEMORY_BANK':
+      return { ...state, memoryBank: action.payload || state.memoryBank };
+
+    case 'SET_MISSION_ANCHOR': {
+      const prev = state.memoryBank || { missionAnchor: '', kv: { hero: {}, npcs: {}, places: {}, quests: {} }, atoms: [], aliases: {}, updatedTurn: state.turn || 0 };
+      return { ...state, memoryBank: { ...prev, missionAnchor: String(action.payload || '').trim().slice(0, 260) } };
+    }
+
+    case 'DELETE_MEMORY_ATOM': {
+      const id = action.payload;
+      if (!id || !state.memoryBank?.atoms) return state;
+      return {
+        ...state,
+        memoryBank: {
+          ...state.memoryBank,
+          atoms: state.memoryBank.atoms.filter(a => a.id !== id),
+        },
+      };
     }
 
     case 'ADD_ACTION': {

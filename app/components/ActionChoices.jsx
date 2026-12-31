@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useGame } from '../state/GameContext.jsx';
-import { fallbackActionChoices, getChoiceOddsLabel } from '../../engine/world/action-choices';
+import { fallbackActionChoices, getChoiceOddsLabel, buildActionChoices } from '../../engine/world/action-choices';
+import { generateSceneChoicesOnly } from '../../ai/agents/memory-scribe.js';
 import { buildActionSpec } from '../../engine/world/action-spec';
 import { derivePositionAndEffect } from '../../engine/rules/tactical-open';
 import { POSITION_GUIDES, EFFECT_GUIDES } from '../presenters/composer/skillGuides.js';
@@ -27,6 +28,7 @@ export default function ActionChoices({
   const { state, dispatch } = useGame();
   const [localBargain, setLocalBargain] = useState(false);
   const [hoverInfo, setHoverInfo] = useState(null);
+  const [refreshingChoices, setRefreshingChoices] = useState(false);
   const bargainArmed = controlledBargain !== undefined ? Boolean(controlledBargain) : localBargain;
   const toggleBargain = () => {
     if (onToggleBargain) onToggleBargain();
@@ -34,10 +36,28 @@ export default function ActionChoices({
   };
 
   const choices = useMemo(() => {
-    const raw = state.actionChoices?.length === 3 ? state.actionChoices
-      : fallbackActionChoices(state, latestNarration(state.history), state.actionChoices || []);
+    const raw = state.actionChoices?.length >= 3
+      ? state.actionChoices.slice(0, 3)
+      : state.guidedMode
+        ? fallbackActionChoices(state, latestNarration(state.history), state.actionChoices || [])
+        : [];
     return raw.map((choice, idx) => (choice?.id && choice?.oddsLabel ? choice : buildActionSpec(choice, state, idx)));
   }, [state]);
+
+  const handleRefreshChoices = async () => {
+    if (refreshingChoices || state.loading || state.guidedMode) return;
+    const prose = latestNarration(state.history);
+    if (!prose) return;
+    setRefreshingChoices(true);
+    try {
+      const fresh = await generateSceneChoicesOnly(state, prose);
+      if (fresh.length >= 3) {
+        dispatch('SET_ACTION_CHOICES', buildActionChoices(fresh, state, prose));
+      }
+    } finally {
+      setRefreshingChoices(false);
+    }
+  };
 
   const spark = state.fate?.spark ?? 1;
   const dread = state.fate?.dread ?? 0;
@@ -142,6 +162,17 @@ export default function ActionChoices({
           </button>
         </div>
         </details>
+        {!state.guidedMode && (
+          <button
+            type="button"
+            className="btn-tiny"
+            disabled={refreshingChoices || disabled}
+            onClick={handleRefreshChoices}
+            title="Generate 3 fresh AI moves from the latest scene text"
+          >
+            {refreshingChoices ? '…' : '↻ AI Moves'}
+          </button>
+        )}
         <small>Click or press 1–3 to stage, add thoughts, or send</small>
       </div>
       {rollDetails && (
@@ -161,6 +192,15 @@ export default function ActionChoices({
           {onJumpToLatest && (
             <button type="button" className="btn-tiny" onClick={onJumpToLatest}>
               Jump to Latest
+            </button>
+          )}
+        </div>
+      ) : choices.length === 0 ? (
+        <div className="choices-crafting-bar" role="status">
+          <span>{refreshingChoices ? '✨ Crafting 3 moves from the scene…' : '✨ Generating 3 scene-specific moves…'}</span>
+          {!state.guidedMode && (
+            <button type="button" className="btn-tiny" disabled={refreshingChoices || disabled} onClick={handleRefreshChoices}>
+              {refreshingChoices ? 'Working…' : '↻ Generate Now'}
             </button>
           )}
         </div>

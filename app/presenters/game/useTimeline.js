@@ -134,10 +134,22 @@ function useTimeline({
     setTimeout(() => dispatch('SET_TOAST', null), 2000);
   }, [state.undoStack?.length, state.patchTimeline?.length, activeDraftRef, dispatch, inFlightRef, stream, streamRef, turnGenerationRef]);
 
-  const handleSave = (slot) => {
-    try { Store.save(state.username, slot, state); dispatch('SET_TOAST', 'Saved!'); }
-    catch (err) { dispatch('SET_TOAST', `Save failed: ${err?.message || 'storage unavailable'}`); }
-    setTimeout(() => dispatch('SET_TOAST', null), 2500);
+  const handleSave = async (slot) => {
+    try {
+      const saved = await Store.saveAsync(state.username, slot, state, { force: true });
+      if (!saved) {
+        dispatch('SET_TOAST', 'Save failed: could not write slot.');
+        setTimeout(() => dispatch('SET_TOAST', null), 2600);
+        return false;
+      }
+      dispatch('SET_TOAST', `Saved to Slot ${slot}!`);
+      setTimeout(() => dispatch('SET_TOAST', null), 2200);
+      return true;
+    } catch (err) {
+      dispatch('SET_TOAST', `Save failed: ${err?.message || 'storage unavailable'}`);
+      setTimeout(() => dispatch('SET_TOAST', null), 2800);
+      return false;
+    }
   };
 
   const handleLoad = async (slot) => {

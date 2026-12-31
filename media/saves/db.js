@@ -5,12 +5,13 @@ export { crc32, buildZipArchive, parseZipArchive };
 // timeline branches, plus pure-JS ZIP (.arcane.zip) export/import and SSR-safe memory fallback.
 
 const DB_NAME = 'arcane_text_v8';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const MEMORY_FALLBACK = {
   saves: new Map(),
   media: new Map(),
   events: new Map(),
   timelines: new Map(),
+  memory_vectors: new Map(),
 };
 
 export function hasIndexedDb() {
@@ -39,6 +40,7 @@ export function openArcaneDb() {
       if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'hash' });
       if (!db.objectStoreNames.contains('events')) db.createObjectStore('events', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('timelines')) db.createObjectStore('timelines', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('memory_vectors')) db.createObjectStore('memory_vectors', { keyPath: 'id' });
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -124,8 +126,9 @@ async function dbTx(storeName, mode, runner) {
 }
 
 export async function putSaveRecord(id, payload, options = {}) {
+  const force = Boolean(options.force);
   const rawExpected = options.expectedRevision ?? payload?._expectedRevision;
-  const expectedRev = rawExpected !== undefined && rawExpected !== null && Number.isFinite(Number(rawExpected))
+  const expectedRev = !force && rawExpected !== undefined && rawExpected !== null && Number.isFinite(Number(rawExpected))
     ? Number(rawExpected)
     : null;
   const cleanPayload = { ...(payload || {}) };
@@ -137,29 +140,50 @@ export async function putSaveRecord(id, payload, options = {}) {
     if (mem) {
       const existing = mem.get(id);
       const existingRev = Number(existing?.saveRevision) || 0;
-      if (expectedRev !== null && existingRev > expectedRev) {
+      if (!force && expectedRev !== null && existingRev > expectedRev) {
         conflictErr = makeSaveConflictError(existingRev, expectedRev, existing);
         return existing;
       }
-      if (existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return existing;
-      mem.set(id, record);
-      return record;
+      if (!force && existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return existing;
+      const finalRec = force && existingRev >= incomingRev ? { ...record, saveRevision: existingRev + 1 } : record;
+      mem.set(id, finalRec);
+      return finalRec;
     }
     const check = store.get(id);
     check.onsuccess = () => {
       const existing = check.result;
       const existingRev = Number(existing?.saveRevision) || 0;
-      if (expectedRev !== null && existingRev > expectedRev) {
+      if (!force && expectedRev !== null && existingRev > expectedRev) {
         conflictErr = makeSaveConflictError(existingRev, expectedRev, existing);
         return;
       }
-      if (existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return;
-      store.put(record);
+      if (!force && existingRev > 0 && incomingRev > 0 && existingRev > incomingRev) return;
+      const finalRec = force && existingRev >= incomingRev ? { ...record, saveRevision: existingRev + 1 } : record;
+      store.put(finalRec);
     };
     return check;
   });
   if (conflictErr) throw conflictErr;
   return res;
+}
+
+export async function putMemoryVectors(campaignId, atoms = []) {
+  if (!campaignId || !Array.isArray(atoms) || atoms.length === 0) return false;
+  const record = { id: `memvec:${campaignId}`, campaignId, atoms: atoms.slice(-400), updatedAt: new Date().toISOString() };
+  await dbTx('memory_vectors', 'readwrite', (store, mem) => {
+    if (mem) { mem.set(record.id, record); return record; }
+    return store.put(record);
+  });
+  return true;
+}
+
+export async function getMemoryVectors(campaignId) {
+  if (!campaignId) return [];
+  const rec = await dbTx('memory_vectors', 'readonly', (store, mem) => {
+    if (mem) return mem.get(`memvec:${campaignId}`) || null;
+    return store.get(`memvec:${campaignId}`);
+  });
+  return Array.isArray(rec?.atoms) ? rec.atoms : [];
 }
 
 export async function getSaveRecord(id) {

@@ -14,37 +14,36 @@ const VISUAL_EMOTION_RE = /\b(embrace|kiss|blush|tears|whisper|lean close|eyes w
 const STORY_PROP_PATTERNS = [
   { re: /\blantern\b/i, tag: 'glowing brass lantern' },
   { re: /\b(?:sword|blade|rapier)\b/i, tag: 'gleaming sword' },
-  { re: /\bdagger|knife\b/i, tag: 'ornate dagger' },
-  { re: /\bcylinder|canister\b/i, tag: 'glowing chrome cylinder' },
-  { re: /\bledger|scroll|parchment|letter|contract\b/i, tag: 'wax-sealed parchment' },
-  { re: /\bchest|strongbox|crate|cargo\b/i, tag: 'ironbound crate' },
-  { re: /\bpotion|vial|elixir|flask\b/i, tag: 'glowing glass vial' },
-  { re: /\bstaff|wand\b/i, tag: 'carved arcane staff' },
-  { re: /\bportal|rift\b/i, tag: 'shimmering dimensional rift' },
-  { re: /\bgoblet|mug|ale|cup\b/i, tag: 'tavern mug on wooden table' },
-  { re: /\bcollar|amulet|pendant|ring\b/i, tag: 'ornate glowing amulet' },
-  { re: /\bkey\b/i, tag: 'antique brass key' },
-  { re: /\bnotice board|guild board|bounty board|poster\b/i, tag: 'wooden guild notice board with pinned parchments' },
-  { re: /\bcounter|bar\b/i, tag: 'worn wooden counter' },
-  { re: /\bstall|awning|merchant cart|wagon\b/i, tag: 'canopy market stall' },
-  { re: /\bfountain|well\b/i, tag: 'carved stone fountain' },
-  { re: /\bdoor|gate|archway|hatch\b/i, tag: 'heavy iron-bound archway' },
-  { re: /\bcampfire|hearth|fireplace|brazier\b/i, tag: 'flickering hearth firelight' },
-  { re: /\bmap|blueprint|chart\b/i, tag: 'unrolled inked map' },
-  { re: /\bdata-?chip|terminal|console|visor|hologram\b/i, tag: 'glowing holographic data terminal' },
+  { re: /\b(?:dagger|knife)\b/i, tag: 'ornate dagger' },
+  { re: /\b(?:cylinder|canister)\b/i, tag: 'glowing chrome cylinder' },
+  { re: /\b(?:ledger|scroll|parchment|letter|contract)\b/i, tag: 'wax-sealed parchment' },
+  { re: /\b(?:strongbox|wooden crate|cargo crate)\b/i, tag: 'ironbound crate' },
+  { re: /\b(?:potion|vial|elixir|flask)\b/i, tag: 'glowing glass vial' },
+  { re: /\b(?:arcane staff|wizard staff|wand)\b/i, tag: 'carved arcane staff' },
+  { re: /\b(?:portal|dimensional rift)\b/i, tag: 'shimmering dimensional rift' },
+  { re: /\b(?:goblet|tankard|ale mug)\b/i, tag: 'tavern mug on wooden table' },
+  { re: /\b(?:amulet|pendant|talisman)\b/i, tag: 'ornate glowing amulet' },
+  { re: /\b(?:brass key|iron key|skeleton key)\b/i, tag: 'antique brass key' },
+  { re: /\b(?:notice board|guild board|bounty board|poster)\b/i, tag: 'wooden guild notice board with pinned parchments' },
+  { re: /\b(?:tavern counter|shop counter)\b/i, tag: 'worn wooden counter' },
+  { re: /\b(?:market stall|merchant cart|wagon)\b/i, tag: 'canopy market stall' },
+  { re: /\b(?:stone fountain|water fountain)\b/i, tag: 'carved stone fountain' },
+  { re: /\b(?:campfire|hearth|fireplace|brazier)\b/i, tag: 'flickering hearth firelight' },
+  { re: /\b(?:unrolled map|blueprint|star chart)\b/i, tag: 'unrolled inked map' },
+  { re: /\b(?:data-?chip|terminal|console|visor|hologram)\b/i, tag: 'glowing holographic data terminal' },
 ];
 
 const STORY_ACTION_PATTERNS = [
-  { re: /\b(?:inspect|examin|stud(?:y|ies|ied)|peer|scrutiniz)\w*/i, tag: 'leaning in closely, examining focal object' },
-  { re: /\b(?:talk|speak|ask|question|negotiat|haggle|whisper|convers|argu)\w*/i, tag: 'engaged in conversation, expressive hand gesture' },
-  { re: /\b(?:hand(?:s|ed|ing)?|slide[sd]?|pass(?:es|ed|ing)?|offer(?:s|ed|ing)?|accept)\w*/i, tag: 'exchanging object across foreground' },
-  { re: /\b(?:kneel|crouch|duck|hide|hiding|creep|sneak|slip past)\w*/i, tag: 'crouched stealthy posture, peeking from cover' },
-  { re: /\b(?:open|unlock|pry|prying|force open|push(?:es|ed)? open)\w*/i, tag: 'reaching out to open latch' },
-  { re: /\b(?:read|reading|flip(?:s|ped)? through|unroll)\w*/i, tag: 'holding open parchment, focused gaze' },
-  { re: /\b(?:cast|channel|conjure|summon|incant)\w*/i, tag: 'casting glowing arcane spell, outstretched hand' },
-  { re: /\b(?:run|sprint|chase|flee|leap|vault|climb)\w*/i, tag: 'dynamic mid-motion stride, windswept cloak' },
-  { re: /\b(?:draw|drawn|unsheath|aim|aiming|nock|brace)\w*/i, tag: 'weapon raised at the ready, tense stance' },
-  { re: /\b(?:sit|sitting|seated|lean(?:s|ed|ing)? against|rest(?:s|ing)?)\w*/i, tag: 'relaxed seated pose, ambient storytelling' },
+  { re: /\b(?:inspect|examin|stud(?:y|ies|ied)|peer|scrutiniz)\w*/i, tag: 'leaning in closely, examining focal object', feralOk: true },
+  { re: /\b(?:talk|speak|ask|question|negotiat|haggle|whisper|convers|argu)\w*/i, tag: 'engaged in conversation, expressive hand gesture', feralOk: false },
+  { re: /\b(?:hand(?:s|ed|ing)?|slide[sd]?|pass(?:es|ed|ing)?|offer(?:s|ed|ing)?|accept)\w*/i, tag: 'exchanging object across foreground', feralOk: false },
+  { re: /\b(?:kneel|crouch|duck|hide|hiding|creep|sneak|slip past)\w*/i, tag: 'crouched stealthy posture, peeking from cover', feralOk: true },
+  { re: /\b(?:open|unlock|pry|prying|force open|push(?:es|ed)? open)\w*/i, tag: 'reaching out to open latch', feralOk: false },
+  { re: /\b(?:read|reading|flip(?:s|ped)? through|unroll)\w*/i, tag: 'holding open parchment, focused gaze', feralOk: false },
+  { re: /\b(?:cast|channel|conjure|summon|incant)\w*/i, tag: 'casting glowing arcane spell, outstretched hand', feralOk: false },
+  { re: /\b(?:run|sprint|chase|flee|leap|vault|climb)\w*/i, tag: 'dynamic mid-motion stride, windswept cloak', feralOk: false },
+  { re: /\b(?:draw|drawn|unsheath|aim|aiming|nock|brace)\w*/i, tag: 'weapon raised at the ready, tense stance', feralOk: false },
+  { re: /\b(?:sit|sitting|seated|lean(?:s|ed|ing)? against|rest(?:s|ing)?)\w*/i, tag: 'relaxed seated pose, ambient storytelling', feralOk: true },
 ];
 
 const NPC_TRAIT_RE = /\b(fox[- ]eared|wolf[- ]eared|cat[- ]eared|elf|elven|dwarf|dwarven|orc|goblin|synth|android|cybernetic|armored|cloaked|hooded|robed|silver[- ]eyed|scarred|bearded|merchant|guard|warden|courier|innkeeper|blacksmith|alchemist|priest|scholar|rogue|thief|noble|captain|witch|mage|bartender|clerk|kitsune|lupine|felinid|drakkin|aven)\b/gi;
@@ -94,8 +93,10 @@ export function extractStoryMomentTags(prose = '', state = {}) {
     }
   }
 
+  const feralMode = Boolean(state?.feralMode);
   const actionTags = [];
   for (const spec of STORY_ACTION_PATTERNS) {
+    if (feralMode && !spec.feralOk) continue;
     if (spec.re.test(text) && actionTags.length < 2) actionTags.push(spec.tag);
   }
 

@@ -2,7 +2,7 @@ import { emptyWorldGraph } from '../../engine/world/world-graph';
 import { restoreIdentity } from '../../engine/world/hero-continuity.js';
 import {
   putSaveRecord, requestPersistentStorage, openArcaneDb, listSaveHeaders, listSaveRecords,
-  getSaveRecord, deleteSaveRecord, hasIndexedDb,
+  getSaveRecord, deleteSaveRecord, hasIndexedDb, putMemoryVectors,
 } from './db';
 import { migrate, defaults, SAVE_VERSION } from './schema.js';
 import { restore } from './restore.js';
@@ -128,6 +128,7 @@ export const Store = {
       pendingDefenses: state.pendingDefenses || [],
       worldOffers: pruneOffers(state.worldOffers || [], 24),
       pinnedClues: (state.pinnedClues || []).slice(0, 500),
+      memoryBank: state.memoryBank || null,
       npcPersonalities: state.npcPersonalities || {},
       memoryRadarMuted: Array.isArray(state.memoryRadarMuted) ? state.memoryRadarMuted.slice(-60) : [],
       gearLoad: state.gearLoad || 'normal',
@@ -321,10 +322,13 @@ export const Store = {
       return packed;
     }
     if (localTruncated) emitPersistStatus(Store, 'compact_only', 'Mirroring full chronicle to IndexedDB…');
-    putSaveRecord(id, packed, { expectedRevision: expectedRev })
+    putSaveRecord(id, packed, { expectedRevision: expectedRev, force: Boolean(options.force) })
       .then(() => {
         broadcastSave(username, slot, packed.saveRevision);
         emitPersistStatus(Store, 'saved', '');
+        if (packed.campaignId && packed.memoryBank?.atoms?.length) {
+          putMemoryVectors(packed.campaignId, packed.memoryBank.atoms).catch(() => {});
+        }
       })
       .catch((err) => {
         if (err?.code === 'SAVE_CONFLICT') emitPersistStatus(Store, 'conflict', 'Another tab saved a newer revision of this adventure.');
@@ -337,7 +341,10 @@ export const Store = {
   async saveAsync(username, slot, state, options = {}) {
     const { data, expectedRev, packed } = this._prepareWrite(username, slot, state, options);
     try {
-      await putSaveRecord(`${username || 'default'}:${slot}`, packed, { expectedRevision: expectedRev });
+      await putSaveRecord(`${username || 'default'}:${slot}`, packed, { expectedRevision: expectedRev, force: Boolean(options.force) });
+      if (packed.campaignId && packed.memoryBank?.atoms?.length) {
+        putMemoryVectors(packed.campaignId, packed.memoryBank.atoms).catch(() => {});
+      }
     } catch (err) {
       if (err?.code === 'SAVE_CONFLICT') emitPersistStatus(Store, 'conflict', 'Another tab saved a newer revision of this adventure.');
       throw err;

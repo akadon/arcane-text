@@ -70,7 +70,17 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
                     <div className="save-slot-empty">Empty</div>
                   )}
                   <div className="save-slot-actions">
-                    <button className="btn-tiny" onClick={() => { onSave(slot); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}>Save</button>
+                    <button
+                      className="btn-tiny"
+                      onClick={async () => {
+                        if (data && !window.confirm(`Overwrite Slot ${slot} (${data[1].character?.name || 'Saved Game'} · Turn ${data[1].turn ?? 0})?`)) return;
+                        await onSave(slot);
+                        setConfirmDeleteSlot(null);
+                        setRevision(r => r + 1);
+                      }}
+                    >
+                      {data ? 'Overwrite' : 'Save'}
+                    </button>
                     {data && <button className="btn-tiny" onClick={() => { if (window.confirm('Load this save? Current progress will be lost.')) onLoad(slot); }}>Load</button>}
                     {data && (confirmDeleteSlot === slot ? (
                       <>
@@ -91,7 +101,7 @@ export function SaveLoadModal({ onSave, onLoad, onClose }) {
                   <button
                     type="button"
                     className="arcane-btn-primary"
-                    onClick={() => { onSave(nextEmpty); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}
+                    onClick={async () => { await onSave(nextEmpty); setConfirmDeleteSlot(null); setRevision(r => r + 1); }}
                   >
                     + Quick Save (Slot {nextEmpty})
                   </button>

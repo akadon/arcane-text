@@ -174,7 +174,7 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
   } = state;
 
   const caps = getProviderCapabilities(getConfig().provider);
-  const historyBudget = Math.max(2400, Math.min(7200, Math.round((caps.maxContextBudget || 5200) * 1.1)));
+  const historyBudget = Math.max(8400, Math.min(12000, Math.round((caps.maxContextBudget || 5200) * 2.1)));
   const { messages: historyMessages, omitted } = buildHistoryMessages(history, historyBudget);
 
 
@@ -334,8 +334,8 @@ export async function readNarration(response, onChunk, { chunkStallMs = 25000 } 
 }
 
 export async function requestStory(body, signal, onChunk, options = {}) {
-  const perRouteTimeoutMs = Math.max(1000, Number(options.perRouteTimeoutMs) || 35000);
-  const totalBudgetMs = Math.max(perRouteTimeoutMs, Number(options.totalBudgetMs) || 75000);
+  const perRouteTimeoutMs = Math.max(1000, Number(options.perRouteTimeoutMs) || 45000);
+  const totalBudgetMs = Math.max(perRouteTimeoutMs, Number(options.totalBudgetMs) || 95000);
   const startedAt = Date.now();
   const skippedProviders = new Set();
   const ranked = rankRoutesForTask(STORY_ROUTES);
@@ -433,7 +433,7 @@ export async function requestStory(body, signal, onChunk, options = {}) {
       if (failure?.skipProvider && route.provider) {
         skippedProviders.add(route.provider);
         if (failure?.status === 402 || failure?.status === 401 || ['insufficient_credits', 'invalid_api_key', 'upgrade_required'].includes(failure?.code)) {
-          markProviderCooldown(route.provider, 600000);
+          markProviderCooldown(route.provider, 86400000);
         }
       }
       onChunk?.('', '');

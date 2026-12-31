@@ -298,7 +298,11 @@ function resolveDelta({ nextState, events, draft, options, updates, cleanProse }
   }
 
   if (!ctx.choicesApplied && cleanProse) {
-    ctx.nextState = applyEvent(ctx.nextState, events, 'SET_ACTION_CHOICES', fallbackActionChoices(ctx.nextState, cleanProse, ctx.nextState.actionChoices || []));
+    if (scriptedScene) {
+      ctx.nextState = applyEvent(ctx.nextState, events, 'SET_ACTION_CHOICES', fallbackActionChoices(ctx.nextState, cleanProse, ctx.nextState.actionChoices || []));
+    } else {
+      ctx.nextState = applyEvent(ctx.nextState, events, 'SET_ACTION_CHOICES', []);
+    }
   }
 
   if (!draft.skipStateUpdates && !ctx.goldSettledThisTurn && !options.isOpening && !scriptedScene) {

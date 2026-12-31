@@ -1,23 +1,14 @@
-import { getHitDie } from '../../engine/rules/character-systems';
-import { analyzeStoryMomentum } from '../../engine/world/action-choices';
 import { buildChronicleMemory, isNpcVisible } from '../../engine/memory/chronicle-memory';
 import { curseLinesForPrompt } from '../../engine/rules/curses';
 import { itemEffectsForPrompt, itemPromptLabel } from '../../engine/world/item-generator';
 import { ANTI_SLOP_DIRECTIVES, buildSlopFeedback } from './slop-guard';
 import { STATE_DELIMITER } from '../routing/ai-adapters';
-import { getActiveTransformationSummary } from '../../engine/world/transformations';
 import { summarizeZoneChemistry } from '../../engine/rules/zone-chemistry';
-import { getSignatureTraits } from '../../engine/rules/social-duel';
 import { isCalmAction } from '../../engine/core/director';
-import { inferWeaponMastery } from '../../engine/rules/srd52';
-import { summarizeSeasonalArcForPrompt } from '../../engine/core/seasonal-arcs';
 import { buildV3LivePromptLines } from './prompt-context-v3.js';
-import { summarizeOffersForPrompt } from '../../engine/world/society/offers.js';
-import { getLocationAtmosphere } from '../../engine/world/ecology/ecology.js';
-import { evaluateEnvironmentAffordances } from '../../engine/rules/survival.js';
 import { translateRealmContext } from '../../engine/world/realm-lens.js';
-import { evaluateNarrativeCallings } from '../../engine/world/callings.js';
 import { buildReputationPromptBlock } from '../../engine/world/reputation.js';
+import { buildCompactStateSheet } from '../../engine/memory/vector-store.js';
 
 const CLASS_DISCOVERY_LENS = {
   Mage: 'Arcane wards, ley-line drift, rune geometry, and unstable spell residue.',
@@ -174,6 +165,7 @@ Never break character or mention being an AI. Never speak for, act for, or narra
 
     `[RELAXED PACING & NO UNPROVOKED ATTACKS]
 - Let quiet scenes stay quiet. Waking up, resting, eating, bathing, chatting, shopping, and walking around safe places stay calm and unhurried.
+- Scene lock during quiet or intimate beats: stay strictly with the characters currently in the scene. Do NOT interrupt dialogue, rest, or intimate moments with blowing horns, approaching patrols, offscreen NPCs, or unsolicited quest reminders unless the player chooses to leave or calls them in.
 - NEVER ambush, attack, rob, kidnap, curse, or force combat on the player out of nowhere — especially right after waking up, resting, arriving, or during ordinary conversation.
 - Do not shove urgent messengers, suspicious traps, or looming threats into every turn. Match the player's energy and let them set the pace.
 - Only bring in danger or hostility when the player knowingly walks into danger, starts a fight, or accepts a risky job — and always telegraph warning signs first with a clear peaceful exit.`,
@@ -217,167 +209,61 @@ Optional delta keys (emit ONLY when triggered by the scene): "location", "weathe
   ].join('\n\n');
 }
 
-// --- Tier 3 & Tier 4 Volatile Turn State (placed at the END of the prompt / final user turn for KV cache preservation) ---
+// --- Tier 3 & Tier 4 Volatile Turn State (ultra-compact [STATE SHEET] at depth 0 for KV cache & high attention) ---
 export function buildVolatileTurnState(character, state = {}) {
-  const s = character?.stats || {};
   const {
-    sceneType = 'exploration', turn = 0, day = 1,
-    currentLocation = 'Aurelia Crossing',
-    companions = [], timeOfDay = 'morning',
-    weather = 'clear', resources = {}, conditions = [],
-    spellSlots = {}, knownSpells = [],
-    curses = [], attunedItems = [], diceHistory = [], buffs = [], equipment = {}, inventory = [],
-    quests = {}, currencyName = 'gold',
-    proficiencyBonus = 2, skillProficiencies = [], saveProficiencies = [],
-    skillExpertise = [], featList = [],
-    hitDiceCurrent = 1, hitDiceMax = 1, exhaustion = 0,
-    armorClass = 10, armorType = 'none', shield = false, concentrating = null,
-    storyShift = null, combat = null, fate = null, strain = null, slopStats = null,
-    corruption = null, zoneChemistry = null, socialDuel = null, dramaticTraits = null,
-    npcVoices = null, establishedRules = null,
+    sceneType = 'exploration', currentLocation = 'Aurelia Crossing',
+    timeOfDay = 'morning', weather = 'clear',
+    curses = [], attunedItems = [], equipment = {},
+    storyShift = null, combat = null, slopStats = null,
+    zoneChemistry = null, socialDuel = null,
   } = state;
 
-  const currentNode = state.worldGraph?.nodes?.[currentLocation] || null;
-  const momentum = analyzeStoryMomentum(state);
-  const canonMemory = buildChronicleMemory(state, state._actionQuery || '', { compactForTurn: true });
-  const worldState = compressWorldState(state, { compactForTurn: true });
+  const inCombat = sceneType === 'combat' || Boolean(combat?.active);
+  const quietBeat = !inCombat && (sceneType === 'dialogue' || sceneType === 'downtime' || isCalmAction(state._actionQuery));
+  const { text: compactSheet } = buildCompactStateSheet({ ...state, character, currentLocation, timeOfDay, weather }, state._actionQuery || '');
   const magic = itemEffectsForPrompt({ equipment, attunedItems });
   const curseLines = curseLinesForPrompt({ curses });
   const slopNote = buildSlopFeedback(slopStats);
-  const morphSummary = getActiveTransformationSummary(character);
   const chemSummary = summarizeZoneChemistry(zoneChemistry);
-  const sigTraits = getSignatureTraits(dramaticTraits);
-  const grudges = Object.values(state.grudgeRegistry || {})
-    .filter(g => g?.name && isNpcVisible(state, g.name))
-    .slice(-3)
-    .map(g =>
-      `${g.name} (aff:${g.affinity}${g.scars?.length ? `, scars:${g.scars.join('/')}` : ''}${g.counters?.length ? `, counters:${g.counters.join('/')}` : ''})`
-    );
-  const activeVows = (state.vows || []).filter(v => !v.completed).map(v => `${v.title} (${v.progress}/${v.max || 10})`);
   const refusals = Object.values(state.npcRefusals || {})
-    .slice(-4)
-    .map(r => `${r.npc} refused "${r.topic}"${r.requiredLeverage ? ` (requires ${r.requiredLeverage})` : ''}`);
-  const voiceLines = Object.entries(npcVoices || {})
-    .filter(([name, v]) => name && v && isNpcVisible(state, name))
     .slice(-3)
-    .map(([name, v]) => `${name}(${[v.tone, v.mannerisms].filter(Boolean).join(', ')})`);
-  const canonRules = Object.entries(establishedRules || {})
-    .filter(([, rule]) => typeof rule === 'string' && rule.trim())
-    .slice(-3)
-    .map(([k, rule]) => `${k}: ${rule.slice(0, 60)}`);
-  const activeQuests = (quests?.active || []).slice(0, 4).map(q => {
-    const openObj = (q.objectives || []).find(o => !o.done)?.text || '';
-    return openObj ? `${q.title} [${openObj}]` : q.title;
-  });
-  const offersLine = summarizeOffersForPrompt(state.worldOffers);
-  const equippedIds = new Set(Object.values(equipment || {}).filter(Boolean).map(i => i.id).filter(Boolean));
-  const equippedList = Object.entries(equipment || {})
-    .filter(([, it]) => Boolean(it))
-    .map(([slot, it]) => `${slot}: ${itemPromptLabel(it)}`);
-  const packList = (inventory || [])
-    .filter(i => !i?.id || !equippedIds.has(i.id))
-    .slice(0, 14)
-    .map(i => itemPromptLabel(i));
-  const recentRolls = (diceHistory || []).slice(-4).map(r =>
-    `${r.label || r.kind}: ${r.total}${r.dc ? ` vs DC ${r.dc}` : ''}${r.success === true ? ' success' : r.success === false ? ' failure' : ''}`
-  );
-  const mainhandMastery = inferWeaponMastery(equipment?.mainhand);
-  const callings = evaluateNarrativeCallings({ ...state, character, currentLocation });
-  const arcLine = summarizeSeasonalArcForPrompt(state.seasonalArc);
-  const hasSpells = (knownSpells || []).length > 0 || Object.values(spellSlots || {}).some(v => v?.max > 0);
-  const inCombat = sceneType === 'combat' || Boolean(combat?.active);
+    .map(r => `${r.npc} refused "${r.topic}"${r.requiredLeverage ? ` (needs ${r.requiredLeverage})` : ''}`);
 
-  const sections = [];
+  const sections = [compactSheet];
 
-  const volatileScene = [];
-  if (currentNode) {
-    const attitude = currentNode.speciesAttitude ? ` Local species stance: ${currentNode.speciesAttitude}.` : '';
-    volatileScene.push(`Current place (${currentNode.name}${currentNode.subtitle ? ` — ${currentNode.subtitle}` : ''}): ${currentNode.summary}${attitude}${currentNode.regionStyle === 'scifi_arcology' ? ' Lean into sleek sci-fi/magitek atmosphere (chrome towers, neon rails, holo-screens, cyber-clinics).' : ''}`);
-  }
+  const extras = [];
   const realm = translateRealmContext({ ...state, character, currentLocation });
-  if (realm.realmId === 'scifi') {
-    volatileScene.push(`Realm lens (${realm.label}): currency ${realm.currencyName} (${realm.currencyCode}), ${realm.rumorSpeed}, ${realm.institutionTone}${realm.scannerReaction ? `; ${realm.scannerReaction}` : ''}.`);
+  if (realm.realmId === 'scifi') extras.push(`Realm (${realm.label}): ${realm.currencyName}, ${realm.institutionTone}`);
+  if (storyShift) extras.push(`Shift: ${storyShift.text || storyShift.kind}`);
+  if (slopNote) extras.push(slopNote);
+  if (magic.lines.length) extras.push(`Magic: ${magic.lines.join('; ')}`);
+  if (curseLines.length) extras.push(`Curses: ${curseLines.join('; ')}`);
+  if (refusals.length) extras.push(`Standing Refusals: ${refusals.join('; ')}`);
+  const ch = state.flags?.active_channel;
+  if (ch?.name) extras.push(`ACTIVE CHANNEL: ${ch.name} (${ch.ready ? 'READY TO UNLEASH' : `charging, ${ch.turnsLeft || 1}t`})`);
+  if (!quietBeat) {
+    for (const v3Line of buildV3LivePromptLines(state).slice(0, 2)) extras.push(v3Line);
   }
-  const eco = getLocationAtmosphere({ ...state, timeOfDay, weather });
-  const survival = evaluateEnvironmentAffordances({ ...state, character, timeOfDay, resources });
-  const ecoBits = [
-    `light:${eco.lightLevel}`,
-    `crowd:${eco.crowdDensity}`,
-    !eco.shopOpen ? 'shops:closed' : '',
-    survival.needsLight ? 'no torch in darkness' : '',
-    ...survival.formPerks,
-  ].filter(Boolean);
-  if (ecoBits.length) volatileScene.push(`Environment & affordances: ${ecoBits.join(' | ')}`);
-  if (storyShift) {
-    volatileScene.push(`The chronicle has shifted: ${storyShift.text || storyShift.kind}. Carry this change into the next scene without resetting location, inventory, or character.`);
-  }
-  if (slopNote) volatileScene.push(slopNote);
-  for (const v3Line of buildV3LivePromptLines(state)) volatileScene.push(v3Line);
-  if (volatileScene.length > 0) sections.push(`[SCENE ANCHOR]\n- ${volatileScene.join('\n- ')}`);
-
-  if ((momentum.stalled && !isCalmAction(state._actionQuery) && sceneType !== 'downtime') || momentum.forbidden.length > 0) {
-    const mLines = [];
-    if (momentum.stalled && !isCalmAction(state._actionQuery) && sceneType !== 'downtime') {
-      mLines.push(`- PACING NUDGE (${momentum.stagnationTurns} similar turns): Offer one small sensory shift, passing detail, or optional opportunity the player can follow or ignore—never an unprovoked attack, ambush, or forced crisis.`);
-    }
-    if (momentum.forbidden.length > 0) mLines.push(`- FORBIDDEN REPEATS (never repeat or rephrase these): ${momentum.forbidden.join(' | ')}.`);
-    sections.push(`[STORY MOMENTUM]\n${mLines.join('\n')}`);
-  }
+  if (extras.length) sections.push(`[SCENE NOTES]\n- ${extras.join('\n- ')}`);
 
   if (inCombat) {
     const enemiesText = (combat?.enemies || [])
       .filter(e => !e.defeated && e.hp > 0)
-      .map(e => `${e.name} (${e.hp}/${e.maxHp} HP, AC ${e.ac}${e.morale && e.morale !== 'steady' ? `, morale:${e.morale}` : ''}${e.nextIntent ? ` — Next: ${e.nextIntent}` : e.intent ? ` — ${e.intent}` : ''})`)
+      .map(e => `${e.name} (${e.hp}/${e.maxHp} HP, AC ${e.ac}${e.nextIntent ? ` — Next: ${e.nextIntent}` : ''})`)
       .join('; ');
-    const traitLine = combat?.threatTrait
-      ? `Active Threat Trait: "${combat.threatTrait.name}" (Stage ${combat.threatStage || 0}/${combat.threatTrait.stages?.length || 4}) — ${combat.threatTrait.intent}.`
-      : '';
     sections.push(`[OPEN CREATIVE COMBAT]
-- Active foes: ${enemiesText || 'hostile presence in the scene'}${combat?.escalation ? ` | Escalation Die: +${combat.escalation}` : ''}.
-${traitLine}
-${chemSummary ? `- Zone Chemistry: ${chemSummary}` : ''}
-- Keep combat fluid and open—do NOT restrict the player to basic attacks. Reward creative tactics, elemental zone reactions, spells, bargains, or leaning into active hexes/transformations.
-- Emit "enemyDamage" (integer), "threatStage": true, or "combatEnd": true as appropriate.`);
+- Active foes: ${enemiesText || 'hostile presence'}${combat?.escalation ? ` | Escalation +${combat.escalation}` : ''}.${chemSummary ? `\n- Zone Chemistry: ${chemSummary}` : ''}
+- Emit "enemyDamage", "threatStage": true, or "combatEnd": true as appropriate.`);
   }
 
   if (socialDuel?.active) {
     sections.push(`[ACTIVE SOCIAL DUEL]
-- Opponent: ${socialDuel.opponent} (${socialDuel.practice}) | Exchange ${socialDuel.exchange}/${socialDuel.maxExchanges} | Resolve: Hero ${socialDuel.playerResolve}/${socialDuel.playerMaxResolve} vs Rival ${socialDuel.npcResolve}/${socialDuel.npcMaxResolve}.
-- Stakes: Hero seeks "${socialDuel.playerStatement}"; Rival presses "${socialDuel.opponentStatement}".`);
+- Opponent: ${socialDuel.opponent} (${socialDuel.practice}) | Exchange ${socialDuel.exchange}/${socialDuel.maxExchanges} | Resolve: Hero ${socialDuel.playerResolve}/${socialDuel.playerMaxResolve} vs Rival ${socialDuel.npcResolve}/${socialDuel.npcMaxResolve}.`);
   }
-
-  sections.push(`[LIVE CHARACTER STATE]
-- Hero: ${character?.name || 'Wanderer'}${character?.form ? ` | Form: ${character.form}${character.formDescription ? ` (${character.formDescription})` : ''}` : ''}${(character?.formTags || []).length ? ` [${character.formTags.join(', ')}]` : ''}
-- Lv ${state.level || 1} | HP ${character?.hp ?? 10}/${character?.maxHp ?? 10} | AC ${armorClass} (${armorType}${shield ? '+shield' : ''}) | Prof +${proficiencyBonus} | HD ${hitDiceCurrent}/${hitDiceMax} d${getHitDie(character?.class || 'Warrior')}${exhaustion > 0 ? ` | Exh ${exhaustion}` : ''}
-- STR ${s.str || 10} DEX ${s.dex || 10} CON ${s.con || 10} INT ${s.int || 10} WIS ${s.wis || 10} CHA ${s.cha || 10}
-- ${currencyName}: ${resources.gold || 0}, cr: ${state.credits || 0}, rations: ${resources.rations || 0}, torches: ${resources.torches || 0}${fate ? ` | Spark ${fate.spark ?? 1}/3 · Dread ${fate.dread ?? 0}/5` : ''}${strain ? ` | Strain B${strain.body}/M${strain.mind}/H${strain.hex}/S${strain.standing}` : ''}${corruption && (corruption.level > 0 || corruption.churchNotoriety > 0) ? ` | Corruption ${corruption.level}/10 · Church ${corruption.churchNotoriety}/10` : ''}
-- Equipped: ${equippedList.join(', ') || 'none'}${mainhandMastery ? ` | Mastery: ${mainhandMastery.name}` : ''} | Pack: ${packList.join(', ') || 'empty'}
-- Skills: ${(skillProficiencies || []).join(', ') || 'none'}${skillExpertise.length ? ` | Exp: ${skillExpertise.join(', ')}` : ''} | Saves: ${(saveProficiencies || []).join(', ') || 'none'}${featList.length ? ` | Feats: ${featList.join(', ')}` : ''}
-- Day ${day} | Location: ${currentLocation} | Time: ${timeOfDay} | Weather: ${weather} | Turn: ${turn}
-${activeQuests.length ? `- Active Quests: ${activeQuests.join('; ')}` : ''}${offersLine ? `\n- Offers: ${offersLine}` : ''}
-${conditions.length ? `- Conditions: ${conditions.map(c => `${c.name}(${c.duration}t)`).join(', ')}` : ''}
-${companions.length ? `- Companions: ${companions.map(c => `${c.name}${c.species || c.coat ? ` [${[c.species, c.coat].filter(Boolean).join(', ')}]` : ''}(bond:${c.bond || 0})`).join(', ')}` : ''}
-${recentRolls.length ? `- Recent rolls: ${recentRolls.join(' | ')}.` : ''}
-${hasSpells ? `- Spells prepared: ${(knownSpells || []).filter(sp => sp.prepared).map(sp => sp.name).join(', ') || 'none'}${concentrating ? ` | Concentrating: ${concentrating}` : ''}.` : ''}
-${magic.lines.length ? `- Active magic: ${magic.lines.join('; ')}.` : ''}
-${curseLines.length ? `- Active curses: ${curseLines.join('; ')}.` : ''}
-${(buffs || []).length ? `- Buffs: ${buffs.map(b => b.name).join(', ')}.` : ''}
-${morphSummary ? `- Transformation Build (${morphSummary.treeName} Stg ${morphSummary.stage}/${morphSummary.maxStage}): Boon [${morphSummary.boon}] | Flaw [${morphSummary.flaw}]` : ''}
-${sigTraits.length ? `- Signature Traits: ${sigTraits.map(t => `${t.label}(${t.value})`).join(', ')}.` : ''}
-${(state.epiphanies || []).length ? `- Stabilized Traits: ${state.epiphanies.map(e => e.name).join(', ')}.` : ''}
-${callings.length ? `- Narrative Callings: ${callings.map(c => `${c.title} (${c.lens})`).join(' | ')}` : ''}
-${activeVows.length ? `- Sworn Vows: ${activeVows.join('; ')}.` : ''}
-${refusals.length ? `- Standing NPC Refusals (do NOT yield without new leverage): ${refusals.join('; ')}.` : ''}
-${voiceLines.length ? `- NPC Voices (preserve speech cadence): ${voiceLines.join(' | ')}.` : ''}
-${canonRules.length ? `- Established World Canon: ${canonRules.join(' | ')}.` : ''}
-${grudges.length ? `- Rival Grudges: ${grudges.join(' | ')}.` : ''}`);
 
   const repBlock = buildReputationPromptBlock(state);
   if (repBlock) sections.push(repBlock);
-
-  sections.push(`[WORLD STATE]
-${worldState || 'Beginning of the journey.'}${arcLine ? `\n${arcLine}` : ''}
-${canonMemory ? `\n[CANON & MEMORY]\n${canonMemory}` : ''}`);
 
   const toList = (val) => (Array.isArray(val) ? val : typeof val === 'string' ? val.split(',') : [])
     .map(v => String(v || '').trim())
