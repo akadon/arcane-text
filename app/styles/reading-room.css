@@ -123,7 +123,7 @@
   background: none;
   text-wrap: pretty;
   font-family: var(--narrative-font);
-  font-size: 16.5px;
+  font-size: calc(16.5px * var(--chat-zoom, 1));
   line-height: 1.74;
 }
 .app .narrative-entry.action {
@@ -133,7 +133,10 @@
   border-left: 3px solid var(--accent2);
   border-radius: 4px 10px 10px 4px;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--chat-zoom, 1));
+}
+.app .mmo-chat-pane .narrative-entry.system {
+  font-size: calc(12px * var(--chat-zoom, 1));
 }
 .app .narrative-dialogue { color: var(--accent); }
 
@@ -238,9 +241,34 @@ details.story-gains > summary strong { color: var(--gold); }
   background: var(--illuminated);
 }
 
+.app .chat-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  overflow: hidden;
+}
+.app .chat-zoom-group button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 7px;
+  min-height: 30px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.app .chat-zoom-group button:disabled { opacity: 0.4; cursor: default; }
+.app .chat-zoom-group .chat-zoom-pct {
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  min-width: 44px;
+  text-align: center;
+}
+
 @media (min-width: 1121px) {
-  .app .mmo-grid.with-map { grid-template-columns: clamp(232px, 18vw, 290px) minmax(0, 1fr) clamp(315px, 26vw, 480px); }
-  .app .mmo-chat-pane .narrative-display { padding-inline: clamp(22px, 3.2vw, 68px); }
+  .app .mmo-grid.with-map { grid-template-columns: clamp(224px, 16vw, 268px) minmax(0, 1fr) clamp(280px, 21vw, 390px); }
+  .app .mmo-chat-pane .narrative-display { padding-inline: clamp(16px, 2vw, 36px); }
 }
 @media (max-width: 760px) {
   .app .mmo-grid { padding: 0; gap: 0; }

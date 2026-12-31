@@ -1,6 +1,16 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useGame } from '../state/GameContext.jsx';
 import HoverInfoCard from './HoverInfoCard.jsx';
+
+const CHAT_ZOOM_KEY = 'at_chat_zoom';
+
+function loadChatZoom() {
+  try {
+    const val = Number(localStorage.getItem(CHAT_ZOOM_KEY));
+    if (Number.isFinite(val) && val >= 80 && val <= 160) return Math.round(val / 10) * 10;
+  } catch { /* ignore */ }
+  return 100;
+}
 
 export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle, onPaint, onJournal }) {
   const { state, dispatch } = useGame();
@@ -9,6 +19,12 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
   const [draftTags, setDraftTags] = useState('');
   const [draftMode, setDraftMode] = useState('');
   const [hoverInfo, setHoverInfo] = useState(null);
+  const [chatZoom, setChatZoom] = useState(loadChatZoom);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--chat-zoom', String(chatZoom / 100));
+    try { localStorage.setItem(CHAT_ZOOM_KEY, String(chatZoom)); } catch { /* ignore */ }
+  }, [chatZoom]);
 
   const place = state.currentLocation || 'Aurelia Crossing';
   const hub = state.locationEnvironment === 'scifi' || /helios/i.test(place)
@@ -102,6 +118,35 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
             Switch to AI
           </button>
         )}
+        <div className="chat-zoom-group" role="group" aria-label="Chat text zoom">
+          <button
+            type="button"
+            disabled={chatZoom <= 80}
+            onClick={() => setChatZoom(z => Math.max(80, z - 10))}
+            aria-label="Zoom out chat"
+            title="Smaller chat text"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="chat-zoom-pct"
+            onClick={() => setChatZoom(100)}
+            aria-label={`Chat zoom ${chatZoom}%, click to reset`}
+            {...hoverTip('Chat Zoom', 'Adjust reading text size in the story chat. Click the percentage to reset to 100%.', `${chatZoom}%`)}
+          >
+            {chatZoom}%
+          </button>
+          <button
+            type="button"
+            disabled={chatZoom >= 160}
+            onClick={() => setChatZoom(z => Math.min(160, z + 10))}
+            aria-label="Zoom in chat"
+            title="Larger chat text"
+          >
+            +
+          </button>
+        </div>
         <button className="desk-only" aria-pressed={layout === 'focus'}
           onClick={() => setLayout(layout === 'focus' ? 'auto' : 'focus')}>{layout === 'focus' ? 'Exit focus' : 'Focus'}</button>
         <button className="desk-only" aria-pressed={showMap}

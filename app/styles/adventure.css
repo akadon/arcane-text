@@ -41,12 +41,12 @@ button:focus-visible, .app :is(input,summary,[tabindex]):focus-visible {
   --gutter: clamp(18px, 2.25vw, 42px);
   width: 100%; margin-inline: auto; padding: 14px; gap: 14px;
   background: radial-gradient(ellipse at 18% 0, var(--veil), transparent 60%), var(--bg);
-  grid-template-columns: clamp(235px, 18vw, 310px) minmax(0, 1fr) clamp(340px, 28vw, 540px);
+  grid-template-columns: clamp(224px, 16vw, 268px) minmax(0, 1fr) clamp(280px, 21vw, 390px);
   grid-template-rows: minmax(0, 1fr);
 }
 .app .book-layout, .app .focus-layout {
-  max-width: 1280px;
-  grid-template-columns: clamp(240px, 22vw, 300px) minmax(0, 1fr);
+  max-width: 1560px;
+  grid-template-columns: clamp(224px, 18vw, 276px) minmax(0, 1fr);
 }
 .mobile-nav { display: none; }
 .app .mmo-grid :is(.mmo-sidebar,.mmo-chat-pane,.mmo-map-pane) { background: var(--bg2); border-radius: 14px; box-shadow: none; }
