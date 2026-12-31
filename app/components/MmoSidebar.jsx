@@ -287,7 +287,7 @@ export default function MmoSidebar({ openPanel, artStatus = null, onCancelArt = 
         {showCredits && <span title="Helios-9 Credits"><em aria-hidden="true">💠</em> Credits <b>{state.credits || 0}</b></span>}
       </div>
 
-      <details className="preference-fold hero-tools">
+      <details className="preference-fold hero-tools" open>
         <summary>Character &amp; gear</summary>
         <div className="mmo-action-grid four-col">
           {actions.map(action => (
