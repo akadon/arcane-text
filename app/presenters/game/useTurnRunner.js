@@ -16,7 +16,7 @@ function useTurnRunner({
   setRollDetails, setTurnNotice, streamRef, activeDraftRef, turnGenerationRef,
   saveGenerationRef, inFlightRef, stateRef, images,
 }) {
-  const lastPaintedTurnRef = useRef(-1);
+  const lastPaintedKeyRef = useRef('');
   const checkAchievement = useCallback((id) => {
     const ach = ACHIEVEMENTS[id];
     if (ach) {
@@ -89,11 +89,13 @@ function useTurnRunner({
         && branchId === (stateRef.current?.activeBranchId || 'main')
       );
       const turnNumber = result.committedState.turn || 0;
+      const paintKey = `${turnNumber}:${generation}`;
       const paintWithMeta = (art) => {
         if (!isStillCurrent()) return;
-        // Strict 1-render-per-turn dedupe so a turn never overwrites its own good art
-        if (lastPaintedTurnRef.current === turnNumber) return;
-        lastPaintedTurnRef.current = turnNumber;
+        // Strict 1-render-per-(turn, generation) dedupe so a turn never overwrites itself,
+        // while Undo/Regenerate (which bumps generation) always paints cleanly.
+        if (lastPaintedKeyRef.current === paintKey) return;
+        lastPaintedKeyRef.current = paintKey;
         const imageTags = art?.imageTags || result.imageTags;
         const imageMode = art?.imageMode || result.imageMode;
         const imageNegTags = art?.imageNegTags ?? result.imageNegTags;

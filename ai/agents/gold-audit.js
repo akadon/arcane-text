@@ -37,7 +37,7 @@ export async function scanChatForMissedGold(state, signal = null) {
         content: `Current purse: ${currentGold} gp.\nRecent log:\n${transcript}`,
       },
     ],
-  }, signal);
+  }, signal, null, { logKind: 'audit' });
 
   const match = String(raw || '').match(/\{[\s\S]*\}/);
   if (!match) return { ok: false, entries: [], netDelta: 0, latestTurn: currentTurn, summary: 'Could not parse AI gold scan.' };

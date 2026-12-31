@@ -35,7 +35,7 @@ export async function generateSceneChoicesOnly(state, prose = '', signal = null)
         content: `Location: ${state?.currentLocation || 'Aurelia Crossing'} | Form: ${state?.character?.form || 'Baseline'}\nLatest scene:\n${String(prose || '').slice(0, 1400)}`,
       },
     ],
-  }, signal).catch(() => null);
+  }, signal, null, { logKind: 'choices' }).catch(() => null);
 
   const parsed = parseJsonBlock(raw);
   const list = Array.isArray(parsed?.choices) ? parsed.choices : [];
@@ -103,7 +103,7 @@ Rules:
         content: `${sheet}\n\n${isEdit ? '[PLAYER EDITED THIS SCENE — TREAT AS AUTHORITATIVE CANON]\n' : ''}Player action: ${String(command || '').slice(0, 420)}\n\nNarrator prose:\n${cleanProse.slice(0, 2200)}`,
       },
     ],
-  }, signal).catch(() => null);
+  }, signal, null, { logKind: 'scribe' }).catch(() => null);
 
   const parsed = parseJsonBlock(raw) || {};
   let choices = Array.isArray(parsed.choices)
@@ -169,11 +169,19 @@ export function applyScribeOutput(state, scribeRes, dispatch, { applyChoices = t
     }
   }
 
-  // XP (+ auto level-up)
+  // XP (+ auto level-up notification)
   const xpGain = Math.max(0, Math.min(200, Math.trunc(Number(kv.xpGain) || 0)));
   if (xpGain > 0) {
+    const prevLvl = state.level || 1;
+    const prevXp = state.xp || 0;
     dispatch('ADD_XP', xpGain);
     deltas.push(`+${xpGain} XP`);
+    if (prevXp + xpGain >= prevLvl * 100) {
+      const nextLvl = prevLvl + 1;
+      dispatch('ADD_SYSTEM', { text: `🎉 Level Up! You reached Level ${nextLvl}!` });
+      dispatch('SET_TOAST', `🎉 Level Up! Level ${nextLvl}`);
+      setTimeout(() => dispatch('SET_TOAST', null), 3400);
+    }
   }
 
   // Location / Map move
@@ -329,7 +337,7 @@ export async function backfillMemoryFromHistory(state, dispatch, onStatus = null
         content: `Hero: ${state.character?.name || 'Wanderer'} (${state.character?.form || state.character?.race || 'Human'})\nQuests: ${(state.quests?.active || []).map(q => q.title).join('; ') || 'none'}\nLog:\n${sample}`,
       },
     ],
-  }).catch(() => null);
+  }, null, null, { logKind: 'backfill' }).catch(() => null);
 
   const parsed = parseJsonBlock(raw);
   if (!parsed) return { ok: false, count: 0 };

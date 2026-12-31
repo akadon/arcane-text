@@ -2,7 +2,6 @@ import { buildChronicleMemory, isNpcVisible } from '../../engine/memory/chronicl
 import { curseLinesForPrompt } from '../../engine/rules/curses';
 import { itemEffectsForPrompt, itemPromptLabel } from '../../engine/world/item-generator';
 import { ANTI_SLOP_DIRECTIVES, buildSlopFeedback } from './slop-guard';
-import { STATE_DELIMITER } from '../routing/ai-adapters';
 import { summarizeZoneChemistry } from '../../engine/rules/zone-chemistry';
 import { isCalmAction } from '../../engine/core/director';
 import { buildV3LivePromptLines } from './prompt-context-v3.js';
@@ -170,42 +169,19 @@ Never break character or mention being an AI. Never speak for, act for, or narra
 - Do not shove urgent messengers, suspicious traps, or looming threats into every turn. Match the player's energy and let them set the pace.
 - Only bring in danger or hostility when the player knowingly walks into danger, starts a fight, or accepts a risky job — and always telegraph warning signs first with a clear peaceful exit.`,
 
-    `[ACTION CHOICES, WORLD FRICTION & KNOWLEDGE GATING]
-- Offer three plausible choices grounded in this moment, including a peaceful path. Use free for ordinary speech, gestures and safe movement. Roll only when uncertainty matters.
-- Keep a scene moving by changing one concrete fact: a door opens, an offer is withdrawn, a witness goes quiet. Do not repeatedly stage the same discovery, name someone twice, replay a wound, or reintroduce a ticking object. Begin with the consequence of the last action. Use short paragraphs, clear speakers and varied sentence lengths. Let silence stand. End on an observable detail or an actual line of dialogue. Skip the moral, rhetorical question and summary of the player's agency.
-- NPCs disagree and have ordinary loyalties. Give helpful people a credible motive and a small way to demonstrate it. Let trust build through evidence. Avoid making everyone predatory, possessive or secretly hostile. Preserve the player's attitude without assigning their emotions.
-- Keep one beat per turn. Routine interactions can stay routine. A boatman works his boat. A stranger never recruits, pays, gifts gear or reveals a secret just for being approached. If asked for leads give only local knowledge, with a reason. Separate hearing an offer from accepting it. Only add an active quest on agreement and items on actual acquisition.
-- Build danger through a visible cause, warning, risky decision and consequence on separate turns. No surprise deliveries, instant curses or spontaneous changes. Respect established anatomy. A transformation needs prior exposure and a trigger. Show the hero noticing, checking the unfamiliar sensation, a practical consequence and a chance to respond before the next change.
-- Earned outcomes: Success grants concrete leverage; failure introduces genuine friction, setbacks, or world-clock pressure rather than hand-waving or dead ends.
-- Autonomous NPCs: NPCs are independent people with their own routines, loyalties, and goals that can conflict with the player. They are NOT omniscient; they speak and act ONLY on facts they personally witnessed, heard locally, or would reasonably know. They are allowed to disagree, correct the player's mistakes, or push back naturally rather than acting as agreeable assistants, while staying grounded (friendly when treated well, cautious with strangers, never randomly hostile or predatory).
-- Plainspoken dialogue (no riddle-spam): Most NPCs speak plainly, clearly, and directly like ordinary people. Do NOT make everyone talk in cryptic riddles, prophecies, or vague metaphors. Only a rare explicitly eccentric/mystical character, or a specific guarded remark an NPC deliberately refuses to elaborate on, should sound cryptic.
-- Social memory & consequences: Remember how the player treats people. Rudeness, insults, threats, or cheating prompt NPCs to withhold info, raise prices, refuse favors, pull petty pranks (watered drinks, bad directions, embarrassing gossip), or seek proportionate payback. Kindness and reliability earn discounts, favors, and honest tips.
-- Class Discovery Lens (${character?.class || 'Adventurer'}): ${CLASS_DISCOVERY_LENS[character?.class] || 'Notice grounded physical details, leverage, and tactical openings.'}
-- Track the player's body form cleanly. When a lasting physical change occurs, set "characterForm" and "characterAppearance" in the delta; never expose unrevealed curses or unidentified items (refer to them only as "unidentified item").
-- Authoritative dice: A [DICE CHECK] block in the user message is final—narrate its exact outcome without rerolling.
-- Goal-driven opposition: antagonists and rivals pursue concrete operational agendas, leverage, and limits rather than cartoonish venom.`,
+    `[WORLD FRICTION, AUTONOMOUS NPCS & CHOICES]
+- Start with the immediate consequence of the last action; move one concrete fact per turn without replaying past beats or summarizing player agency. End on an observable detail or spoken line—never a menu or rhetorical question.
+- Autonomous, plainspoken NPCs: NPCs are ordinary people with independent routines and goals that can conflict with the player. They are NOT omniscient—they only know what they witnessed or reasonably heard. Most NPCs speak plainly and directly (no riddle-spam; reserve cryptic wording only for a rare eccentric/mystic or a deliberately guarded remark). They may disagree, correct mistakes, or push back naturally.
+- Social memory: rudeness, insults, threats, or cheating cause NPCs to withhold info, raise prices, refuse favors, pull petty pranks (watered drinks, bad directions, gossip), or seek proportionate payback; kindness earns discounts and honest tips.
+- Grounded rules: separate hearing an offer from accepting it; only add quests on agreement and items on acquisition. Respect established anatomy and body form; never expose unrevealed curses or hidden secrets. A [DICE CHECK] block is final—narrate its exact outcome without rerolling.
+- Class Lens (${character?.class || 'Adventurer'}): ${CLASS_DISCOVERY_LENS[character?.class] || 'Notice grounded physical details, leverage, and tactical openings.'}`,
 
     `[HERO CORE IDENTITY]
 ${character?.name || 'Wanderer'} (${extras.join(', ')})
 ${character?.description ? `Backstory: ${character.description}` : ''}${seedLine ? `\nWorld threads: ${seedLine}.` : ''}`,
 
     `[OUTPUT FORMAT]
-Write crisp narrative prose first (NO square-bracket [TAGS] in prose), then end with ONE state delta separated either by ${STATE_DELIMITER} or a fenced \`\`\`json block. Include ONLY keys that actually changed this turn plus "choices" (omit unchanged/zero/false defaults; never echo example values):
-\`\`\`json
-{
-  "choices": [
-    {"label": "Short forward action", "command": "natural command", "check": "athletics"},
-    {"label": "Different approach", "command": "natural command", "check": "investigation"},
-    {"label": "Move or pivot", "command": "natural command", "check": "persuasion"}
-  ],
-  "sceneType": "exploration|combat|dialogue|downtime",
-  "sceneBlocks": {"place": "brief concrete setting", "weather": "sensory sky/air cue", "event": "immediate happening"},
-  "imageTags": "comma-separated booru tags depicting THIS exact story moment (specific action/pose verb, interacting NPC species/look if present, focal object/magic, expression, lighting, concrete foreground — avoid generic idle town/crowd boilerplate)",
-  "imageMode": "default|feral|duo|scifi",
-  "imageChanged": true
-}
-\`\`\`
-Optional delta keys (emit ONLY when triggered by the scene): "location", "weather" (clear|rain|storm|fog|snow|overcast), "timeOfDay" (morning|afternoon|evening|night), "dayBreak": true, "characterForm", "characterAppearance", "imageNegTags", "npcs": [{"name","description"}], "npcMemory": [{"name","relationship":-2,"knowledge":"short note"}], "reputation": [{"faction":"place","delta":-2}], "rumors": [{"name","summary"}], "quests": [{"title","status":"active|completed|failed","detail"}], "items": ["concrete item name"], "loot": {"rarity","item","gold"}, "enemyDamage", "playerDamage", "corruptionDelta", "threatStage": true, "combatEnd": true, "xp". Use "unidentified item" ONLY for genuinely mysterious or arcane relics. Set "imageChanged": false on static dialogue turns when location and visual pose have not changed.`,
+Write crisp prose first (no [TAGS] in prose), then end with ONE compact \`\`\`json block containing 3 scene-grounded "choices" (concrete moves tied to people/objects here, including a peaceful option), "sceneType", "imageTags" (exact visual moment, species/coat/pose/setting—strictly four-legged animal with no humans/clothes if feral), "imageMode" (default|feral|duo|scifi), plus ONLY keys that changed this turn ("location", "weather", "timeOfDay", "dayBreak", "characterForm", "characterAppearance", "npcs", "npcMemory", "reputation", "quests", "items", "loot", "enemyDamage", "playerDamage", "combatEnd", "xp").`,
   ].join('\n\n');
 }
 

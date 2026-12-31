@@ -51,7 +51,7 @@ export async function scanChatForQuests(state, signal = null) {
         content: `Active quests: ${activeTitles.join('; ') || 'none'}\nCompleted quests: ${doneTitles.join('; ') || 'none'}\nRecent log:\n${transcript}`,
       },
     ],
-  }, signal);
+  }, signal, null, { logKind: 'audit' });
 
   const parsed = parseJsonObject(raw);
   if (!parsed) return { ok: false, added: [], completed: [], failed: [], latestTurn: currentTurn, summary: 'Could not parse AI quest sync.' };
@@ -118,7 +118,7 @@ export async function scanChatForInventory(state, signal = null) {
         content: `Owned gear: ${owned.join(', ') || 'empty'}\nRecent log:\n${transcript}`,
       },
     ],
-  }, signal);
+  }, signal, null, { logKind: 'audit' });
 
   const parsed = parseJsonObject(raw);
   if (!parsed) return { ok: false, added: [], removed: [], latestTurn: currentTurn, summary: 'Could not parse AI pack sync.' };
@@ -186,7 +186,7 @@ export async function scanChatForCharacterInfo(state, signal = null) {
         content: `Hero: ${c.name || 'Wanderer'} (${c.race || 'Human'} ${c.class || 'Adventurer'}) | Form: ${c.form || 'Baseline'}\nCurrent bio/appearance: ${c.description || 'none'}\nActive conditions: ${activeConds.join(', ') || 'none'}\nRecent log:\n${transcript}`,
       },
     ],
-  }, signal);
+  }, signal, null, { logKind: 'audit' });
 
   const parsed = parseJsonObject(raw);
   if (!parsed) {

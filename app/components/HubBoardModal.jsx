@@ -5,7 +5,7 @@ import { creditsToGold, quoteRiftExchange } from '../../engine/world/salvage-for
 import { runContractBoardCurator } from '../../ai/agents/index';
 import { readCharacterCardPng, cardToSimAdventurer } from '../../media/saves/card-interop.js';
 
-export default function HubBoardModal({ onClose, onSelectContract }) {
+export default function HubBoardModal({ onClose }) {
   const { state, dispatch } = useGame();
   const [aiContracts, setAiContracts] = useState([]);
   const [refreshingBoard, setRefreshingBoard] = useState(false);

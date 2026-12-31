@@ -244,7 +244,7 @@ export function buildTurnPrompt(state, action, { check, spellCast, directorEvent
     state.combatStyle === 'story' ? 'Chill, player-led pacing: never force an unprovoked attack, ambush, or sudden crisis. Let waking up, resting, talking, and exploring stay calm unless the player actively chooses danger.' : '',
     isCalmAction(action) ? '[CALM BEAT] The player is taking a quiet, non-hostile moment (waking up, resting, chatting, or taking things easy). Keep the scene relaxed and grounded—NO sudden attacks, ambushes, burglars, threats, or forced crises.' : '',
     openingEchoes.length ? `Change the opening and image from these recent beats: ${openingEchoes.join(' / ')}.` : '',
-    /^\s*[([]/.test(action) ? 'The parenthetical is direction from the player, not spoken dialogue. Apply it through behavior. Do not quote it back or make NPCs know it.' : '',
+    /\[[^\]\n]{3,220}\]|\([^)\n]{5,220}\)/.test(action) ? 'Any bracketed [...] or parenthetical (...) text in the player action is private out-of-character direction for the GM, NOT spoken dialogue. Obey it silently through the scene without quoting it back or letting NPCs hear it.' : '',
   ].filter(Boolean).join('\n');
 
   const userContent = `${volatileLedger}
@@ -334,6 +334,7 @@ export async function readNarration(response, onChunk, { chunkStallMs = 25000 } 
 }
 
 export async function requestStory(body, signal, onChunk, options = {}) {
+  const logKind = options.logKind || 'narrator';
   const perRouteTimeoutMs = Math.max(1000, Number(options.perRouteTimeoutMs) || 45000);
   const totalBudgetMs = Math.max(perRouteTimeoutMs, Number(options.totalBudgetMs) || 95000);
   const startedAt = Date.now();
@@ -373,9 +374,9 @@ export async function requestStory(body, signal, onChunk, options = {}) {
       const elapsed = Date.now() - attemptStart;
       recordRouteAttempt({ provider: route.provider, model: route.model, durationMs: elapsed, outcome: 'ok' });
       recordModelOutcome({ model: route.model, provider: route.provider, ok: true, jsonValid: true, durationMs: elapsed });
-      recordReply('story', usage);
+      if (logKind === 'narrator') recordReply('story', usage);
       logTelemetry('prompts', {
-        kind: 'narrator',
+        kind: logKind,
         provider: route.provider,
         model: route.model,
         durationMs: elapsed,

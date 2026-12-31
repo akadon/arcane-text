@@ -8,6 +8,24 @@ import { VorplePopover } from './VorplePopover.jsx';
 import { listLegalAffordances } from '../../engine/core/affordance-graph.js';
 import { runMemoryScribe, applyScribeOutput } from '../../ai/agents/memory-scribe.js';
 
+function CrossfadeSceneImage({ src, alt }) {
+  const [layers, setLayers] = useState({ base: src, top: src, fadeIn: true });
+  if (src && src !== layers.top) {
+    setLayers({ base: layers.top || src, top: src, fadeIn: false });
+  }
+  useEffect(() => {
+    if (layers.fadeIn) return undefined;
+    const raf = requestAnimationFrame(() => setLayers(prev => ({ ...prev, fadeIn: true })));
+    return () => cancelAnimationFrame(raf);
+  }, [layers.fadeIn, layers.top]);
+  return (
+    <>
+      {layers.base && <img src={layers.base} alt="" aria-hidden="true" style={{ opacity: 1 }} />}
+      {layers.top && <img src={layers.top} alt={alt} style={{ opacity: layers.fadeIn ? 1 : 0 }} />}
+    </>
+  );
+}
+
 export default function NarrativeDisplay({
   onRegenerateAction,
   onEditAction,
@@ -224,7 +242,7 @@ export default function NarrativeDisplay({
                 onClick={() => dispatch('SET_MODAL', 'gallery')}
                 title="Open scene art gallery"
               >
-                <img src={latestSceneSrc} alt={latestScene.description || 'Scene illustration'} />
+                <CrossfadeSceneImage src={latestSceneSrc} alt={latestScene.description || 'Scene illustration'} />
                 <span className="narrative-scene-caption">
                   <strong>{latestScene.location || 'Current Scene'}</strong>
                   <small>Turn {latestScene.turn || '?'} · View art gallery ({state.sceneIllustrations.length})</small>

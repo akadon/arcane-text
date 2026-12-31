@@ -77,6 +77,7 @@ function restore(data, stories) {
     pendingDefenses: migrated.pendingDefenses || [],
     worldOffers: Array.isArray(migrated.worldOffers) ? migrated.worldOffers : [],
     pinnedClues: Array.isArray(migrated.pinnedClues) ? migrated.pinnedClues : [],
+    memoryBank: migrated.memoryBank || null,
     npcPersonalities: migrated.npcPersonalities || {},
     memoryRadarMuted: Array.isArray(migrated.memoryRadarMuted) ? migrated.memoryRadarMuted : [],
     gearLoad: migrated.gearLoad || 'normal',

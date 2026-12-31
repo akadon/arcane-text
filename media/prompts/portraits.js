@@ -29,7 +29,7 @@ export function characterPortraitSignature(character = {}, bodyAnatomy = null, l
 
 const PARTIAL_STAGE1_RE = /\b(fox[- ]eared|cat[- ]eared|wolf[- ]eared|lynx[- ]eared|wolf[- ]marked|fey[- ]touched|circuit[- ]veined|gill[- ]marked|scale[- ]kissed)\b/i;
 
-const HUMANOID_WEAR_RE = /\b(cloak|hood|hooded|tunic|armor|boots|robe|gloves|belt|pants|shirt|attire|outfit|skirt|scarf|pauldron|helmet|vest|cape|trousers|dress|hair|build|frame)\b/i;
+const HUMANOID_WEAR_RE = /\b(cloak|hood|hooded|tunic|armor|boots|robe|gloves|belt|pants|shirt|attire|outfit|skirt|scarf|pauldron|helmet|vest|cape|trousers|dress|hair|build|frame|sigil|clasp|ornate|silhouette|confident|gaze|warrior|adventurer|ranger|rogue|mage|cleric|warlock|human|humanoid|anthro|biped|upright)\b/i;
 
 const CLASS_PORTRAIT_BACKDROPS = {
   mage: 'soft arcane lantern embers, vaulted stone guild library background',
@@ -42,7 +42,7 @@ const CLASS_PORTRAIT_BACKDROPS = {
 
 export function extractFeralColorCues(identityAnchor = '') {
   return String(identityAnchor || '')
-    .split(',')
+    .split(/[,.;]+/)
     .map(part => part.trim())
     .filter(part => part && !HUMANOID_WEAR_RE.test(part))
     .join(', ')
