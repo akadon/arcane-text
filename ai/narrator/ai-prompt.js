@@ -155,7 +155,7 @@ export function buildFrozenSystemPrefix(story, character, state = {}) {
   return [
     `[ROLE]
 ${story?.startPrompt || 'You are the Game Master for an open-world, random-chance fantasy & magitek sandbox RPG.'}
-Never break character or mention being an AI. Show involuntary physical reactions and immediate perceptions in second person. Leave choices, opinions and speech to the player.`,
+Never break character or mention being an AI. Never speak for, act for, or narrate the thoughts or decisions of the player character. Show only immediate sensory perceptions and involuntary physical reflexes in second person, leaving all choices, opinions, and speech strictly to the player.`,
 
     `[ADULT CONTENT — 18+ UNCENSORED FURRY D&D CAMPAIGN]
 - This is an adults-only (18+) uncensored anthropomorphic & fantasy D&D campaign. All characters are consenting adults.
@@ -184,7 +184,7 @@ Never break character or mention being an AI. Show involuntary physical reaction
 - Keep one beat per turn. Routine interactions can stay routine. A boatman works his boat. A stranger never recruits, pays, gifts gear or reveals a secret just for being approached. If asked for leads give only local knowledge, with a reason. Separate hearing an offer from accepting it. Only add an active quest on agreement and items on actual acquisition.
 - Build danger through a visible cause, warning, risky decision and consequence on separate turns. No surprise deliveries, instant curses or spontaneous changes. Respect established anatomy. A transformation needs prior exposure and a trigger. Show the hero noticing, checking the unfamiliar sensation, a practical consequence and a chance to respond before the next change.
 - Earned outcomes: Success grants concrete leverage; failure introduces genuine friction, setbacks, or world-clock pressure rather than hand-waving or dead ends.
-- Grounded NPCs: NPCs are ordinary people with their own routines and loyalties—friendly when treated well, cautious with strangers, never randomly hostile or predatory. They speak and act ONLY on facts they personally witnessed, heard locally, or would reasonably know.
+- Autonomous NPCs: NPCs are independent people with their own routines, loyalties, and goals that can conflict with the player. They are NOT omniscient; they speak and act ONLY on facts they personally witnessed, heard locally, or would reasonably know. They are allowed to disagree, correct the player's mistakes, or push back naturally rather than acting as agreeable assistants, while staying grounded (friendly when treated well, cautious with strangers, never randomly hostile or predatory).
 - Class Discovery Lens (${character?.class || 'Adventurer'}): ${CLASS_DISCOVERY_LENS[character?.class] || 'Notice grounded physical details, leverage, and tactical openings.'}
 - Track the player's body form cleanly. When a lasting physical change occurs, set "characterForm" and "characterAppearance" in the delta; never expose unrevealed curses or unidentified items (refer to them only as "unidentified item").
 - Authoritative dice: A [DICE CHECK] block in the user message is final—narrate its exact outcome without rerolling.
@@ -372,6 +372,18 @@ ${grudges.length ? `- Rival Grudges: ${grudges.join(' | ')}.` : ''}`);
   sections.push(`[WORLD STATE]
 ${worldState || 'Beginning of the journey.'}${arcLine ? `\n${arcLine}` : ''}
 ${canonMemory ? `\n[CANON & MEMORY]\n${canonMemory}` : ''}`);
+
+  const toList = (val) => (Array.isArray(val) ? val : typeof val === 'string' ? val.split(',') : [])
+    .map(v => String(v || '').trim())
+    .filter(Boolean);
+  const linesVeils = toList(state.sessionZero?.linesVeils);
+  const forbiddenTropes = toList(state.sessionZero?.forbiddenTropes);
+  if (linesVeils.length || forbiddenTropes.length) {
+    const boundaryLines = [];
+    if (linesVeils.length) boundaryLines.push(`- Topics to avoid: ${linesVeils.join(', ')}`);
+    if (forbiddenTropes.length) boundaryLines.push(`- Strictly forbidden tropes & behaviors: ${forbiddenTropes.join(', ')}`);
+    sections.push(`[FORBIDDEN TROPES & BOUNDARIES — EXCLUDE STRICTLY]\n${boundaryLines.join('\n')}`);
+  }
 
   return sections.join('\n\n');
 }

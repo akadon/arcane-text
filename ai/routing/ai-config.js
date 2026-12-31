@@ -47,6 +47,7 @@ export const SAMPLING_PRESETS = {
   focused: { id: 'focused', label: 'Focused', tempOffset: -0.08, top_p: 0.88, frequency_penalty: 0.14, presence_penalty: 0.06, desc: 'Tighter rules/JSON adherence and grounded prose.' },
   balanced: { id: 'balanced', label: 'Balanced', tempOffset: 0, top_p: 0.92, frequency_penalty: 0.18, presence_penalty: 0.1, desc: 'Scene-adaptive temperature with anti-repetition sampling.' },
   creative: { id: 'creative', label: 'Expressive', tempOffset: 0.08, top_p: 0.95, frequency_penalty: 0.24, presence_penalty: 0.16, desc: 'More vivid character voice, twists, and sensory flair.' },
+  glm_natural: { id: 'glm_natural', label: 'Natural (GLM)', tempOffset: 0.06, top_p: 0.95, frequency_penalty: 0, presence_penalty: 0, desc: 'Zero repetition penalties (top_p 0.95) for natural GLM 5.x / DeepSeek prose.' },
 };
 
 export function getNarratorPrefs() {

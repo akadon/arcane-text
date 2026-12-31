@@ -239,7 +239,7 @@ export const AGENT_SPECS = {
     id: 'chronicler', phase: 'post', group: 'world',
     label: 'Background Chronicler', shortLabel: 'Chronicler',
     desc: 'Periodically distills open threads and NPC arcs into safe chronicle memory.',
-    maxTokens: 260, temperature: 0.25, timeoutMs: 7500,
+    maxTokens: 640, temperature: 0.25, timeoutMs: 10000,
   },
   lore_oracle: {
     id: 'lore_oracle', phase: 'interactive', group: 'interactive',

@@ -29,6 +29,7 @@ export function applySessionZero(state = {}, answers = {}) {
       crunch,
       storyteller,
       linesVeils: Array.isArray(answers.linesVeils) ? answers.linesVeils : [],
+      forbiddenTropes: Array.isArray(answers.forbiddenTropes) ? answers.forbiddenTropes : [],
       mode,
     },
     ...(mode === 'timeloop' ? { timeLoop: { active: true, loopCount: 1, dayAnchor: state.day || 1, retainedKnowledge: [] } } : {}),

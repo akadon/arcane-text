@@ -187,11 +187,11 @@ export async function runChroniclerAgent(state, opts = {}) {
   const messages = [
     {
       role: 'system',
-      content: 'You are a Background Chronicler for a text RPG. Distill the current story arc, unresolved threads, and NPC relationships strictly from visible facts. Return ONLY JSON: {"recap":"2-3 crisp sentences","openThreads":["short thread"],"npcSummary":"short summary"}. Never invent facts or reveal hidden curses.',
+      content: 'You are a Background Chronicler for a text RPG. Distill visible facts into a neutral, tone-free data-point summary (no melodrama or literary prose). Return ONLY JSON: {"recap":"[BEGINNING] 1 short sentence preserving the original premise.\\n[EVENTS] - concise chronological factual bullets of key actions/outcomes\\n[IMPORTANT STRINGS] - unresolved threads, established setting rules, key items/debts","openThreads":["short thread"],"npcSummary":"short factual summary"}. Never invent facts or reveal hidden curses.',
     },
     {
       role: 'user',
-      content: `Day ${state.day || 1} | Location: ${state.currentLocation || 'Aurelia Crossing'}\nPrevious recap: ${String(state.sessionRecap || '').slice(0, 260)}\nVisible NPCs: ${visibleNpcs || 'none'}\nRecent scenes:\n${recentNarrations}`,
+      content: `Day ${state.day || 1} | Location: ${state.currentLocation || 'Aurelia Crossing'}\nPrevious recap: ${String(state.sessionRecap || '').slice(0, 450)}\nVisible NPCs: ${visibleNpcs || 'none'}\nRecent scenes:\n${recentNarrations}`,
     },
   ];
 
@@ -199,7 +199,7 @@ export async function runChroniclerAgent(state, opts = {}) {
   if (result.ok && result.data?.recap) {
     result.data = {
       ...result.data,
-      recap: scrubVisibleSecrets(String(result.data.recap).trim().slice(0, 600), state),
+      recap: scrubVisibleSecrets(String(result.data.recap).trim().slice(0, 900), state),
     };
   }
   return result;

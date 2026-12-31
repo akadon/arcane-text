@@ -9,6 +9,7 @@ export function SessionZeroModal({ state, dispatch, onClose }) {
   const [realm, setRealm] = useState(state.locationEnvironment === 'scifi' ? 'scifi' : 'fantasy');
   const [attitude, setAttitude] = useState(state.attitude || 'distanced');
   const [linesVeils, setLinesVeils] = useState((state.sessionZero?.linesVeils || []).join(', '));
+  const [forbiddenTropes, setForbiddenTropes] = useState((state.sessionZero?.forbiddenTropes || []).join(', '));
 
   const handleApply = (e) => {
     e.preventDefault();
@@ -20,6 +21,7 @@ export function SessionZeroModal({ state, dispatch, onClose }) {
       realm,
       attitude,
       linesVeils: linesVeils.split(',').map(s => s.trim()).filter(Boolean),
+      forbiddenTropes: forbiddenTropes.split(',').map(s => s.trim()).filter(Boolean),
     });
     dispatch('SET_COMBAT_STYLE', patch.combatStyle);
     dispatch('SET_MOOD', patch.narrativeMood);
@@ -127,6 +129,11 @@ export function SessionZeroModal({ state, dispatch, onClose }) {
           <label className="arcane-field">
             <span>Topics to Avoid (optional, comma-separated)</span>
             <input className="arcane-input" type="text" value={linesVeils} onChange={e => setLinesVeils(e.target.value)} placeholder="e.g. spiders, claustrophobia" />
+          </label>
+
+          <label className="arcane-field">
+            <span>Forbidden Tropes &amp; Behaviors (optional, comma-separated)</span>
+            <input className="arcane-input" type="text" value={forbiddenTropes} onChange={e => setForbiddenTropes(e.target.value)} placeholder="e.g. predatory growling, sudden amnesia, melodramatic speeches, instant trust" />
           </label>
 
           <div className="arcane-modal-actions">

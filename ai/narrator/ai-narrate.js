@@ -354,7 +354,15 @@ export async function requestStory(body, signal, onChunk, options = {}) {
     const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const attemptStart = Date.now();
     try {
-      const response = await requestChat(route, attemptBody, attempt);
+      const routeBody = /\bglm[-_]?5/i.test(route.model || '')
+        ? {
+            ...attemptBody,
+            frequency_penalty: 0,
+            presence_penalty: 0,
+            top_p: Math.max(Number(attemptBody.top_p) || 0.92, 0.95),
+          }
+        : attemptBody;
+      const response = await requestChat(route, routeBody, attempt);
       const { text, usage } = await readNarration(response, onChunk);
       attempt.throwIfAborted();
       const guard = inspectModelOutput(text, { expectJson: false });
