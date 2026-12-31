@@ -84,10 +84,10 @@ export async function runMemoryScribe(state, {
     "itemsAdded": [{"name":"","type":"weapon|armor|consumable|quest|misc","description":""}],
     "itemsRemoved": [""],
     "quests": [{"title":"","status":"active|completed|failed","detail":""}],
-    "npcs": [{"name":"","aliasOf":"","role":"","species":"","relationshipDelta":0}],
+    "npcs": [{"name":"","aliasOf":"","role":"","species":"","voice":"3-6 word speech/personality vibe","bondNote":"short relational dynamic","relationshipDelta":0}],
     "reputationDelta": 0
   },
-  "memories": [{"kind":"mission_anchor|promise|npc_fact|place_fact|event|item_fact","subject":"","entities":[""],"importance":6,"text":"1 concise factual sentence"}],
+  "memories": [{"kind":"mission_anchor|promise|emotional_milestone|npc_fact|place_fact|event|item_fact","subject":"","entities":[""],"importance":6,"text":"1 concise factual sentence"}],
   "choices": ${needChoices ? '[{"label":"3-7 word move","command":"natural command","check":"free|skill"}] (EXACTLY 3 distinct moves grounded ONLY in this exact scene prose)' : '[]'},
   "imageTags": ${needImageTags ? `"comma-separated Danbooru tags depicting THIS exact moment (species, exact coat color, pose, interacting characters, setting, lighting — ${feral ? 'STRICTLY four-legged feral animal, NO humans, NO clothes, NO hand gestures' : 'no generic idle town boilerplate'})"` : '""'}
 }
@@ -260,6 +260,8 @@ export function applyScribeOutput(state, scribeRes, dispatch, { applyChoices = t
     npcKv[canon] = {
       ...(n.role ? { role: String(n.role).slice(0, 80) } : {}),
       ...(n.species ? { species: String(n.species).slice(0, 60) } : {}),
+      ...(n.voice ? { voice: String(n.voice).slice(0, 72) } : {}),
+      ...(n.bondNote ? { bondNote: String(n.bondNote).slice(0, 80) } : {}),
     };
     const relDelta = Math.max(-3, Math.min(3, Math.trunc(Number(n.relationshipDelta) || 0)));
     if (relDelta !== 0) {

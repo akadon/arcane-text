@@ -11,12 +11,18 @@ export const TIER1_SLOP_PHRASES = [
   'couldn\'t shake the feeling', 'a wave of', 'a mix of',
 ];
 
+const TIER2_DEEPSEEK_TICS = [
+  'spits into', 'ears swivel', 'ears snap flat', 'ears pinned flat',
+  'without being asked', 'tips his head toward', 'tips her head toward', 'as though',
+];
+
 const NEGATIVE_PARALLELISM_RE = /\b(?:it|this|that)\s+(?:(?:was|is)\s+not|(?:was|is)n['’]t)\s+[^.!?\n]{2,35}\s*[—–-]\s*(?:it|this|that)\s+(?:was|is)\b/gi;
 
 export const ANTI_SLOP_DIRECTIVES = `[ANTI-SLOP CRAFT & PROSE DISCIPLINE]
 - Write with specific, grounded language instead of melodrama, cliché phrases, or overused metaphors. Lead with concrete physical sensation, distinctive gestures, and natural dialogue rather than abstract summary.
 - Prioritize clear sequential logic using strong verbs and conjunctions instead of stacked participle clauses (avoid chaining ", turning and watching while gripping...").
-- Vary sentence length and openings (avoid starting 3+ consecutive sentences with "You..." or "The..."). Never resolve ominous tension into cozy reassurance ("the stability trap").
+- Vary sentence length, openings (avoid starting 3+ consecutive sentences with "You..." or "The..."), and dialogue attribution beyond repeated '"..." he/she says' — use action beats, pauses, interruptions, and distinct verbal cadence per character.
+- Vary physical body language beyond ear-swivels and spitting on the ground: use weight shifts, eye contact, breath, laughter, posture, fidgets, and tone breaks.
 - Avoid em-dashes completely. Use periods, commas, or colons instead.
 - Forbidden clichés: never use "delve", "tapestry", "palpable", "breath hitched", "eyes widened", "shiver ran down", "without missing a beat", "the air grew thick", "a testament to", or negative parallelisms ("It wasn't X, it was Y").
 - Show-Don't-Tell contrast:
@@ -30,6 +36,10 @@ export function scanProseSlop(prose = '') {
 
   for (const phrase of TIER1_SLOP_PHRASES) {
     if (lower.includes(phrase)) issues.push(`cliche:${phrase}`);
+  }
+  const ticHits = TIER2_DEEPSEEK_TICS.filter(tic => lower.includes(tic));
+  if (ticHits.length >= 2) {
+    issues.push(`tic:${ticHits.slice(0, 2).join('+')}`);
   }
   if (NEGATIVE_PARALLELISM_RE.test(text)) {
     issues.push('negative_parallelism');

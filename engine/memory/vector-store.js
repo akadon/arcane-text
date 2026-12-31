@@ -317,8 +317,8 @@ export function buildCompactStateSheet(state = {}, actionQuery = '') {
     const npcBits = mentionedNpcs.slice(0, 4).map(name => {
       const mem = state.npcMemory?.[name] || {};
       const kvNpc = bank.kv?.npcs?.[name] || {};
-      const role = kvNpc.role ? `${kvNpc.role}, ` : '';
-      return `${name} (${role}rel ${mem.relationship ?? 0})`;
+      const tags = [kvNpc.role, kvNpc.voice, kvNpc.bondNote, `rel ${mem.relationship ?? 0}`].filter(Boolean);
+      return `${name} (${tags.join(', ')})`;
     });
     lines.push(`HERE: ${npcBits.join(' | ')}`);
   }

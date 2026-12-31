@@ -3,6 +3,13 @@ import { useGame } from '../state/GameContext.jsx';
 import HoverInfoCard from './HoverInfoCard.jsx';
 
 const CHAT_ZOOM_KEY = 'at_chat_zoom';
+const SCENE_VIBES = [
+  { id: 'auto', label: 'Vibe: Auto', tip: 'Automatically matches the live mood of your scene (warm, playful, quiet, gritty, or discovery).' },
+  { id: 'warm', label: 'Vibe: Warm', tip: 'Prioritizes character chemistry, tenderness, and tactile closeness with zero outside interruptions.' },
+  { id: 'playful', label: 'Vibe: Playful', tip: 'Leans into wit, teasing, character quirks, and light banter.' },
+  { id: 'gritty', label: 'Vibe: Gritty', tip: 'Sharpens stakes, tension, and visceral action.' },
+  { id: 'mysterious', label: 'Vibe: Mystery', tip: 'Emphasizes uncanny details and layered clues without riddle-spam.' },
+];
 
 function loadChatZoom() {
   try {
@@ -83,6 +90,16 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
     setTagsOpen(false);
   };
 
+  const activeVibeId = String(state.flags?.scene_vibe || 'auto');
+  const activeVibe = SCENE_VIBES.find(v => v.id === activeVibeId) || SCENE_VIBES[0];
+  const cycleVibe = () => {
+    const idx = SCENE_VIBES.findIndex(v => v.id === activeVibe.id);
+    const next = SCENE_VIBES[(idx + 1) % SCENE_VIBES.length];
+    dispatch('SET_FLAG', { key: 'scene_vibe', value: next.id });
+    dispatch('SET_TOAST', `Scene ${next.label}`);
+    setTimeout(() => dispatch('SET_TOAST', null), 1800);
+  };
+
   return (
     <header className="mmo-story-bar">
       <HoverInfoCard info={hoverInfo} />
@@ -155,6 +172,15 @@ export default function StoryBar({ layout, setLayout, showMap, onBoard, onOracle
       </div>
       <div className={`mmo-story-bar-actions ${expanded ? 'is-open' : ''} ${guided ? 'guided' : ''}`}>
         {subject && <button className="current-quest" onClick={onJournal} title={subject}>{subject}</button>}
+        <button
+          type="button"
+          className="mmo-story-btn"
+          aria-pressed={activeVibe.id !== 'auto'}
+          onClick={cycleVibe}
+          {...hoverTip(activeVibe.label, `${activeVibe.tip} Click to cycle scene tone.`, 'Tone')}
+        >
+          {activeVibe.label}
+        </button>
         <button
           className="mmo-story-btn"
           onClick={() => { setHoverInfo(null); window.dispatchEvent(new CustomEvent('arcane-inspect', { detail: {} })); }}

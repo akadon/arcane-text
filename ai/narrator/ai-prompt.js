@@ -8,6 +8,7 @@ import { buildV3LivePromptLines } from './prompt-context-v3.js';
 import { translateRealmContext } from '../../engine/world/realm-lens.js';
 import { buildReputationPromptBlock } from '../../engine/world/reputation.js';
 import { buildCompactStateSheet } from '../../engine/memory/vector-store.js';
+import { analyzeRecentProseRuts, detectSceneRegister } from '../../engine/world/story-craft.js';
 
 const CLASS_DISCOVERY_LENS = {
   Mage: 'Arcane wards, ley-line drift, rune geometry, and unstable spell residue.',
@@ -112,8 +113,8 @@ export function compressWorldState(state, { compactForTurn = false } = {}) {
 
 const VERBOSITY_RULES = {
   classic: 'Write one compact paragraph of 3-5 sentences.',
-  enhanced: 'Write 3-5 short paragraphs (160-240 words for a substantial scene). Give dialogue room, show physical reactions, and stop at one meaningful decision. Simple questions can be brief.',
-  literary: 'Write 5-7 paragraphs (260-400 words) with distinct voices, tactile details and a clear cause for each consequence.',
+  enhanced: 'Write 3-5 varied paragraphs (180-260 words for a substantial beat). Mix crisp 1-line dialogue/reaction beats with rich tactile paragraphs, give character chemistry room, and stop at a natural moment for the player to respond.',
+  literary: 'Write 5-7 varied paragraphs (280-420 words) with distinct character voices, emotional subtext, embodied sensory detail, and natural pacing rhythm.',
 };
 
 const MOOD_RULES = {
@@ -169,6 +170,12 @@ Never break character or mention being an AI. Never speak for, act for, or narra
 - Do not shove urgent messengers, suspicious traps, or looming threats into every turn. Match the player's energy and let them set the pace.
 - Only bring in danger or hostility when the player knowingly walks into danger, starts a fight, or accepts a risky job — and always telegraph warning signs first with a clear peaceful exit.`,
 
+    `[CHARACTER VOICE & STORY DEPTH]
+- Distinct voices: never let two NPCs sound like the same dry, terse cynic. Differentiate characters by rhythm, warmth, bluntness, humor, curiosity, or nervousness—and stay true to each character's established voice.
+- Emotional & relational depth: let scenes carry genuine chemistry—teasing, pride, awkwardness, small kindnesses, vulnerability, or dark humor—rather than flattening every interaction into grim stoicism.
+- Endings fit the moment: end warm, comedic, restful, or intimate turns on an organic character beat (a look, a teasing remark, a shift in warmth or posture), NEVER on a forced ominous noise or distant warning.
+- Embodied perspective: when the hero's body or senses are altered (e.g. feral quadruped, keen scent/hearing), let scale, balance, layered scents, and instinct-vs-habit color perception freshly without repeating the same anatomical cliché.`,
+
     `[WORLD FRICTION, AUTONOMOUS NPCS & CHOICES]
 - Start with the immediate consequence of the last action; move one concrete fact per turn without replaying past beats or summarizing player agency. End on an observable detail or spoken line—never a menu or rhetorical question.
 - Autonomous, plainspoken NPCs: NPCs are ordinary people with independent routines and goals that can conflict with the player. They are NOT omniscient—they only know what they witnessed or reasonably heard. Most NPCs speak plainly and directly (no riddle-spam; reserve cryptic wording only for a rare eccentric/mystic or a deliberately guarded remark). They may disagree, correct mistakes, or push back naturally.
@@ -209,6 +216,10 @@ export function buildVolatileTurnState(character, state = {}) {
   const sections = [compactSheet];
 
   const extras = [];
+  const register = detectSceneRegister(state.history, state._actionQuery || '', sceneType, state.flags?.scene_vibe);
+  if (register?.cue) extras.push(register.cue);
+  const rutReport = analyzeRecentProseRuts(state.history);
+  if (rutReport.nudge) extras.push(rutReport.nudge);
   const realm = translateRealmContext({ ...state, character, currentLocation });
   if (realm.realmId === 'scifi') extras.push(`Realm (${realm.label}): ${realm.currencyName}, ${realm.institutionTone}`);
   if (storyShift) extras.push(`Shift: ${storyShift.text || storyShift.kind}`);
