@@ -14,6 +14,7 @@ import { STORY_ROUTES } from '../routing/text-providers.js';
 import { inspectModelOutput, recordModelOutcome, rankRoutesForTask } from '../harness/index.js';
 import { stripTrailingAssistantMenus } from '../harness/output-guard.js';
 import { healPromptBoundary } from '../routing/local-control.js';
+import { logTelemetry } from '../routing/telemetry-client.js';
 import { isProviderCoolingDown, markProviderCooldown } from '../agents/pool.js';
 export const narrateWithRetry = narrate;
 export const narrateStreamWithRetry = narrateStream;
@@ -353,15 +354,15 @@ export async function requestStory(body, signal, onChunk, options = {}) {
     const timeout = AbortSignal.timeout(Math.min(perRouteTimeoutMs, remainingMs));
     const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const attemptStart = Date.now();
+    const routeBody = /\bglm[-_]?5/i.test(route.model || '')
+      ? {
+          ...attemptBody,
+          frequency_penalty: 0,
+          presence_penalty: 0,
+          top_p: Math.max(Number(attemptBody.top_p) || 0.92, 0.95),
+        }
+      : attemptBody;
     try {
-      const routeBody = /\bglm[-_]?5/i.test(route.model || '')
-        ? {
-            ...attemptBody,
-            frequency_penalty: 0,
-            presence_penalty: 0,
-            top_p: Math.max(Number(attemptBody.top_p) || 0.92, 0.95),
-          }
-        : attemptBody;
       const response = await requestChat(route, routeBody, attempt);
       const { text, usage } = await readNarration(response, onChunk);
       attempt.throwIfAborted();
@@ -373,6 +374,22 @@ export async function requestStory(body, signal, onChunk, options = {}) {
       recordRouteAttempt({ provider: route.provider, model: route.model, durationMs: elapsed, outcome: 'ok' });
       recordModelOutcome({ model: route.model, provider: route.provider, ok: true, jsonValid: true, durationMs: elapsed });
       recordReply('story', usage);
+      logTelemetry('prompts', {
+        kind: 'narrator',
+        provider: route.provider,
+        model: route.model,
+        durationMs: elapsed,
+        sampling: {
+          temperature: routeBody.temperature,
+          top_p: routeBody.top_p,
+          max_tokens: routeBody.max_tokens,
+          frequency_penalty: routeBody.frequency_penalty,
+          presence_penalty: routeBody.presence_penalty,
+        },
+        messages: routeBody.messages,
+        reply: text,
+        usage: usage || null,
+      });
       return text;
     } catch (error) {
       signal?.throwIfAborted();
@@ -381,6 +398,17 @@ export async function requestStory(body, signal, onChunk, options = {}) {
       failure = timedOut
         ? new ProviderError('Narration timed out.', { code: 'timeout', provider: route.provider, model: route.model, retryable: true })
         : error;
+      logTelemetry('issues', {
+        kind: 'narrator_route_error',
+        level: 'warn',
+        provider: route.provider,
+        model: route.model,
+        durationMs: elapsed,
+        code: failure?.code || 'provider_error',
+        status: failure?.status || 0,
+        message: String(failure?.message || '').slice(0, 300),
+        max_tokens: routeBody.max_tokens,
+      });
       recordRouteAttempt({
         provider: route.provider,
         model: route.model,
@@ -412,6 +440,13 @@ export async function requestStory(body, signal, onChunk, options = {}) {
     }
   }
   const msg = `All ${STORY_ROUTES.length} narrators failed. ${failure?.message || 'Try again later.'}`;
+  logTelemetry('issues', {
+    kind: 'narrator_all_failed',
+    level: 'error',
+    message: msg,
+    code: failure?.code || 'provider_error',
+    routeCount: STORY_ROUTES.length,
+  });
   throw new ProviderError(msg, { code: failure?.code || 'provider_error', retryable: failure?.retryable !== false });
 }
 

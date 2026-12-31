@@ -11,6 +11,7 @@ import {
 } from '../harness/index.js';
 import { getProviderCapabilities } from '../routing/ai-adapters.js';
 import { healPromptBoundary } from '../routing/local-control.js';
+import { logTelemetry } from '../routing/telemetry-client.js';
 
 const BREAKER_COOLDOWN_MS = 20000;
 let breakerOpenUntil = 0;
@@ -189,6 +190,16 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
       if (!data || !checked.ok) {
         recordModelOutcome({ model: route.model, provider: route.provider, ok: false, jsonValid: false, durationMs });
         lastError = !data ? 'invalid_json' : 'contract_invalid';
+        logTelemetry('issues', {
+          kind: 'agent_parse_error',
+          level: 'warn',
+          agentId,
+          turn,
+          provider: route.provider,
+          model: route.model,
+          reason: lastError,
+          rawSnippet: rawContent.slice(0, 600),
+        });
         continue;
       }
       breakerOpenUntil = 0;
@@ -208,6 +219,21 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
         durationMs,
         tokens,
         brief: data.brief || data.reason || data.recap || '',
+      });
+      logTelemetry('prompts', {
+        kind: 'agent',
+        agentId,
+        phase,
+        turn,
+        entity,
+        provider,
+        model,
+        durationMs,
+        tokens,
+        healed,
+        messages: healedMessages,
+        rawContent,
+        parsed: data,
       });
       return { ok: true, source: 'ai', agentId, provider, model, tokens, durationMs, data };
     } catch (err) {
@@ -232,6 +258,16 @@ export async function runSpecialistAgent(agentId, messages, options = {}) {
     turn,
     entity,
     status: 'fallback',
+    durationMs: Date.now() - startedAt,
+    error: lastError,
+  });
+  logTelemetry('issues', {
+    kind: 'agent_fallback',
+    level: 'warn',
+    agentId,
+    phase,
+    turn,
+    entity,
     durationMs: Date.now() - startedAt,
     error: lastError,
   });

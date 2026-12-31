@@ -7,6 +7,7 @@ import {
 } from '../ai/routing/text-providers.js';
 import { gearSnapshot } from '../engine/rules/gear-review.js';
 import { readKeys } from './credentials.mjs';
+import { writeTelemetryLog } from './telemetry-log.mjs';
 
 const narratorUrl = 'https://api.openuncensored.com/v1/chat/completions';
 
@@ -120,7 +121,7 @@ async function parseRequest(req, model) {
 
 export function textMiddleware({ keys = readKeys(), request = fetch, light = lightConfig(process.env, keys) } = {}) {
   return async function handleText(req, res, next) {
-    if (!req.url.startsWith('/api/text/') && req.url !== GLINER_EXTRACT_PATH) return next();
+    if (!req.url.startsWith('/api/text/') && req.url !== GLINER_EXTRACT_PATH && req.url !== '/api/log') return next();
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     function send(status, value = { error: 'Request failed' }) {
@@ -130,6 +131,25 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
       res.end(JSON.stringify(value));
     }
     if (!sameMachine(req)) return send(403, { error: 'forbidden' });
+    if (req.url === '/api/log') {
+      if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' });
+      const parts = [];
+      let sz = 0;
+      for await (const p of req) {
+        sz += p.length;
+        if (sz > 512 * 1024) return send(413, { error: 'payload_too_large' });
+        parts.push(p);
+      }
+      try {
+        const parsedLog = JSON.parse(Buffer.concat(parts).toString('utf8'));
+        writeTelemetryLog(parsedLog?.channel || 'issues', parsedLog?.record || {});
+      } catch { /* ignore malformed log payloads */ }
+      if (!res.destroyed && !res.writableEnded) {
+        res.writeHead(204);
+        res.end();
+      }
+      return;
+    }
     if (req.url === GLINER_EXTRACT_PATH) {
       if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' });
       const parts = [];
@@ -214,10 +234,12 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
         const rawCode = payload?.error?.code || payload?.error?.type;
         const rawMsg = String(payload?.error?.message || rawText || '');
         if (rawCode === 'insufficient_credits' || /insufficient\s+credits?|out\s+of\s+credits?|purchase\s+more\s+credits?|credit\s+balance/i.test(rawMsg)) {
+          writeTelemetryLog('issues', { source: 'gateway', url: req.url, provider: target.provider, model: outboundBody.model, agentId, status: 402, code: 'insufficient_credits', detail: rawMsg.slice(0, 300) });
           return send(402, { error: 'insufficient_credits' });
         }
         const safe = ['upgrade_required', 'model_region_unavailable', 'insufficient_credits', 'invalid_api_key', 'rate_limit_exceeded'].includes(rawCode);
         const outStatus = response.status === 400 ? 502 : (response.status >= 400 ? response.status : 502);
+        writeTelemetryLog('issues', { source: 'gateway', url: req.url, provider: target.provider, model: outboundBody.model, agentId, status: response.status, outStatus, code: safe ? rawCode : 'provider_error', detail: rawMsg.slice(0, 300) });
         return send(outStatus, { error: safe ? rawCode : 'provider_error' });
       }
       if (utility || isAgent) {
@@ -225,7 +247,10 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
         const choice = payload.choices?.[0];
         const content = choice?.message?.content;
         if (typeof content !== 'string' || !content.trim() || choice.message.refusal ||
-            (choice.finish_reason && choice.finish_reason !== 'stop')) return send(502);
+            (choice.finish_reason && choice.finish_reason !== 'stop')) {
+          writeTelemetryLog('issues', { source: 'gateway', url: req.url, provider: target.provider, model: outboundBody.model, agentId, status: 502, code: 'incomplete_or_refusal', finish_reason: choice?.finish_reason || '', refusal: Boolean(choice?.message?.refusal) });
+          return send(502);
+        }
         const cleaned = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
         if (isAgent) {
           return send(200, {
@@ -249,7 +274,8 @@ export function textMiddleware({ keys = readKeys(), request = fetch, light = lig
       }
       res.writeHead(200, { 'Content-Type': type, 'X-Accel-Buffering': 'no' });
       await pipeline(Readable.fromWeb(response.body), res, { signal: controller.signal });
-    } catch {
+    } catch (err) {
+      writeTelemetryLog('issues', { source: 'gateway', url: req.url, provider: target?.provider, model: outboundBody?.model, agentId, status: controller.signal.aborted ? 504 : 502, code: controller.signal.aborted ? 'provider_timeout' : 'provider_error', detail: String(err?.message || '').slice(0, 240) });
       send(controller.signal.aborted ? 504 : 502, { error: controller.signal.aborted ? 'provider_timeout' : 'provider_error' });
     } finally { clearTimeout(timeout); }
   };

@@ -6,6 +6,7 @@ import { resolveDockClerkGuidedTurn } from '../../../engine/core/dock-clerk-adve
 import { narrateStream, stripNarrativeArtifacts } from '../../../ai/index';
 import { checkServerStatus, isAiSessionOffline, markAiSessionOffline } from '../../../ai/routing/ai-config';
 import { getAgentCouncilPrefs, runPreTurnCouncil } from '../../../ai/agents/index';
+import { logTelemetry, buildTurnLogRecord } from '../../../ai/routing/telemetry-client.js';
 import { dispatchPostTurnEnrichment } from './postTurnEnrichment.js';
 
 function useTurnRunner({
@@ -58,6 +59,11 @@ function useTurnRunner({
     setBargainArmed(false);
 
     dispatch('COMMIT_TURN_STATE', { state: { ...result.committedState, loading: false } });
+    const turnLog = buildTurnLogRecord({ draft, result });
+    logTelemetry('turns', turnLog);
+    if ((turnLog.slopIssues?.length || 0) >= 2) {
+      logTelemetry('issues', { kind: 'prose_slop', level: 'warn', turn: turnLog.turn, issues: turnLog.slopIssues });
+    }
     if (result.rollDetails) {
       setRollDetails(result.rollDetails);
       setTimeout(() => setRollDetails(null), 8000);
@@ -241,6 +247,7 @@ function useTurnRunner({
           inFlightRef.current = false;
           activeDraftRef.current = null;
           dispatch('SET_LOADING', false);
+          logTelemetry('issues', { kind: 'turn_empty_reply', level: 'error', command: draft?.command || '', turn: draft?.committedState?.turn || 0 });
           setTurnNotice({
             kind: 'error',
             text: 'The Game Master returned an empty reply — no state was changed.',
@@ -262,6 +269,9 @@ function useTurnRunner({
         dispatch('SET_LOADING', false);
         const code = err?.code || '';
         const msg = err?.message || 'unknown error';
+        if (code !== 'aborted') {
+          logTelemetry('issues', { kind: 'turn_error', level: 'error', code, message: msg, command: draft?.command || '', turn: draft?.committedState?.turn || 0 });
+        }
         if (code === 'aborted' || msg.includes('stopped before any response') || msg.includes('stopped by the player')) {
           if (draft?.restoreCommand) {
             setRestoreCommand({ text: draft.restoreCommand, nonce: Date.now() });

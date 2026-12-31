@@ -3,9 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { GameProvider } from './state/GameContext.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import App from './App.jsx';
+import { installGlobalErrorLogging } from '../ai/routing/telemetry-client.js';
 import './styles/index.css';
 import './styles/adventure.css';
 import './styles/reading-room.css';
+
+installGlobalErrorLogging();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

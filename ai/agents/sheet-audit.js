@@ -1,4 +1,5 @@
 import { requestStory } from '../narrator/ai-narrate.js';
+import { logTelemetry } from '../routing/telemetry-client.js';
 
 function getRecentTranscript(state, flagKey, limit = 16) {
   const lastScannedTurn = Number(state?.flags?.[flagKey] || 0);
@@ -73,7 +74,7 @@ export async function scanChatForQuests(state, signal = null) {
   const completed = Array.isArray(parsed.completed) ? parsed.completed.map(t => String(t || '').trim()).filter(Boolean) : [];
   const failed = Array.isArray(parsed.failed) ? parsed.failed.map(t => String(t || '').trim()).filter(Boolean) : [];
 
-  return {
+  const out = {
     ok: true,
     added,
     completed,
@@ -81,6 +82,11 @@ export async function scanChatForQuests(state, signal = null) {
     latestTurn: currentTurn,
     summary: String(parsed.summary || '').trim(),
   };
+  logTelemetry('turns', { kind: 'quest_sync', turn: currentTurn, added, completed, failed, summary: out.summary });
+  if (added.length || completed.length || failed.length) {
+    logTelemetry('issues', { kind: 'auto_detect_miss', level: 'warn', domain: 'quests', turn: currentTurn, added, completed, failed, summary: out.summary });
+  }
+  return out;
 }
 
 /**
@@ -135,13 +141,18 @@ export async function scanChatForInventory(state, signal = null) {
     : [];
   const removed = Array.isArray(parsed.removed) ? parsed.removed.map(n => String(n || '').trim()).filter(Boolean) : [];
 
-  return {
+  const out = {
     ok: true,
     added,
     removed,
     latestTurn: currentTurn,
     summary: String(parsed.summary || '').trim(),
   };
+  logTelemetry('turns', { kind: 'pack_sync', turn: currentTurn, added, removed, summary: out.summary });
+  if (added.length || removed.length) {
+    logTelemetry('issues', { kind: 'auto_detect_miss', level: 'warn', domain: 'inventory', turn: currentTurn, added, removed, summary: out.summary });
+  }
+  return out;
 }
 
 /**
@@ -186,7 +197,7 @@ export async function scanChatForCharacterInfo(state, signal = null) {
     };
   }
 
-  return {
+  const out = {
     ok: true,
     description: String(parsed.description || '').trim().slice(0, 320),
     form: String(parsed.form || '').trim().slice(0, 64),
@@ -208,6 +219,12 @@ export async function scanChatForCharacterInfo(state, signal = null) {
     latestTurn: currentTurn,
     summary: String(parsed.summary || '').trim(),
   };
+  const foundChanges = Boolean(out.description || out.form || out.formDescription || out.newTags.length || out.newScars.length || out.addConditions.length || out.removeConditions.length || out.repShifts.length);
+  logTelemetry('turns', { kind: 'character_sync', turn: currentTurn, ...out });
+  if (foundChanges) {
+    logTelemetry('issues', { kind: 'auto_detect_miss', level: 'warn', domain: 'character', turn: currentTurn, summary: out.summary, repShifts: out.repShifts, newTags: out.newTags });
+  }
+  return out;
 }
 
 export function applyCharacterAuditResult(state, res, dispatch) {

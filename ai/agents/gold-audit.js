@@ -1,4 +1,5 @@
 import { requestStory } from '../narrator/ai-narrate.js';
+import { logTelemetry } from '../routing/telemetry-client.js';
 
 /**
  * On-demand AI Gold Ledger Audit.
@@ -47,11 +48,16 @@ export async function scanChatForMissedGold(state, signal = null) {
       .filter(c => c.delta !== 0 && Math.abs(c.delta) <= 5000)
     : [];
   const netDelta = changes.reduce((sum, c) => sum + c.delta, 0);
-  return {
+  const out = {
     ok: true,
     entries: changes,
     netDelta,
     latestTurn: currentTurn,
     summary: String(parsed.summary || '').trim(),
   };
+  logTelemetry('turns', { kind: 'gold_audit', turn: currentTurn, currentGold, netDelta, entries: changes, summary: out.summary });
+  if (netDelta !== 0) {
+    logTelemetry('issues', { kind: 'auto_detect_miss', level: 'warn', domain: 'gold', turn: currentTurn, netDelta, entries: changes, summary: out.summary });
+  }
+  return out;
 }

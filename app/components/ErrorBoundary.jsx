@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { logTelemetry } from '../../ai/routing/telemetry-client.js';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -8,6 +9,16 @@ export default class ErrorBoundary extends Component {
 
   static getDerivedStateFromError(error) {
     return { error };
+  }
+
+  componentDidCatch(error, info) {
+    logTelemetry('issues', {
+      kind: 'react_crash',
+      level: 'error',
+      message: String(error?.message || error || 'React render crash').slice(0, 500),
+      stack: String(error?.stack || '').slice(0, 1800),
+      componentStack: String(info?.componentStack || '').slice(0, 1200),
+    });
   }
 
   render() {

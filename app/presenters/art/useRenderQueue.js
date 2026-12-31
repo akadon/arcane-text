@@ -6,6 +6,7 @@ import { pickNextBatchedJob, resolveRenderProfile, adaptPromptForFamily } from '
 import { getMediaBlobRecord, storeMediaBlob } from '../../../media/saves/db';
 import { findTransformationStage } from '../../../engine/world/transformations';
 import { Store } from '../../../media/saves/storage';
+import { logTelemetry } from '../../../ai/routing/telemetry-client.js';
 
 function useRenderQueue({
   dispatch, stateRef, turnGenerationRef, saveGenerationRef, queueRef,
@@ -72,6 +73,7 @@ function useRenderQueue({
       if (!gpu.ok) {
         busyRef.current = false;
         setArtStatus(null);
+        logTelemetry('issues', { kind: 'image_gpu_offline', level: 'warn', imageKind: job.kind, checkpoint: profile.checkpoint, error: gpu.error || 'ComfyUI offline' });
         if (!job.background && !job.warned && gpu.error) {
           job.warned = true;
           dispatch('SET_TOAST', gpu.error);
@@ -153,6 +155,16 @@ function useRenderQueue({
         return;
       }
       if (result.ok) {
+        logTelemetry('prompts', {
+          kind: 'image',
+          imageKind: job.kind,
+          turn: job.baseState?.turn || 0,
+          location: job.baseState?.currentLocation || '',
+          checkpoint: profile.checkpoint,
+          mode: profile.mode,
+          elapsedMs: result.elapsedMs || null,
+          prompt: job.prompt,
+        });
         const mediaHash = result.blob
           ? await storeMediaBlob(result.blob, {
             kind: job.kind,
@@ -257,6 +269,7 @@ function useRenderQueue({
         scheduleNext((result.retryAfter + 1) * 1000);
       } else {
         queueRef.current = queueRef.current.filter(item => item.id !== job.id);
+        logTelemetry('issues', { kind: 'image_render_error', level: 'error', imageKind: job.kind, checkpoint: profile.checkpoint, mode: profile.mode, error: result.error || 'Image service offline.' });
         setArtStatus({ active: false, failed: true, kind: jobLabel, error: result.error || 'Image service offline.' });
         dispatch('SET_TOAST', result.error || 'Painting failed. Try Paint again.');
         setTimeout(() => dispatch('SET_TOAST', null), 7000);
